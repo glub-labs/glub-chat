@@ -1,0 +1,128 @@
+/* bitchat - native bitchat: black phosphor green, blue channels, orange you.
+
+   The shared stylesheet's :root IS this palette (it is also the fallback any theme
+   lands on before its own file arrives), so there is no palette here. What is here is
+   a light touch, only where a terminal would have one: a block cursor, the connection
+   dot pulsing as lines arrive, and captions printed as bracketed labels. */
+
+/* the cursor is a block where the browser can draw one */
+html[data-theme="bitchat"] :is(input, textarea) {
+	caret-shape: block;
+}
+
+/* the pulse: the dot flares and rings once as a line arrives (js/themes/bitchat.js) */
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="bitchat"] #status.bcPing .dot:not(.off) {
+		animation: bc-ping 0.65s ease-out;
+	}
+}
+@keyframes bc-ping {
+	from {
+		transform: scale(1.7);
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+	}
+	to {
+		transform: none;
+		box-shadow: 0 0 0 7px transparent;
+	}
+}
+
+/* captions: "[ client ]", printed at the left like a terminal's section label */
+html[data-theme="bitchat"] #settingsList > .usersBarrier {
+	gap: 0.6em;
+	color: var(--accent);
+}
+html[data-theme="bitchat"] #settingsList > .usersBarrier::before,
+html[data-theme="bitchat"] #settingsList > .usersBarrier::after {
+	flex: none;
+	height: auto;
+	background: none;
+	color: var(--muted);
+}
+html[data-theme="bitchat"] #settingsList > .usersBarrier::before {
+	content: "[";
+}
+html[data-theme="bitchat"] #settingsList > .usersBarrier::after {
+	content: "]";
+}
+
+/* --- bitchat: the live banner, terse ------------------------------------------------------
+   One plain line of the terminal: [live] in the accent, the title, and [x]. No badges,
+   no red. */
+html[data-theme="bitchat"] .liveBanner {
+	background: var(--bg);
+	letter-spacing: 0;
+}
+html[data-theme="bitchat"] .liveBannerTag {
+	clip-path: none;
+	gap: 0;
+	padding: 0;
+	background: none;
+	color: var(--accent);
+}
+html[data-theme="bitchat"] .liveBannerTag::before {
+	content: "[";
+}
+html[data-theme="bitchat"] .liveBannerTag::after {
+	content: "]";
+}
+html[data-theme="bitchat"] .liveBannerDot {
+	display: none;
+}
+html[data-theme="bitchat"] .liveBanner:not([data-state="live"]) .liveBannerTag {
+	background: none;
+	color: var(--muted);
+}
+html[data-theme="bitchat"] .liveBannerTrack {
+	color: var(--fg);
+	text-shadow: none;
+}
+html[data-theme="bitchat"] .liveBannerStop {
+	clip-path: none;
+	width: auto;
+	background: none;
+	color: var(--muted);
+	font-size: 0;
+}
+html[data-theme="bitchat"] .liveBannerStop::before {
+	content: "[x]";
+	font-size: calc(12px * var(--font-scale, 1));
+}
+html[data-theme="bitchat"] .liveBannerStop:hover {
+	background: none;
+	color: var(--accent);
+}
+
+/* --- bitchat: polish -------------------------------------------------------------------
+   A plain terminal has square corners and one colour for "careful": the chamfers the
+   shared sheet cuts (cyberpunk's) are zeroed, and anything destructive - hide message,
+   panic wipe - is a terminal red rather than the blue that means "a channel" here. */
+html[data-theme="bitchat"] {
+	--danger: #ff5f56;
+}
+html[data-theme="bitchat"] * {
+	--cut: 0px !important;
+}
+html[data-theme="bitchat"] :is(.jsonBody, .liveCard, .liveBannerTag, .liveBannerStop, .livePerson) {
+	clip-path: none;
+}
+
+/* --- bitchat: the live panel --------------------------------------------------------------
+   Plain terminal: no tinted stage behind the player, the tabs as [info] [chat] with
+   the one you are on in the accent. */
+html[data-theme="bitchat"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	background: none;
+	border: 1px solid var(--chrome-border);
+}
+html[data-theme="bitchat"] .liveLinks {
+	padding: 2px 6px 4px;
+}
+html[data-theme="bitchat"] .liveTab::before { content: "["; }
+html[data-theme="bitchat"] .liveTab::after { content: "]"; }
+html[data-theme="bitchat"] .liveState.live {
+	color: var(--accent);
+}
+html[data-theme="bitchat"] .liveDot.live {
+	background: var(--accent);
+}

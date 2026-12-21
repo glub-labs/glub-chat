@@ -1,0 +1,390 @@
+/* tron-legacy - tron legacy
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="tron-legacy"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* tron legacy: the grid's ice blue and identity-disc cyan. */
+html[data-theme="tron-legacy"] {
+	--bg: #04070c;
+	--fg: #cdeeff;
+	--muted: #5f7f8e;
+	--geo: #5ce1ff;
+	--accent: #00b8ff;
+	--selection-fg: #eaf9ff;
+}
+
+/* --- tron-legacy, T1: the grid ---------------------------------------------------------
+   A lit floor under the bottom of the screen, running away to a glowing horizon:
+   #trGrid (mounted by js/themes/tron-legacy.js) is the window onto it, .trPlane the
+   floor itself - one tall plane hinged at its near edge and tipped back, so the
+   perspective pulls its lines together into the horizon. The lines are two repeating
+   gradients at --tr-cell, the same spacing the script lays the light on.
+
+   <body> is see-through here, as under liquid glass and matrix-neo: a z-index:-1 layer
+   sits above the root's background but below every in-flow box's, so a body with a
+   background of its own would paint straight over the floor. */
+html[data-theme="tron-legacy"] {
+	--tr-cell: 44px;
+	--tr-line: color-mix(in srgb, var(--accent) 34%, transparent);
+	--tr-c: var(--accent);
+	--tr-me: #ffab24; /* your colour - the theme's reserved self (js/themes.js) */
+}
+html[data-theme="tron-legacy"] body {
+	background: transparent;
+}
+html[data-theme="tron-legacy"] #trGrid {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 44vh;
+	z-index: -1;
+	pointer-events: none;
+	overflow: hidden;
+	perspective: 320px;
+	perspective-origin: 50% 0;
+	/* the horizon dissolves into the dark rather than ending in a hard line */
+	-webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
+	mask-image: linear-gradient(to bottom, transparent 0, #000 45%);
+}
+/* the horizon's glow, low and wide */
+html[data-theme="tron-legacy"] #trGrid::before {
+	content: "";
+	position: absolute;
+	left: -10%;
+	right: -10%;
+	top: 0;
+	height: 60%;
+	background: radial-gradient(ellipse 60% 40% at 50% 30%, color-mix(in srgb, var(--accent) 22%, transparent), transparent);
+}
+html[data-theme="tron-legacy"] .trPlane {
+	position: absolute;
+	left: 50%;
+	bottom: 0;
+	width: 400vw;
+	height: 1800px;
+	margin-left: -200vw;
+	transform-origin: 50% 100%;
+	transform: rotateX(72deg);
+	background:
+		repeating-linear-gradient(90deg, var(--tr-line) 0 1px, transparent 1px var(--tr-cell)),
+		repeating-linear-gradient(0deg, var(--tr-line) 0 1px, transparent 1px var(--tr-cell));
+	/* the floor's columns land on whole cells from the plane's left edge, which is
+	   where the script counts its lines from */
+	background-position: 0 100%;
+}
+/* a cycle: a streak of light down one long line, head first, out of the horizon */
+html[data-theme="tron-legacy"] .trCycle {
+	position: absolute;
+	bottom: 100%;
+	width: 4px;
+	height: 260px;
+	margin-left: -2px;
+	background: linear-gradient(to bottom, transparent, var(--tr-c) 70%, #fff);
+	box-shadow: 0 0 16px var(--tr-c), 0 0 4px var(--tr-c);
+	animation: tr-cycle 2s linear forwards;
+}
+@keyframes tr-cycle {
+	to {
+		transform: translateY(2060px);
+	}
+}
+
+/* --- tron-legacy, T2: light trails ----------------------------------------------------
+   The top bar's lower edge is lit, and each live line sends a streak of light along it
+   (others' in the grid's blue, yours in your own colour) from one end or the other. The
+   lane is a strip the width of the bar with its overflow clipped, so a streak entering
+   and leaving never widens the page. */
+html[data-theme="tron-legacy"] #topbar {
+	position: relative;
+	border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+	box-shadow: 0 1px 12px -5px var(--accent);
+}
+html[data-theme="tron-legacy"] .trLane {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	overflow: hidden;
+	pointer-events: none;
+}
+html[data-theme="tron-legacy"] .trTrail {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 40%;
+	height: 2px;
+	background: linear-gradient(90deg, transparent, var(--tr-c));
+	box-shadow: 0 0 8px var(--tr-c);
+	animation: tr-trail 0.8s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+html[data-theme="tron-legacy"] .trTrail.back {
+	background: linear-gradient(270deg, transparent, var(--tr-c));
+	animation-direction: reverse;
+}
+@keyframes tr-trail {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(250%);
+	}
+}
+
+/* the trace round a panel as it opens: a segment of light a fifth of the way round,
+   run once along an svg outline laid over the panel, then gone */
+html[data-theme="tron-legacy"] .trTrace {
+	position: fixed;
+	z-index: 1001; /* above the gate it traces (.gate is 1000) */
+	pointer-events: none;
+	overflow: visible;
+	animation: tr-trace-out 0.7s linear forwards;
+}
+html[data-theme="tron-legacy"] .trTrace rect {
+	fill: none;
+	stroke: var(--accent);
+	stroke-width: 2;
+	stroke-dasharray: 20 80;
+	filter: drop-shadow(0 0 4px var(--accent));
+	animation: tr-trace 0.7s cubic-bezier(0.3, 0, 0.7, 1) forwards;
+}
+@keyframes tr-trace {
+	to {
+		stroke-dashoffset: -100;
+	}
+}
+@keyframes tr-trace-out {
+	75% {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+/* --- tron-legacy, T3: circuit chrome ---------------------------------------------------
+   Everything the reader touches is drawn in lit line: frames glow at the edge and carry
+   circuit traces in three corners (a short run of line bending round a node), the
+   fourth being the shared chamfer cut; switches are light bars that ignite; a settings
+   caption is a trace running out to a node; the composer's edge brightens while you
+   type. Colour from --accent throughout, so it is all one light. */
+html[data-theme="tron-legacy"] {
+	--tr-frame: color-mix(in srgb, var(--accent) 55%, transparent);
+	--tr-trace: color-mix(in srgb, var(--accent) 50%, transparent);
+	/* three corners of circuitry, laid over a card's fill - each a run of line, a bend,
+	   and a node at its end. Inset into the card's padding, clear of its content. */
+	--tr-circuit:
+		linear-gradient(var(--tr-trace), var(--tr-trace)) left 9px top 8px / 30px 1px,
+		linear-gradient(var(--tr-trace), var(--tr-trace)) left 9px top 8px / 1px 14px,
+		radial-gradient(circle, var(--accent) 0 2px, transparent 2.5px) left 36px top 5px / 7px 7px,
+		linear-gradient(var(--tr-trace), var(--tr-trace)) right 9px top 8px / 30px 1px,
+		linear-gradient(var(--tr-trace), var(--tr-trace)) right 9px top 8px / 1px 14px,
+		radial-gradient(circle, var(--accent) 0 2px, transparent 2.5px) right 36px top 5px / 7px 7px,
+		linear-gradient(var(--tr-trace), var(--tr-trace)) left 9px bottom 8px / 30px 1px,
+		linear-gradient(var(--tr-trace), var(--tr-trace)) left 9px bottom 8px / 1px 14px,
+		radial-gradient(circle, var(--accent) 0 2px, transparent 2.5px) left 36px bottom 5px / 7px 7px;
+}
+
+/* cards: a lit rim (the shared frame is the card's own background showing round a 1px
+   inset fill), the circuitry on the fill, and light pooling in from the edge */
+html[data-theme="tron-legacy"] :is(.actionCard, .panelCard) {
+	--frame: var(--tr-frame);
+}
+html[data-theme="tron-legacy"] :is(.actionCard, .panelCard)::before {
+	background: var(--tr-circuit), var(--chrome-bg);
+	background-repeat: no-repeat;
+	box-shadow: inset 0 0 18px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* the chamfered gates (name, guild, ...) draw their rim from --edge */
+html[data-theme="tron-legacy"] .gate.chamfered {
+	--edge: var(--tr-frame);
+}
+
+/* switches: a bar of light, dark and outlined when off, ignited when on */
+html[data-theme="tron-legacy"] .toggleVisual::after {
+	content: "";
+	display: inline-block;
+	width: 30px;
+	height: 6px;
+	vertical-align: middle;
+	border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+	background: transparent;
+	transition:
+		background-color 0.2s ease,
+		box-shadow 0.2s ease;
+}
+html[data-theme="tron-legacy"] .assistCheck:checked ~ .toggleVisual::after {
+	content: "";
+	border-color: var(--accent);
+	background: var(--accent);
+	box-shadow:
+		0 0 10px var(--accent),
+		inset 0 0 2px rgba(255, 255, 255, 0.8);
+}
+html[data-theme="tron-legacy"] .assistCheck:focus-visible ~ .toggleVisual::after {
+	outline: 1px solid var(--fg);
+	outline-offset: 3px;
+}
+
+/* a settings caption: its name, then a trace running out to a node */
+html[data-theme="tron-legacy"] #settingsList > .usersBarrier {
+	color: var(--accent);
+}
+html[data-theme="tron-legacy"] #settingsList > .usersBarrier::before {
+	content: none;
+}
+html[data-theme="tron-legacy"] #settingsList > .usersBarrier::after {
+	height: 7px;
+	background:
+		radial-gradient(circle at calc(100% - 3.5px) 50%, var(--accent) 0 2.5px, transparent 3px),
+		linear-gradient(var(--tr-trace), var(--tr-trace)) 0 50% / calc(100% - 5px) 1px no-repeat;
+}
+
+/* the composer: a lit edge that brightens while you type */
+html[data-theme="tron-legacy"] #inputbar {
+	border-top: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+	transition:
+		border-color 0.25s ease,
+		box-shadow 0.25s ease;
+}
+html[data-theme="tron-legacy"] #inputbar:focus-within {
+	border-top-color: var(--accent);
+	box-shadow: 0 -1px 16px -5px var(--accent);
+}
+
+/* --- tron-legacy: the live banner, a light-bar ------------------------------------------
+   A dark bar edged in blue, with a cycle's light trail racing along its foot while the
+   stream plays; the tag and stop are outlined chips that glow. Suspended, the trail
+   holds where it is, dimmed; terminated, it is gone. */
+html[data-theme="tron-legacy"] .liveBanner {
+	position: relative;
+	overflow: hidden;
+	background: linear-gradient(to bottom, #06101a, var(--bg));
+	border-bottom: 1px solid var(--tr-line);
+}
+html[data-theme="tron-legacy"] .liveBanner::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	bottom: -1px;
+	width: 90px;
+	height: 2px;
+	background: linear-gradient(90deg, transparent, var(--geo));
+	box-shadow: 0 0 8px var(--accent), 0 0 2px #fff;
+	transform: translateX(-100px);
+	pointer-events: none;
+}
+html[data-theme="tron-legacy"] .liveBanner[data-state="paused"]::after {
+	opacity: 0.4;
+}
+html[data-theme="tron-legacy"] .liveBanner[data-state="ended"]::after {
+	display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="tron-legacy"] .liveBanner::after {
+		animation: tr-race 3.4s cubic-bezier(0.5, 0, 0.6, 1) infinite;
+	}
+	html[data-theme="tron-legacy"] .liveBanner[data-state="paused"]::after {
+		animation-play-state: paused;
+	}
+}
+@keyframes tr-race {
+	to { transform: translateX(100vw); }
+}
+html[data-theme="tron-legacy"] .liveBannerTag {
+	clip-path: none;
+	padding: 2px 8px;
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+	border: 1px solid var(--geo);
+	color: var(--geo);
+	box-shadow: 0 0 8px -1px var(--accent), inset 0 0 6px -2px var(--accent);
+	text-shadow: 0 0 6px var(--accent);
+}
+html[data-theme="tron-legacy"] .liveBannerDot {
+	width: 7px;
+	height: 7px;
+	background: transparent;
+	border: 1.5px solid currentColor;
+	box-shadow: 0 0 5px var(--accent);
+}
+html[data-theme="tron-legacy"] .liveBanner:not([data-state="live"]) .liveBannerTag {
+	border-color: var(--muted);
+	color: var(--muted);
+	background: transparent;
+	box-shadow: none;
+	text-shadow: none;
+}
+html[data-theme="tron-legacy"] .liveBanner:not([data-state="live"]) .liveBannerDot {
+	box-shadow: none;
+}
+html[data-theme="tron-legacy"] .liveBannerTrack {
+	color: var(--fg);
+}
+html[data-theme="tron-legacy"] .liveBannerStop {
+	clip-path: none;
+	align-self: center;
+	width: 28px;
+	height: 24px;
+	border-radius: 3px;
+	background: transparent;
+	border: 1px solid var(--tr-me);
+	color: var(--tr-me);
+	box-shadow: 0 0 8px -2px var(--tr-me);
+	text-shadow: 0 0 6px var(--tr-me);
+}
+html[data-theme="tron-legacy"] .liveBannerStop:hover {
+	background: color-mix(in srgb, var(--tr-me) 15%, transparent);
+}
+
+/* --- tron-legacy: the live panel --------------------------------------------------------------
+   A screen on the grid: the player in a glowing blue edge with lit corners, a light
+   bar under it, and tabs that light their underline like a trail. */
+html[data-theme="tron-legacy"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	background: #02060b;
+	border: 1px solid var(--tr-line);
+	box-shadow: 0 0 14px -4px var(--accent), inset 0 0 12px -6px var(--accent);
+}
+html[data-theme="tron-legacy"] .liveStage::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	pointer-events: none;
+	background:
+		linear-gradient(var(--geo), var(--geo)) top left / 14px 2px no-repeat,
+		linear-gradient(var(--geo), var(--geo)) top left / 2px 14px no-repeat,
+		linear-gradient(var(--geo), var(--geo)) bottom right / 14px 2px no-repeat,
+		linear-gradient(var(--geo), var(--geo)) bottom right / 2px 14px no-repeat;
+	filter: drop-shadow(0 0 4px var(--accent));
+}
+html[data-theme="tron-legacy"] .liveLinks {
+	padding: 2px 8px 6px;
+	border-top: 1px solid var(--accent);
+	box-shadow: 0 -1px 8px -2px var(--accent);
+}
+html[data-theme="tron-legacy"] .liveTab {
+	padding-bottom: 3px;
+	border-bottom: 2px solid transparent;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+html[data-theme="tron-legacy"] .liveTab.on {
+	color: var(--geo);
+	border-bottom-color: var(--geo);
+	box-shadow: 0 6px 8px -6px var(--accent);
+	text-shadow: 0 0 6px var(--accent);
+}
+html[data-theme="tron-legacy"] .liveState.live {
+	color: var(--geo);
+}
+html[data-theme="tron-legacy"] .liveDot.live {
+	background: var(--geo);
+}

@@ -1,0 +1,24 @@
+{
+  "name": "glub-chat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A web client speaking bitchat's geohash-channel protocol over nostr.",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "api": "node api/index.mjs",
+    "api:dev": "node --watch api/index.mjs",
+    "i18n": "node scripts/i18n-check.mjs",
+    "medialog": "node scripts/medialog.mjs",
+    "cli": "node scripts/glub-cli.mjs"
+  },
+  "dependencies": {
+    "@cashu/cashu-ts": "^4.7.2",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "franc": "^6.2.0",
+    "nostr-tools": "^2.23.8",
+    "ws": "^8.21.0"
+  }
+}

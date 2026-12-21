@@ -1,0 +1,537 @@
+/* her-light - her (light)
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="her-light"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* shared tuning for the two light themes: fainter CRT glass, a bright scrim, and
+   dark-on-light inputs and overlays. Each theme's own block follows and overrides
+   from here, so this has to come first. */
+html[data-theme="her-light"] {
+	--scanline-color: rgba(0, 0, 0, 0.05);
+	--vignette-color: rgba(0, 0, 0, 0.10);
+	--field-bg: rgba(0, 0, 0, 0.06);
+	--overlay-fg: rgba(0, 0, 0, 0.75);
+	--overlay-shadow: none;
+	--bubble-theirs: rgba(0, 0, 0, 0.05);
+}
+
+/* her: theodore's coral-and-cream world. */
+html[data-theme="her-light"] {
+	--bg: #f7efe6;
+	--fg: #6b4a3f;
+	--muted: #a2867a;
+	--geo: #b04a36;
+	--accent: #e0654f;
+	--danger: var(--geo);
+	--chrome-bg: #f0e4d6;
+	--scrim: rgba(247, 239, 230, 0.88);
+	--selection-fg: #4a2f28;
+}
+
+/* --- her-light: the look ---------------------------------------------------------------
+   Warm and human, with a little technology in it: sunlight on cream paper, a touch of
+   film grain, a fine botanical line drawing in the corner that grows while the room
+   talks and flowers when it is lively, soft rounded paper cards in a hairline of clay,
+   a gentle serif for titles and captions, and lines that arrive with a blush.
+   Mood only: no marks, no art, no type or words lifted from anywhere. */
+html[data-theme="her-light"] {
+	--bg: #f5eee3;
+	--fg: #5b3d33;
+	--muted: #9c8171;
+	--geo: #a8492f;
+	--accent: #cf6a4c;
+	--chrome-bg: #efe4d4;
+	--scrim: rgba(245, 238, 227, 0.9);
+	--hr-sage: #7f9170;
+	--hr-kraft: #c7a57a;
+	--hr-ink: #4a342c;
+	--hr-rule: color-mix(in srgb, var(--accent) 32%, transparent);
+	--hr-r: 16px;
+	--hr-shadow: 0 10px 30px rgba(120, 66, 40, 0.12), 0 1px 3px rgba(120, 66, 40, 0.08);
+	--hr-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+	--hr-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.22 0 0 0 0 0.15 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	--hr-grain-soft: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.22 0 0 0 0 0.15 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	/* warm rather than grey: the edges, the inputs and the glass all lean brown */
+	--vignette-color: rgba(120, 66, 40, 0.1);
+	--field-bg: rgba(160, 96, 60, 0.08);
+	caret-color: var(--accent);
+}
+
+/* --- H1: sunlight, grain and a growing sprig -------------------------------------------
+   One fixed layer behind everything (js/themes/her-light.js mounts it). The sun is a
+   warm glow from the top corner whose strength follows the room (--hr-warm, 0..1); the
+   grain sits on top of it all; the sprig's stem draws out with --hr-grow (0..1), its
+   leaves unfold as it passes them and its flower opens near the end. A quiet room keeps
+   a short sprig and a low sun; a lively one is in bloom. */
+html[data-theme="her-light"] body {
+	background: transparent;
+}
+html[data-theme="her-light"] #hrLight {
+	--hr-warm: 0;
+	--hr-grow: 0.3;
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	overflow: hidden;
+	background:
+		radial-gradient(ellipse 62vmax 48vmax at -12% 112%, rgba(207, 106, 76, 0.16), transparent 62%),
+		radial-gradient(ellipse 42vmax 34vmax at 6% 18%, rgba(127, 145, 112, 0.1), transparent 66%),
+		var(--bg);
+}
+html[data-theme="her-light"] #hrLight::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: radial-gradient(ellipse 72vmax 56vmax at 92% -10%, rgba(255, 206, 158, 0.75), rgba(255, 214, 176, 0.25) 42%, transparent 66%);
+	opacity: calc(0.5 + 0.5 * var(--hr-warm));
+	transition: opacity 6s ease;
+}
+html[data-theme="her-light"] #hrLight::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background-image: var(--hr-grain);
+	opacity: 0.32;
+	mix-blend-mode: multiply;
+}
+html[data-theme="her-light"] .hrSprig {
+	position: absolute;
+	top: 44px;
+	right: -6px;
+	width: min(46vw, 250px);
+	height: auto;
+	opacity: 0.62;
+	overflow: visible;
+}
+html[data-theme="her-light"] .hrSprig .hrStem {
+	fill: none;
+	stroke: var(--hr-ink);
+	stroke-width: 1.3;
+	stroke-linecap: round;
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: calc(1 - var(--hr-grow));
+	transition: stroke-dashoffset 2.6s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+html[data-theme="her-light"] .hrSprig .hrLeaf {
+	fill: color-mix(in srgb, var(--hr-sage) 34%, transparent);
+	stroke: var(--hr-ink);
+	stroke-width: 1;
+	stroke-linejoin: round;
+	transform-box: view-box;
+	transform-origin: var(--o);
+	transform: scale(0) rotate(-24deg);
+	opacity: 0;
+	transition:
+		transform 1.6s cubic-bezier(0.25, 1.3, 0.4, 1),
+		opacity 1s ease;
+}
+html[data-theme="her-light"] .hrSprig .hrLeaf.on {
+	transform: none;
+	opacity: 1;
+}
+html[data-theme="her-light"] .hrSprig .hrPetal {
+	fill: color-mix(in srgb, var(--accent) 62%, #ffe6d6);
+	stroke: var(--hr-ink);
+	stroke-width: 0.9;
+	transform-box: view-box;
+	transform-origin: 104px 262px;
+	transform: rotate(var(--a)) scale(0);
+	transition: transform 1.8s cubic-bezier(0.25, 1.35, 0.4, 1) calc(var(--i) * 0.14s);
+}
+html[data-theme="her-light"] .hrSprig .hrHeart {
+	fill: var(--hr-kraft);
+	stroke: var(--hr-ink);
+	stroke-width: 0.9;
+	transform-box: fill-box;
+	transform-origin: center;
+	transform: scale(0);
+	transition: transform 1.2s ease 0.6s;
+}
+html[data-theme="her-light"] .hrSprig.bloom :is(.hrPetal, .hrHeart) {
+	transform: rotate(var(--a, 0deg)) scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme="her-light"] .hrSprig * {
+		transition: none !important;
+	}
+}
+/* dust in the light: a few warm motes drifting slowly through the sun */
+html[data-theme="her-light"] .hrMote {
+	position: absolute;
+	width: var(--s, 3px);
+	height: var(--s, 3px);
+	border-radius: 50%;
+	background: rgba(255, 236, 214, 0.95);
+	box-shadow: 0 0 6px rgba(255, 196, 150, 0.8);
+	opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="her-light"] .hrMote {
+		animation: hr-drift var(--d, 22s) linear var(--w, 0s) infinite;
+	}
+}
+@keyframes hr-drift {
+	0% {
+		opacity: 0;
+		transform: translate(0, 0);
+	}
+	15%,
+	80% {
+		opacity: calc(0.35 + 0.5 * var(--hr-warm, 0));
+	}
+	100% {
+		opacity: 0;
+		transform: translate(var(--dx, -60px), var(--dy, 90px));
+	}
+}
+
+/* --- H2: soft motion -------------------------------------------------------------------
+   Nothing snaps. A panel rises a little out of a soft blur and settles; a new line
+   arrives with a warm blush that fades back into the paper. */
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="her-light"] .gate.show :is(.gateCard, .gateCardWrap, .usersPanel, .notesPanel, .settingsPanel) {
+		animation: hr-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	html[data-theme="her-light"] .gate.show .gateCardWrap .gateCard {
+		animation: none;
+	}
+	html[data-theme="her-light"] .line.arrive {
+		animation: hr-blush 1.8s ease-out;
+	}
+}
+@keyframes hr-rise {
+	from {
+		opacity: 0;
+		transform: translateY(12px) scale(0.985);
+		filter: blur(4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+		filter: none;
+	}
+}
+@keyframes hr-blush {
+	from {
+		background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+		opacity: 0.4;
+	}
+	30% {
+		opacity: 1;
+	}
+	to {
+		background-color: transparent;
+	}
+}
+
+/* --- H3: paper chrome ------------------------------------------------------------------
+   Rounded paper cards in a hairline of clay, lifted on a warm shadow and grained like
+   the backdrop; titles and captions in a gentle serif; pill switches that fill with
+   clay; a composer that warms when you start to write. */
+html[data-theme="her-light"] * {
+	--cut: 0px !important;
+}
+html[data-theme="her-light"] :is(.jsonBody, .liveCard, .liveBannerTag, .liveBannerStop, .livePerson) {
+	clip-path: none;
+}
+html[data-theme="her-light"] #topbar {
+	border-bottom: 1px solid var(--hr-rule);
+	box-shadow: 0 4px 18px -6px rgba(120, 66, 40, 0.16);
+}
+html[data-theme="her-light"] #inputbar {
+	border-top: 1px solid var(--hr-rule);
+	transition:
+		border-color 0.4s ease,
+		box-shadow 0.4s ease;
+}
+html[data-theme="her-light"] #inputbar:focus-within {
+	border-top-color: color-mix(in srgb, var(--accent) 70%, transparent);
+	box-shadow: 0 -10px 28px -14px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+html[data-theme="her-light"] :is(.actionCard, .panelCard) {
+	--frame: var(--hr-rule);
+	clip-path: none;
+	border-radius: var(--hr-r);
+	box-shadow: var(--hr-shadow);
+}
+html[data-theme="her-light"] :is(.actionCard, .panelCard)::before {
+	clip-path: none;
+	border-radius: calc(var(--hr-r) - 1px);
+	background-image: var(--hr-grain-soft);
+}
+html[data-theme="her-light"] .actionCard .actionBtn {
+	clip-path: none;
+	border-radius: 999px;
+}
+html[data-theme="her-light"] .actionCard .actionBtn::before {
+	clip-path: none;
+	border-radius: 999px;
+}
+html[data-theme="her-light"] :is(.panelTitle, .actionTitle, .channelsTitle) {
+	font-family: var(--hr-serif);
+	letter-spacing: 0.01em;
+}
+
+/* switches: a soft pill; on, it fills with clay and the cream knob slides across */
+html[data-theme="her-light"] .toggleVisual::after {
+	content: "";
+	display: inline-block;
+	width: 34px;
+	height: 18px;
+	vertical-align: middle;
+	border-radius: 9px;
+	background:
+		radial-gradient(circle at 9px 50%, #fffaf3 0 6px, transparent 6.5px),
+		color-mix(in srgb, var(--hr-kraft) 40%, transparent);
+	box-shadow: inset 0 1px 2px rgba(120, 66, 40, 0.22);
+	transition: background 0.3s ease;
+}
+html[data-theme="her-light"] .assistCheck:checked ~ .toggleVisual::after {
+	content: "";
+	background:
+		radial-gradient(circle at 25px 50%, #fffaf3 0 6px, transparent 6.5px),
+		var(--accent);
+}
+html[data-theme="her-light"] .assistCheck:focus-visible ~ .toggleVisual::after {
+	outline: 1px solid var(--accent);
+	outline-offset: 3px;
+}
+
+/* captions: lowercase serif italics after a small leaf, a hairline running on */
+html[data-theme="her-light"] #settingsList > .usersBarrier {
+	font-family: var(--hr-serif);
+	font-style: italic;
+	text-transform: lowercase;
+	letter-spacing: 0.04em;
+	color: var(--geo);
+}
+html[data-theme="her-light"] #settingsList > .usersBarrier::before {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 0 100% 0 100%;
+	background: var(--hr-sage);
+	transform: rotate(-12deg);
+}
+html[data-theme="her-light"] #settingsList > .usersBarrier::after {
+	background: var(--hr-rule);
+}
+
+/* fields and small buttons: soft rounded paper, recessed a shade of kraft, in the
+   same clay hairline as the cards */
+html[data-theme="her-light"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .idBtn:not(#revealNsecBtn), .fmtPreview, .profileEditFieldWrap, .profileCard .actionBtn) {
+	--frame: var(--hr-rule);
+	clip-path: none;
+	border-radius: 10px;
+}
+html[data-theme="her-light"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .idBtn:not(#revealNsecBtn), .fmtPreview, .profileEditFieldWrap, .profileCard .actionBtn)::before {
+	clip-path: none;
+	border-radius: 9px;
+}
+html[data-theme="her-light"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview) {
+	--fill: color-mix(in srgb, var(--hr-kraft) 16%, var(--bg));
+}
+html[data-theme="her-light"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .profileEditFieldWrap):focus-within {
+	--frame: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+/* --- her-light: the live banner, a soft wave ---------------------------------------------
+   Quiet and warm: "on air" in lowercase serif italics after a breathing clay dot, the
+   title in plain ink, a hand-drawn wave along the foot of the strip that drifts and
+   breathes while it plays (and lies almost flat at rest), and a soft round stop. */
+html[data-theme="her-light"] .liveBanner {
+	position: relative;
+	background: color-mix(in srgb, var(--chrome-bg) 85%, transparent);
+	border-bottom: 1px solid var(--hr-rule);
+	padding-bottom: 10px;
+}
+html[data-theme="her-light"] .liveBanner::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 1px;
+	height: 8px;
+	pointer-events: none;
+	opacity: 0.7;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='8' viewBox='0 0 120 8'%3E%3Cpath d='M0 4 C15 0.5 25 0.5 40 4 S65 7.5 80 4 S105 0.5 120 4' fill='none' stroke='%23cf6a4c' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E") 0 50% / 120px 8px repeat-x;
+	transform-origin: 50% 50%;
+	transition: transform 1.2s ease;
+}
+html[data-theme="her-light"] .liveBanner:not([data-state="live"])::after {
+	transform: scaleY(0.2);
+	opacity: 0.4;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="her-light"] .liveBanner[data-state="live"]::after {
+		animation: hr-wave 9s linear infinite, hr-breathe 4.5s ease-in-out infinite;
+	}
+}
+@keyframes hr-wave {
+	to { background-position-x: 120px; }
+}
+@keyframes hr-breathe {
+	0%, 100% { transform: scaleY(0.55); }
+	50% { transform: scaleY(1); }
+}
+html[data-theme="her-light"] .liveBannerTag {
+	clip-path: none;
+	padding: 2px 4px 2px 0;
+	gap: 7px;
+	background: none;
+	color: var(--geo);
+	font-family: var(--hr-serif);
+	font-style: italic;
+	font-weight: 400;
+	font-size: 1.1em;
+	letter-spacing: 0.02em;
+}
+html[data-theme="her-light"] .liveBannerDot {
+	width: 7px;
+	height: 7px;
+	background: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+	animation: hr-dot 3s ease-in-out infinite;
+}
+@keyframes hr-dot {
+	50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 8%, transparent); }
+}
+html[data-theme="her-light"] .liveBanner:not([data-state="live"]) .liveBannerTag {
+	background: none;
+	color: var(--muted);
+}
+html[data-theme="her-light"] .liveBanner:not([data-state="live"]) .liveBannerDot {
+	background: var(--muted);
+	box-shadow: none;
+}
+html[data-theme="her-light"] .liveBannerTrack {
+	color: var(--fg);
+	text-shadow: none;
+}
+html[data-theme="her-light"] .liveBannerStop {
+	clip-path: none;
+	align-self: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	background: var(--bg);
+	color: var(--accent);
+	font-size: calc(10px * var(--font-scale, 1));
+	box-shadow:
+		0 0 0 1px var(--hr-rule),
+		0 2px 6px rgba(120, 66, 40, 0.12);
+}
+html[data-theme="her-light"] .liveBannerStop:hover {
+	background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme="her-light"] .liveBannerDot {
+		animation: none;
+	}
+}
+
+/* the panic button, the upload buttons and the banner box: rounded like the rest */
+html[data-theme="her-light"] :is(#settingsList .actionBtn, .profileEditUpload) {
+	border-radius: 999px;
+}
+html[data-theme="her-light"] .profileEditBanner {
+	border-radius: 10px;
+}
+
+/* --- her-light: polish, round 2 -------------------------------------------------------------
+   A person's card, a stream in the live list, the note pickers and the player still
+   had the shared square-and-cut shapes; rounded to match the rest of this theme. */
+html[data-theme="her-light"] #profileGate .profileCard {
+	clip-path: none;
+	border-radius: 16px;
+	border-color: var(--hr-rule);
+	background: var(--chrome-bg) var(--hr-grain-soft);
+	box-shadow: var(--hr-shadow);
+}
+html[data-theme="her-light"] .liveCard {
+	clip-path: none;
+	border-radius: 12px;
+	border-color: var(--hr-rule);
+}
+html[data-theme="her-light"] .notesPick {
+	border-radius: 999px;
+}
+html[data-theme="her-light"] .notesPickWrap {
+	clip-path: none;
+	border-radius: 999px;
+}
+html[data-theme="her-light"] #livePreview {
+	border-radius: 12px;
+	overflow: hidden;
+}
+/* the card's rim is a layer on its wrapper (see #profileGate .profileCardWrap in
+   style.css): rounded with it */
+html[data-theme="her-light"] #profileGate .profileCardWrap::before {
+	clip-path: none;
+	border-radius: 17px;
+}
+
+/* --- her-light: the live panel --------------------------------------------------------------
+   Soft: the player on a rounded paper card lifted on a warm shadow, the breathing
+   wave from the banner under it, the title in the serif, and the tabs in serif
+   italics with a clay line under the one you are on. */
+html[data-theme="her-light"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	border-radius: var(--hr-r);
+	background: var(--chrome-bg) var(--hr-grain-soft);
+	box-shadow: var(--hr-shadow), 0 0 0 1px var(--hr-rule);
+	overflow: hidden;
+}
+html[data-theme="her-light"] #livePreview {
+	border-radius: 0;
+}
+html[data-theme="her-light"] .liveLinks {
+	position: relative;
+	min-height: 28px;
+	align-items: center;
+	padding: 0 12px 8px;
+}
+html[data-theme="her-light"] .liveLinks::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 2px;
+	height: 8px;
+	opacity: 0.55;
+	pointer-events: none;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='8' viewBox='0 0 120 8'%3E%3Cpath d='M0 4 C15 0.5 25 0.5 40 4 S65 7.5 80 4 S105 0.5 120 4' fill='none' stroke='%23cf6a4c' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E") 0 50% / 120px 8px repeat-x;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="her-light"] .liveLinks::after {
+		animation: hr-wave 9s linear infinite, hr-breathe 4.5s ease-in-out infinite;
+	}
+}
+html[data-theme="her-light"] .liveDetailTitle {
+	font-family: var(--hr-serif);
+	font-weight: 600;
+	font-size: calc(19px * var(--font-scale, 1));
+}
+html[data-theme="her-light"] .liveTab {
+	padding-bottom: 2px;
+	border-bottom: 1.5px solid transparent;
+	font-family: var(--hr-serif);
+	font-style: italic;
+	font-size: calc(14px * var(--font-scale, 1));
+}
+html[data-theme="her-light"] .liveTab.on {
+	color: var(--geo);
+	border-bottom-color: var(--accent);
+}
+html[data-theme="her-light"] .liveState.live {
+	color: var(--accent);
+}
+html[data-theme="her-light"] .liveDot.live {
+	background: var(--accent);
+}

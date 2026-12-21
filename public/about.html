@@ -1,0 +1,275 @@
+<!doctype html>
+<!-- glub.chat/about - what glub is, in words a person (and a search engine) can read
+     without running the app. Plain html, no scripts, no web fonts, nothing loaded from
+     anywhere else: it has to be readable by a crawler and on the slowest connection.
+
+     On bitchat: glub joins the same public location channels as the bitchat app and
+     speaks its private messages, so "works with bitchat" is a fact, and it is what
+     people searching for "bitchat in a browser" want to know. glub is its own project
+     and never claims to be bitchat or to speak for it. Keep it that way. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>About glub · geohash-linked user broadcaster — chat with bitchat users in your browser</title>
+		<meta
+			name="description"
+			content="glub is location-based chat on nostr that runs in your browser. It joins the same local geohash channels as bitchat, so you can talk with bitchat users nearby from any phone or computer. No account, nothing to install."
+		/>
+		<link rel="canonical" href="https://glub.chat/about" />
+		<link rel="icon" type="image/png" href="/glub.png" />
+		<meta name="theme-color" content="#000000" />
+
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="glub.chat" />
+		<meta property="og:title" content="About glub · geohash-linked user broadcaster" />
+		<meta property="og:description" content="location chat in your browser - the same local channels as bitchat. no account, nothing to install." />
+		<meta property="og:url" content="https://glub.chat/about" />
+		<meta property="og:image" content="https://glub.chat/glub.png" />
+		<meta name="twitter:card" content="summary_large_image" />
+
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "FAQPage",
+				"mainEntity": [
+					{
+						"@type": "Question",
+						"name": "Can I use bitchat in a web browser?",
+						"acceptedAnswer": {
+							"@type": "Answer",
+							"text": "The bitchat app itself is for iPhone and Android, but its location channels run over nostr, and glub joins those same channels from any web browser. Open glub.chat, pick a name, and you are talking with bitchat users in the same area. glub is a separate project, not made by the bitchat team."
+						}
+					},
+					{
+						"@type": "Question",
+						"name": "Do I need an account?",
+						"acceptedAnswer": {
+							"@type": "Answer",
+							"text": "No. glub creates a nostr key on your device the first time you open it. There is no sign-up, no email and no phone number."
+						}
+					},
+					{
+						"@type": "Question",
+						"name": "Does glub work with bitchat's Bluetooth mesh?",
+						"acceptedAnswer": {
+							"@type": "Answer",
+							"text": "No. A web browser cannot join bitchat's Bluetooth mesh, so glub uses the internet side of bitchat: its location channels and private messages over nostr."
+						}
+					}
+				]
+			}
+		</script>
+
+		<style>
+			:root {
+				--bg: #fbfaf7;
+				--fg: #18181b;
+				--muted: #5f5f66;
+				--line: #e4e2dc;
+				--accent: #0b7a6b;
+				--accent-fg: #ffffff;
+				--code-bg: #f0eee8;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root:not([data-theme="light"]) {
+					--bg: #0b0b0d;
+					--fg: #ececef;
+					--muted: #9b9ba3;
+					--line: #26262b;
+					--accent: #5fe3d3;
+					--accent-fg: #06201c;
+					--code-bg: #18181c;
+				}
+			}
+			:root[data-theme="dark"] {
+				--bg: #0b0b0d;
+				--fg: #ececef;
+				--muted: #9b9ba3;
+				--line: #26262b;
+				--accent: #5fe3d3;
+				--accent-fg: #06201c;
+				--code-bg: #18181c;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html {
+				-webkit-text-size-adjust: 100%;
+			}
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--fg);
+				font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+			}
+			main {
+				max-width: 680px;
+				margin: 0 auto;
+				padding: 48px 16px 64px;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				gap: 14px;
+				margin-bottom: 8px;
+			}
+			header img {
+				width: 56px;
+				height: 56px;
+				border-radius: 14px;
+			}
+			h1 {
+				font-size: 2rem;
+				line-height: 1.15;
+				margin: 0;
+				letter-spacing: -0.01em;
+			}
+			.tagline {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 0.95rem;
+				color: var(--muted);
+				margin: 0 0 28px;
+			}
+			.lead {
+				font-size: 1.15rem;
+				margin: 0 0 24px;
+			}
+			.open {
+				display: inline-block;
+				background: var(--accent);
+				color: var(--accent-fg);
+				text-decoration: none;
+				font-weight: 600;
+				padding: 12px 22px;
+				border-radius: 999px;
+			}
+			.open:focus-visible {
+				outline: 3px solid var(--fg);
+				outline-offset: 3px;
+			}
+			h2 {
+				font-size: 1.3rem;
+				margin: 44px 0 10px;
+				padding-top: 20px;
+				border-top: 1px solid var(--line);
+			}
+			h3 {
+				font-size: 1.05rem;
+				margin: 22px 0 4px;
+			}
+			p {
+				margin: 0 0 14px;
+			}
+			ul {
+				padding-left: 1.2em;
+				margin: 0 0 14px;
+			}
+			li {
+				margin-bottom: 6px;
+			}
+			a {
+				color: var(--accent);
+			}
+			code {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 0.9em;
+				background: var(--code-bg);
+				padding: 1px 5px;
+				border-radius: 4px;
+			}
+			footer {
+				margin-top: 48px;
+				padding-top: 20px;
+				border-top: 1px solid var(--line);
+				color: var(--muted);
+				font-size: 0.9rem;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<img src="/glub.png" alt="" width="56" height="56" />
+				<h1>glub</h1>
+			</header>
+			<p class="tagline">geohash-linked user broadcaster</p>
+
+			<p class="lead">
+				Chat with whoever is nearby, or anywhere on earth, right from your browser. Every
+				place on the map is a channel. No account, nothing to install.
+			</p>
+			<p><a class="open" href="/">Open glub</a></p>
+
+			<h2>What glub is</h2>
+			<p>
+				The world is split into a grid of cells called
+				<a href="https://en.wikipedia.org/wiki/Geohash">geohashes</a>, from whole regions down
+				to a single block, and each cell is a chat room. Pick the room for where you are, as
+				narrow or as wide as you like, or spin the globe to drop into any other.
+			</p>
+			<p>
+				glub runs on <a href="https://nostr.com">nostr</a>, an open network with no company in
+				the middle. Your identity is a key created on your own device, and messages travel
+				through public relays rather than through an account on our server.
+			</p>
+
+			<h2>Works with bitchat</h2>
+			<p>
+				<a href="https://bitchat.free">bitchat</a> is a phone app for local chat. Next to its
+				Bluetooth mesh it has location channels that run over nostr, and glub joins those same
+				channels. A message you send in glub shows up for bitchat users in that area, and
+				theirs show up for you. Private messages work between the two as well.
+			</p>
+			<p>
+				So if you are looking for a way to use bitchat on a computer, or to reach bitchat
+				users from a phone without installing anything, glub is one. glub is its own
+				open project and is not made by the bitchat team.
+			</p>
+			<p>
+				A browser cannot join bitchat's Bluetooth mesh, so glub uses only the internet side:
+				location channels and private messages.
+			</p>
+
+			<h2>What you can do</h2>
+			<ul>
+				<li>Chat in the channel for your area, or any place on the globe</li>
+				<li>Share a room with a link, like <code>glub.chat/#9q5</code></li>
+				<li>Send end-to-end encrypted private messages</li>
+				<li>Start a guild: a private group chat that only people with its password can find</li>
+				<li>Share photos and voice notes, with incoming pictures blurred until you choose to see them</li>
+				<li>Leave notes on a place that stay after the chat moves on</li>
+				<li>Translate messages on your own device</li>
+				<li>Dress the whole app in a theme, and your own messages in a flair</li>
+			</ul>
+
+			<h2>Privacy</h2>
+			<ul>
+				<li>No sign-up, email or phone number. Your key stays on your device.</li>
+				<li>You choose how wide a room to join, from a single block up to a whole region.</li>
+				<li>Translation and the picture check run on your device; the text and images are not sent anywhere to do it.</li>
+			</ul>
+
+			<h2>Questions</h2>
+			<h3>Can I use bitchat in a web browser?</h3>
+			<p>
+				The bitchat app itself is for iPhone and Android, but its location channels run over
+				nostr, and glub joins them from any browser. Open
+				<a href="/">glub.chat</a>, pick a name, and you are talking with bitchat users in the
+				same area.
+			</p>
+			<h3>Do I need an account?</h3>
+			<p>No. glub makes a nostr key on your device the first time you open it.</p>
+			<h3>Does it cost anything?</h3>
+			<p>No. glub is free.</p>
+			<h3>Does glub work with bitchat's Bluetooth mesh?</h3>
+			<p>No. A web browser cannot reach Bluetooth meshes, so glub sticks to nostr.</p>
+			<h3>What does glub stand for?</h3>
+			<p>Geohash-linked user broadcaster.</p>
+
+			<footer>
+				<p><a href="/">Open glub</a> · glub.chat</p>
+			</footer>
+		</main>
+	</body>
+</html>

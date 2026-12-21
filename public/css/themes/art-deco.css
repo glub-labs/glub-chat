@@ -1,0 +1,189 @@
+/* art-deco - a 1950s main street at night
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="art-deco"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/.
+
+   Mood: a 1950s main street at night - Broadway in the rain, a casino strip in neon.
+   Gold leaf and midnight for the chrome; the street's own neon is the colour. */
+
+html[data-theme="art-deco"] {
+	--bg: #070818;
+	--fg: #f3e7cb;
+	--muted: #958a76;
+	--geo: #ff6f7d; /* the channel tags wear the cinema's red neon */
+	--accent: #e8b860; /* gold leaf */
+	--selection-fg: #fff7e2;
+	--chrome-bg: #0a0b1c;
+
+	--ad-gold: #e8b860;
+	--ad-gold-hi: #fbe3a8;
+	--ad-gold-lo: #9c7232;
+	--ad-navy: #0a0b1c;
+	--ad-deco: "Futura", "Century Gothic", "Avenir Next", "Josefin Sans", "Gill Sans", "Trebuchet MS", system-ui, sans-serif;
+}
+
+/* --- D1: the street --------------------------------------------------------------------
+   #adStreet (mounted by js/themes/art-deco.js) is fixed behind everything: one of three
+   photographs of a 1950s main street at night, picked at random each launch, covering
+   the screen. It drifts - a slow push in and back over a minute and a half, transform
+   only, so it is one composited layer and costs nothing to paint - and a veil darkens
+   it toward the foot, where the newest lines are. <body> is see-through, as under the
+   other themes with something behind the feed. */
+html[data-theme="art-deco"] body {
+	background: transparent;
+}
+html[data-theme="art-deco"] #adStreet {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	pointer-events: none;
+	background: #06060f;
+}
+html[data-theme="art-deco"] .adPhoto {
+	position: absolute;
+	inset: 0;
+	background-size: cover;
+	background-repeat: no-repeat;
+	animation: adDrift 90s ease-in-out infinite alternate;
+}
+@keyframes adDrift {
+	from {
+		transform: scale(1.02);
+	}
+	to {
+		transform: scale(1.09) translateX(-1.5%);
+	}
+}
+html[data-theme="art-deco"] .adVeil {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(to bottom, rgba(5, 5, 14, 0.35), rgba(5, 5, 14, 0.2) 30%, rgba(5, 5, 14, 0.45) 70%, rgba(5, 5, 14, 0.7));
+}
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme="art-deco"] .adPhoto {
+		animation: none;
+	}
+}
+
+/* --- D2: the chrome --------------------------------------------------------------------
+   Gold leaf on midnight: the bars carry a double gold rule with a stepped ornament at
+   its middle, panels a gold frame with a second, finer line inside it, captions set in
+   spaced capitals between gold rules, switches as gold-capped pills. */
+html[data-theme="art-deco"] #topbar {
+	position: relative;
+	background: linear-gradient(to bottom, rgba(6, 6, 16, 0.94), rgba(8, 8, 22, 0.86));
+	border-bottom: 0;
+	box-shadow:
+		0 1px 0 var(--ad-gold),
+		0 4px 0 rgba(6, 6, 16, 0.9),
+		0 5px 0 var(--ad-gold-lo);
+	text-shadow: none;
+}
+/* the ornament: a stepped fan, gold, sitting on the rule */
+html[data-theme="art-deco"] #topbar::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	bottom: -16px;
+	width: 80px;
+	height: 32px;
+	margin-left: -40px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 32'%3E%3Cpath d='M36.12 23.03 L25.44 20.37 L23.36 18.59 L26.09 18.38 L36.29 22.50 Z' fill='%23e8b860'/%3E%3Cpath d='M36.61 21.88 L23.04 13.40 L21.80 10.77 L24.68 11.14 L36.94 21.43 Z' fill='%239c7232'/%3E%3Cpath d='M37.43 20.94 L30.36 12.51 L29.71 9.84 L32.05 11.28 L37.88 20.61 Z' fill='%23e8b860'/%3E%3Cpath d='M38.50 20.29 L32.50 5.46 L33.05 2.60 L35.17 4.59 L39.03 20.12 Z' fill='%239c7232'/%3E%3Cpath d='M39.72 20.01 L38.95 9.04 L40.00 6.50 L41.05 9.04 L40.28 20.01 Z' fill='%23e8b860'/%3E%3Cpath d='M40.97 20.12 L44.83 4.59 L46.95 2.60 L47.50 5.46 L41.50 20.29 Z' fill='%239c7232'/%3E%3Cpath d='M42.12 20.61 L47.95 11.28 L50.29 9.84 L49.64 12.51 L42.57 20.94 Z' fill='%23e8b860'/%3E%3Cpath d='M43.06 21.43 L55.32 11.14 L58.20 10.77 L56.96 13.40 L43.39 21.88 Z' fill='%239c7232'/%3E%3Cpath d='M43.71 22.50 L53.91 18.38 L56.64 18.59 L54.56 20.37 L43.88 23.03 Z' fill='%23e8b860'/%3E%3Cpath d='M0 23 H22 L26 20 H54 L58 23 H80 V25 H58 L54 28 H26 L22 25 H0 Z' fill='%230a0b1c' stroke='%23e8b860' stroke-width='1'/%3E%3Cpath d='M34 24 L40 30 L46 24 Z' fill='%23e8b860'/%3E%3Ccircle cx='40' cy='24' r='2.4' fill='%23fbe3a8'/%3E%3C/svg%3E") center / contain no-repeat;
+	pointer-events: none;
+}
+html[data-theme="art-deco"] #inputbar {
+	border-top: 0;
+	box-shadow:
+		0 -1px 0 var(--ad-gold),
+		0 -4px 0 rgba(6, 6, 16, 0.6),
+		0 -5px 0 var(--ad-gold-lo);
+}
+
+/* panels and action cards: gold frame, a fine inner line */
+html[data-theme="art-deco"] :is(.actionCard, .panelCard) {
+	--frame: var(--ad-gold);
+}
+html[data-theme="art-deco"] :is(.actionCard, .panelCard)::before {
+	background:
+		linear-gradient(var(--ad-gold-lo), var(--ad-gold-lo)) 5px 5px / calc(100% - 10px) 1px no-repeat,
+		linear-gradient(var(--ad-gold-lo), var(--ad-gold-lo)) 5px calc(100% - 5px) / calc(100% - 10px) 1px no-repeat,
+		radial-gradient(ellipse 90% 60% at 50% 0%, rgba(230, 182, 94, 0.08), transparent 70%),
+		var(--ad-navy);
+}
+html[data-theme="art-deco"] .gate.chamfered {
+	--edge: var(--ad-gold);
+}
+
+/* switches: a dark pill with a gold-capped knob; on, it slides over and the pill fills
+   with gold */
+html[data-theme="art-deco"] .toggleVisual::after {
+	content: "";
+	display: inline-block;
+	width: 34px;
+	height: 18px;
+	vertical-align: middle;
+	border-radius: 9px;
+	box-shadow: inset 0 0 0 1px var(--ad-gold-lo);
+	background:
+		radial-gradient(circle at 9px 50%, var(--ad-gold-hi) 0 4px, var(--ad-gold-lo) 5.5px, transparent 6px),
+		#0d0c1c;
+	transition: background 0.2s ease;
+}
+html[data-theme="art-deco"] .assistCheck:checked ~ .toggleVisual::after {
+	content: "";
+	background:
+		radial-gradient(circle at 25px 50%, #fff8e4 0 4px, #c9984a 5.5px, transparent 6px),
+		linear-gradient(90deg, var(--ad-gold-lo), var(--ad-gold));
+}
+html[data-theme="art-deco"] .assistCheck:focus-visible ~ .toggleVisual::after {
+	outline: 1px solid var(--ad-gold-hi);
+	outline-offset: 3px;
+}
+
+/* captions: spaced capitals in gold, between double rules */
+html[data-theme="art-deco"] #settingsList > .usersBarrier {
+	color: var(--ad-gold);
+	font-family: var(--ad-deco);
+	letter-spacing: 0.24em;
+}
+html[data-theme="art-deco"] #settingsList > .usersBarrier::before,
+html[data-theme="art-deco"] #settingsList > .usersBarrier::after {
+	height: 4px;
+	background:
+		linear-gradient(var(--ad-gold), var(--ad-gold)) 0 0 / 100% 1px no-repeat,
+		linear-gradient(var(--ad-gold-lo), var(--ad-gold-lo)) 0 3px / 100% 1px no-repeat;
+	opacity: 0.85;
+}
+
+/* --- D3: the feed ----------------------------------------------------------------------
+   Text over a photograph full of neon: every line sits on a pane of frosted glass - the
+   street behind it blurred and dimmed, a hairline of light along its top edge - so it
+   reads over a sign or a headlamp alike. Rows wearing a flair keep their own paint,
+   but the street behind them is blurred and dimmed in the backdrop itself, so the
+   flair's effects (drawn on the row's pseudo-elements, inside its isolated stack)
+   still sit on top. A mention still tints the pane: it sets the row's background
+   inline, over this one. */
+html[data-theme="art-deco"] #terminal {
+	text-shadow: 0 1px 2px rgba(3, 3, 10, 0.8);
+}
+html[data-theme="art-deco"] #terminal > .line:not(.flair) {
+	padding: 3px 8px;
+	margin-bottom: 3px;
+	border-radius: 7px;
+	background: rgba(10, 10, 24, 0.3);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 236, 200, 0.07),
+		0 1px 2px rgba(0, 0, 0, 0.2);
+	-webkit-backdrop-filter: blur(4px) saturate(1.15);
+	backdrop-filter: blur(4px) saturate(1.15);
+}
+html[data-theme="art-deco"] #terminal > .line.flair {
+	-webkit-backdrop-filter: blur(4px) brightness(0.62);
+	backdrop-filter: blur(4px) brightness(0.62);
+}

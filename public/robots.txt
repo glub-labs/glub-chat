@@ -1,0 +1,6 @@
+# glub.chat - everyone is welcome to index the app and the about page.
+# /api/ is the optional assist service: machine endpoints, nothing to read.
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://glub.chat/sitemap.xml

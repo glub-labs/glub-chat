@@ -1,0 +1,450 @@
+/* star-lord - guardians of the galaxy
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="star-lord"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* guardians of the galaxy: quill's amber-gold 70s haze, milano engine cyan for
+   chrome. */
+html[data-theme="star-lord"] {
+	--bg: #0c0806;
+	--fg: #f2ddb8;
+	--muted: #8e7d67;
+	--geo: #ff8c42;
+	--accent: #3fd8ff;
+	--selection-fg: #eafaff;
+}
+
+/* --- star-lord: the look ---------------------------------------------------------------
+   A 70s space opera on a mixtape: warm racing stripes (red into orange into gold) on
+   chunky rounded panels, over a starfield that jumps when the room talks, with a tape
+   deck in the top bar spinning along. */
+html[data-theme="star-lord"] {
+	--sl-red: #ff5a3c;
+	--sl-orange: #ff8c42;
+	--sl-gold: #ffc94a;
+	/* the stripes: three bands, top to bottom, at 3px each (2px where they are thin) */
+	--sl-stripes: linear-gradient(to bottom, var(--sl-red) 0 3px, var(--sl-orange) 3px 6px, var(--sl-gold) 6px 9px);
+	--sl-stripes-thin: linear-gradient(to bottom, var(--sl-red) 0 2px, var(--sl-orange) 2px 4px, var(--sl-gold) 4px 6px);
+	--sl-r: 16px;
+}
+
+/* --- S1: the starfield -----------------------------------------------------------------
+   The canvas js/themes/star-lord.js draws the stars on, fixed behind everything. <body>
+   is see-through, as under the other themes with something behind the feed: a
+   z-index:-1 layer sits above the root's background but below every in-flow box's. */
+html[data-theme="star-lord"] body {
+	background: transparent;
+}
+html[data-theme="star-lord"] #slStars {
+	position: fixed;
+	inset: 0;
+	width: 100vw;
+	height: 100vh;
+	z-index: -1;
+	pointer-events: none;
+	opacity: 0.85;
+}
+
+/* --- S2: the tape deck -----------------------------------------------------------------
+   A cassette window: a dark slot behind a cream frame, two reels with three spokes
+   each (the script turns them), and the tape itself as a dark pack round each reel -
+   the left one emptying and the right one filling as the room talks (--sl-wind). */
+html[data-theme="star-lord"] .slDeck {
+	--sl-wind: 0;
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	box-sizing: border-box;
+	width: 46px;
+	height: 18px;
+	margin-left: auto;
+	padding: 0 7px;
+	border: 1.5px solid color-mix(in srgb, var(--fg) 70%, transparent);
+	border-radius: 5px;
+	background: linear-gradient(to bottom, transparent 0 40%, color-mix(in srgb, var(--fg) 10%, transparent) 40% 60%, transparent 60%), #1a120c;
+	align-self: center;
+}
+html[data-theme="star-lord"] .slReel {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background:
+		radial-gradient(circle, #1a120c 0 1.6px, transparent 2px),
+		repeating-conic-gradient(var(--fg) 0 30deg, transparent 30deg 120deg);
+	box-shadow: 0 0 0 calc((1 - var(--sl-wind)) * 3px) #4a3322;
+}
+html[data-theme="star-lord"] .slReel + .slReel {
+	box-shadow: 0 0 0 calc(var(--sl-wind) * 3px) #4a3322;
+}
+
+/* --- S3: retro chrome ------------------------------------------------------------------
+   Chunky and friendly: panels round-cornered with the stripes across the top, buttons
+   big and rounded, switches as fat pills that slide into the stripe colours, captions
+   set between two runs of stripe, and a stripe under the top bar. The shared chamfer
+   is zeroed (--cut, for everything that draws it) - round corners and a cut corner in
+   one panel would fight. */
+html[data-theme="star-lord"] * {
+	--cut: 0px !important;
+}
+html[data-theme="star-lord"] :is(.jsonBody, .liveCard, .liveBannerTag, .liveBannerStop, .livePerson) {
+	clip-path: none;
+}
+html[data-theme="star-lord"] #topbar {
+	background: var(--sl-stripes-thin) bottom / 100% 6px no-repeat, var(--chrome-bg);
+	padding-bottom: 16px; /* the shared 10px, plus the stripe */
+}
+html[data-theme="star-lord"] :is(.actionCard, .panelCard) {
+	--frame: color-mix(in srgb, var(--fg) 28%, transparent);
+	clip-path: none;
+	border-radius: var(--sl-r);
+}
+html[data-theme="star-lord"] :is(.actionCard, .panelCard)::before {
+	clip-path: none;
+	border-radius: calc(var(--sl-r) - 1px);
+	background: var(--sl-stripes) top / 100% 9px no-repeat, var(--chrome-bg);
+}
+html[data-theme="star-lord"] .actionCard .actionBtn {
+	clip-path: none;
+	border-radius: 12px;
+}
+html[data-theme="star-lord"] .actionCard .actionBtn::before {
+	clip-path: none;
+	border-radius: 11px;
+}
+html[data-theme="star-lord"] .actionCard .actionBtn:active {
+	--fill: color-mix(in srgb, var(--sl-orange) 30%, var(--chrome-bg));
+}
+
+/* switches: a fat pill with a knob; on, the knob slides right over the stripe colours */
+html[data-theme="star-lord"] .toggleVisual::after {
+	content: "";
+	display: inline-block;
+	width: 36px;
+	height: 20px;
+	vertical-align: middle;
+	border-radius: 10px;
+	background:
+		radial-gradient(circle at 10px 50%, var(--fg) 0 6.5px, transparent 7px),
+		color-mix(in srgb, var(--fg) 16%, transparent);
+	transition: background 0.2s ease;
+}
+html[data-theme="star-lord"] .assistCheck:checked ~ .toggleVisual::after {
+	content: "";
+	background:
+		radial-gradient(circle at 26px 50%, #fff6e6 0 6.5px, transparent 7px),
+		linear-gradient(90deg, var(--sl-red), var(--sl-orange), var(--sl-gold));
+}
+html[data-theme="star-lord"] .assistCheck:focus-visible ~ .toggleVisual::after {
+	outline: 1px solid var(--accent);
+	outline-offset: 3px;
+}
+
+/* captions: gold, between two runs of stripe */
+html[data-theme="star-lord"] #settingsList > .usersBarrier {
+	color: var(--sl-gold);
+}
+html[data-theme="star-lord"] #settingsList > .usersBarrier::before,
+html[data-theme="star-lord"] #settingsList > .usersBarrier::after {
+	height: 6px;
+	border-radius: 3px;
+	background: var(--sl-stripes-thin);
+	opacity: 0.85;
+}
+
+/* --- star-lord: the live banner, a cassette --------------------------------------------
+   The stream still playing when you leave /live is a tape in the deck: a dark shell
+   with two reels that turn while it plays, the title on a cream label with the stripes
+   across it, a PLAY key that stays down while it runs, and a chunky STOP key. Paused,
+   the reels stop and the PLAY key pops up; ejected, the tape sits still and faded. */
+html[data-theme="star-lord"] .liveBanner {
+	gap: 8px;
+	background: var(--chrome-bg);
+	border-bottom: 0;
+	padding-bottom: 14px;
+	position: relative;
+}
+html[data-theme="star-lord"] .liveBanner::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 9px;
+	background: var(--sl-stripes);
+	pointer-events: none;
+}
+/* the shell */
+html[data-theme="star-lord"] .liveBannerOpen {
+	gap: 7px;
+	padding: 4px 8px;
+	border-radius: 7px;
+	background: linear-gradient(to bottom, #2c221b, #1b1410);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.08),
+		0 0 0 1px rgba(242, 221, 184, 0.18),
+		0 2px 6px rgba(0, 0, 0, 0.45);
+}
+/* the two reels: a toothed hub inside a ring, the tape wound round it */
+html[data-theme="star-lord"] .liveBannerOpen::before,
+html[data-theme="star-lord"] .liveBannerOpen::after {
+	content: "";
+	flex: none;
+	order: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background:
+		radial-gradient(circle, #1b1410 0 2.5px, transparent 3px),
+		radial-gradient(circle, transparent 0 5.5px, var(--fg) 5.5px 6.5px, #3a2a1f 7px 9px, #120d0a 9.5px),
+		repeating-conic-gradient(var(--fg) 0 16deg, transparent 16deg 60deg);
+	box-shadow: 0 0 0 1px rgba(242, 221, 184, 0.25);
+}
+html[data-theme="star-lord"] .liveBannerOpen::after {
+	order: 3;
+}
+html[data-theme="star-lord"] .liveBannerTag {
+	order: 1;
+}
+html[data-theme="star-lord"] .liveBannerTrack {
+	order: 2;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="star-lord"] .liveBannerOpen::before,
+	html[data-theme="star-lord"] .liveBannerOpen::after {
+		animation: sl-reel 1.8s linear infinite;
+	}
+	html[data-theme="star-lord"] .liveBanner:not([data-state="live"]) .liveBannerOpen::before,
+	html[data-theme="star-lord"] .liveBanner:not([data-state="live"]) .liveBannerOpen::after {
+		animation-play-state: paused;
+	}
+}
+@keyframes sl-reel {
+	to { transform: rotate(360deg); }
+}
+/* the PLAY key: gold, sitting down in the deck while it plays, popped up when not */
+html[data-theme="star-lord"] .liveBannerTag {
+	clip-path: none;
+	gap: 5px;
+	padding: 2px 7px;
+	border-radius: 4px;
+	background: var(--sl-gold);
+	color: #2a1a0e;
+	font-size: 0.9em;
+	box-shadow: 0 1px 0 #a8781c;
+	transform: translateY(1px);
+	transition:
+		transform 0.15s ease,
+		box-shadow 0.15s ease,
+		background 0.2s ease;
+}
+html[data-theme="star-lord"] .liveBanner:not([data-state="live"]) .liveBannerTag {
+	background: color-mix(in srgb, var(--fg) 75%, #2c221b);
+	box-shadow: 0 3px 0 #6b5a45;
+	transform: translateY(-1px);
+}
+/* the dot draws the key's own symbol: a play triangle, or the two bars of pause */
+html[data-theme="star-lord"] .liveBannerDot {
+	width: 7px;
+	height: 8px;
+	border-radius: 0;
+	animation: none;
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+html[data-theme="star-lord"] .liveBanner[data-state="paused"] .liveBannerDot {
+	clip-path: none;
+	background: linear-gradient(90deg, currentColor 0 35%, transparent 35% 65%, currentColor 65%);
+}
+html[data-theme="star-lord"] .liveBanner[data-state="ended"] .liveBannerDot {
+	/* eject: a triangle over a bar */
+	clip-path: polygon(50% 0, 100% 58%, 0 58%, 0 76%, 100% 76%, 100% 100%, 0 100%, 0 58%);
+}
+/* the label: cream paper with the three stripes across its foot; its ends fade into
+   the paper rather than cutting the words */
+html[data-theme="star-lord"] .liveBannerTrack {
+	position: relative;
+	align-self: stretch;
+	display: flex;
+	align-items: center;
+	padding: 0 6px 5px;
+	border-radius: 3px;
+	color: #3a2418;
+	text-shadow: none;
+	font-weight: var(--font-bold-weight);
+	background:
+		linear-gradient(to bottom, var(--sl-red) 0 2px, var(--sl-orange) 2px 4px, var(--sl-gold) 4px 6px) 0 100% / 100% 6px no-repeat,
+		#f3e6cd;
+}
+html[data-theme="star-lord"] .liveBannerTrack.scrolling {
+	-webkit-mask-image: none;
+	mask-image: none;
+}
+html[data-theme="star-lord"] .liveBannerTrack.scrolling::before,
+html[data-theme="star-lord"] .liveBannerTrack.scrolling::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 6px;
+	width: 12px;
+	z-index: 1;
+	pointer-events: none;
+}
+html[data-theme="star-lord"] .liveBannerTrack.scrolling::before {
+	left: 0;
+	background: linear-gradient(90deg, #f3e6cd 30%, transparent);
+}
+html[data-theme="star-lord"] .liveBannerTrack.scrolling::after {
+	right: 0;
+	background: linear-gradient(-90deg, #f3e6cd 30%, transparent);
+}
+html[data-theme="star-lord"] .liveBanner[data-state="ended"] .liveBannerOpen {
+	opacity: 0.6;
+}
+/* STOP: a chunky deck key that goes down when pressed */
+html[data-theme="star-lord"] .liveBannerStop {
+	align-self: center;
+	width: 34px;
+	height: 28px;
+	clip-path: none;
+	border-radius: 5px;
+	background: linear-gradient(to bottom, #e9d7b4, #cdb58c);
+	color: #2a1a0e;
+	font-size: calc(12px * var(--font-scale, 1));
+	box-shadow: 0 3px 0 #7a654a, 0 4px 6px rgba(0, 0, 0, 0.4);
+	transition:
+		transform 0.08s ease,
+		box-shadow 0.08s ease;
+}
+html[data-theme="star-lord"] .liveBannerStop:hover {
+	background: linear-gradient(to bottom, #f3e6cd, #d8c199);
+}
+html[data-theme="star-lord"] .liveBannerStop:active {
+	transform: translateY(3px);
+	box-shadow: 0 0 0 #7a654a, 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* --- star-lord: panel fields -----------------------------------------------------------------
+   The full-screen panels (settings, guilds, wallet, the profile editor) drew their
+   fields and small buttons in the shared chamfered style while this theme's popups
+   were rounded; one shape for both now, and fields recessed in a tint of this theme
+   rather than a flat grey. */
+html[data-theme="star-lord"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .idBtn:not(#revealNsecBtn), .fmtPreview, .profileEditFieldWrap, .profileCard .actionBtn) {
+	--frame: color-mix(in srgb, var(--accent) 35%, transparent);
+	clip-path: none;
+	border-radius: 10px;
+}
+html[data-theme="star-lord"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .idBtn:not(#revealNsecBtn), .fmtPreview, .profileEditFieldWrap, .profileCard .actionBtn)::before {
+	clip-path: none;
+	border-radius: 9px;
+}
+html[data-theme="star-lord"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview) {
+	--fill: color-mix(in srgb, var(--fg) 6%, var(--bg));
+}
+html[data-theme="star-lord"] :is(.settingSelectWrap, .settingTextWrap, .idFieldWrap, .profileEditFieldWrap):focus-within {
+	--frame: var(--accent);
+}
+html[data-theme="star-lord"] :is(#settingsList .actionBtn, .profileEditUpload) {
+	border-radius: 10px;
+}
+html[data-theme="star-lord"] .profileEditBanner {
+	border-radius: 10px;
+}
+html[data-theme="star-lord"] .profileEditBanner {
+	background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+}
+
+/* --- star-lord: polish, round 2 -------------------------------------------------------------
+   A person's card, a stream in the live list, the note pickers and the player still
+   had the shared square-and-cut shapes; rounded to match the rest of this theme. */
+html[data-theme="star-lord"] #profileGate .profileCard {
+	clip-path: none;
+	border-radius: 16px;
+	border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+	background: var(--chrome-bg);
+	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+html[data-theme="star-lord"] .liveCard {
+	clip-path: none;
+	border-radius: 12px;
+	border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+html[data-theme="star-lord"] .notesPick {
+	border-radius: 999px;
+}
+html[data-theme="star-lord"] .notesPickWrap {
+	clip-path: none;
+	border-radius: 999px;
+}
+html[data-theme="star-lord"] #livePreview {
+	border-radius: 12px;
+	overflow: hidden;
+}
+/* the card's rim is a layer on its wrapper (see #profileGate .profileCardWrap in
+   style.css): rounded with it */
+html[data-theme="star-lord"] #profileGate .profileCardWrap::before {
+	clip-path: none;
+	border-radius: 17px;
+}
+
+/* --- star-lord: the live panel --------------------------------------------------------------
+   The tape in the deck: the player sits in the dark cassette shell, the stripes run
+   across its foot, the stream's title is printed on the cream tape label, and the
+   tabs are the deck's keys - the one you are on pressed down in gold. */
+html[data-theme="star-lord"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	padding: 8px 8px 0;
+	border-radius: 14px;
+	background: linear-gradient(to bottom, #2c221b, #1b1410);
+	box-shadow: 0 0 0 1px rgba(242, 221, 184, 0.18), 0 6px 18px rgba(0, 0, 0, 0.45);
+	overflow: hidden;
+}
+html[data-theme="star-lord"] #livePreview,
+html[data-theme="star-lord"] #livePlayerBox {
+	border-radius: 8px;
+	overflow: hidden;
+}
+html[data-theme="star-lord"] .liveLinks {
+	align-items: center;
+	min-height: 30px;
+	padding: 0 4px 9px;
+	background: var(--sl-stripes) 0 100% / 100% 9px no-repeat;
+}
+html[data-theme="star-lord"] .liveDetailTitle {
+	display: inline-block;
+	padding: 4px 10px 9px;
+	border-radius: 4px;
+	color: #3a2418;
+	background:
+		linear-gradient(to bottom, var(--sl-red) 0 2px, var(--sl-orange) 2px 4px, var(--sl-gold) 4px 6px) 0 100% / 100% 6px no-repeat,
+		#f3e6cd;
+}
+html[data-theme="star-lord"] .liveTabs {
+	gap: 8px;
+}
+html[data-theme="star-lord"] .liveTab {
+	padding: 4px 12px;
+	border-radius: 5px;
+	background: linear-gradient(to bottom, #e9d7b4, #cdb58c);
+	color: #2a1a0e;
+	font-weight: var(--font-bold-weight);
+	text-transform: uppercase;
+	box-shadow: 0 3px 0 #7a654a;
+	transform: translateY(-1px);
+	transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.15s ease;
+}
+html[data-theme="star-lord"] .liveTab.on {
+	background: var(--sl-gold);
+	box-shadow: 0 1px 0 #a8781c;
+	transform: translateY(1px);
+}
+html[data-theme="star-lord"] .liveState.live {
+	color: var(--sl-orange);
+}
+html[data-theme="star-lord"] .liveDot.live {
+	background: var(--sl-orange);
+}

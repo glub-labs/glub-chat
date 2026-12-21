@@ -1,0 +1,1312 @@
+/* liquid-glass - frosted glass
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="liquid-glass"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* --- LIQUID GLASS ------------------------------------------------------------------
+
+   glub's glass. It BORROWS the material from ios - frosted panels floating over the
+   content, a light rim, a soft lift - and is otherwise its own thing:
+     colour   glub teal running into violet (--lg-grad), not the ios system blue; the
+              live parts of the screen (send, switches, your reactions) carry it
+     backdrop the colour under the glass drifts as the room talks - still when it is
+              quiet, flowing when it is busy (off for reduced motion)
+     type     the terminal stays: messages, captions, labels and values are in the
+              app's monospace, lowercase - glass chrome around a terminal's soul
+     shapes   our own controls - a hollow-ring switch that fills with the gradient,
+              pill rows, squircle closes - and one signature motion: a pressed thing
+              SQUISHES like a drop (wider, shorter) and springs back
+
+   What a web page cannot do, so nobody chases it: REFRACTION, the lensing at the edge
+   of real liquid glass. The only route is an SVG displacement filter inside
+   backdrop-filter, which Safari does not support. So: blur, light and colour, no lens.
+
+   Follows the SYSTEM appearance: dark on a dark phone, light on a light one. (The name
+   colours follow too - see `light` in themes.js.) --- */
+html[data-theme="liquid-glass"] {
+	color-scheme: dark;
+	--bg: #000000;
+	--fg: #eef1f6;
+	--muted: #8b93a3;
+	--geo: #b49cff; /* channels: the violet end */
+	--accent: #3ee0d0; /* glub teal: the live end */
+	--danger: #ff6b7d;
+	--chrome-bg: #14161f;
+	/* THE COLOUR - teal into violet. One gradient, used where something is LIVE (send,
+	   a switch that is on, your own reaction); everything else stays glass. --lg-on-grad
+	   is the ink that reads on it. */
+	--lg-teal: #3ee0d0;
+	--lg-violet: #a585ff;
+	--lg-grad: linear-gradient(135deg, var(--lg-teal), var(--lg-violet));
+	--lg-on-grad: #08121a;
+	/* the app's own monospace, whatever the reader picked in settings */
+	--lg-type: var(--font-stack);
+	/* THE SQUISH: a pressed control goes wider and shorter, like a drop under a
+	   finger, and springs back past its size on release */
+	--lg-squish: scale(1.05, 0.9);
+	--lg-spring: cubic-bezier(0.3, 1.7, 0.4, 1);
+	--scrim: rgba(0, 0, 0, 0.5);
+	--selection-fg: #ffffff;
+	/* no CRT: this is glass, not a terminal */
+	--scanline-color: transparent;
+	--vignette-color: transparent;
+	--glow: none;
+
+	/* THE MATERIAL - one set of tokens every glass widget reads, so the whole theme
+	   is tuned in one place. Fill and rim are white at low alpha (glass catches light;
+	   it is not grey), the hairline is what keeps a dark-on-dark capsule findable, and
+	   the shadow is the lift that says "floating". */
+	--glass-fill: rgba(255, 255, 255, 0.09);
+	--glass-fill-pressed: rgba(255, 255, 255, 0.16);
+	--glass-blur: blur(20px) saturate(1.8);
+	/* the rim catches the theme's own light: teal along the top edge, violet under */
+	--glass-rim: inset 0 1px 0 rgba(160, 255, 245, 0.26), inset 0 -1px 0 rgba(180, 150, 255, 0.12);
+	--glass-hairline: rgba(255, 255, 255, 0.12);
+	--glass-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+	/* the fade behind floating controls: what scrolls under them softens out instead
+	   of colliding with them (ios's "scroll edge effect") */
+	--glass-edge: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+@media (prefers-color-scheme: light) {
+	html[data-theme="liquid-glass"] {
+		color-scheme: light;
+		--bg: #ffffff;
+		--fg: #11131a;
+		--muted: #687082;
+		--geo: #6a46d8;
+		--accent: #0b8f86;
+		--danger: #d8344a;
+		--chrome-bg: #f1f0f7;
+		--scrim: rgba(241, 240, 247, 0.6);
+		--lg-teal: #14b8aa;
+		--lg-violet: #7a5af5;
+		--lg-on-grad: #ffffff;
+		--selection-fg: #000000;
+		--field-bg: rgba(0, 0, 0, 0.05);
+		--bubble-theirs: rgba(0, 0, 0, 0.04);
+		--overlay-fg: rgba(255, 255, 255, 0.95);
+
+		--glass-fill: rgba(255, 255, 255, 0.62);
+		--glass-fill-pressed: rgba(255, 255, 255, 0.8);
+		--glass-blur: blur(20px) saturate(1.6);
+		--glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(122, 90, 245, 0.1);
+		--glass-hairline: rgba(0, 0, 0, 0.08);
+		--glass-shadow: 0 6px 22px rgba(0, 0, 0, 0.12);
+		--glass-edge: color-mix(in srgb, var(--bg) 78%, transparent);
+	}
+}
+
+/* THE BACKDROP - two layers. The BASE is a still fall of colour on the page itself
+   (ink-navy at night, pale mint-lavender by day); over it floats the LIQUID, a layer of
+   soft teal and violet light (html::before). The glass has something to frost because
+   of it: a flat colour gives backdrop-filter nothing to bleed through.
+
+   The light is BROAD AND EASED: two wide glows off opposite corners, each falling away
+   over four stops - roughly a bell curve - rather than a straight ramp to transparent,
+   which leaves a visible rim where the ramp ends. The layer is 160% of the screen
+   (inset -30%), so positions are in its box: the screen spans about 19%..81% of it.
+
+   It moves with the ROOM, not with a clock: each live message nudges it a little way
+   along a slow path and it glides there (js/themes/liquid-glass.js sets --lg-flow). A
+   quiet room is a still screen; a busy one drifts. By transform only, so the glide is
+   the compositor's, with no repaint. --bg follows the base's far end, so anything still
+   painting a flat --bg lands on the same colour. */
+html[data-theme="liquid-glass"] {
+	--bg: #090b12;
+	--lg-backdrop: linear-gradient(to bottom, #11162a, #090b12);
+	--lg-liquid:
+		radial-gradient(circle 70vmax at 20% 17%, rgba(62, 224, 208, 0.36), rgba(62, 224, 208, 0.2) 26%, rgba(62, 224, 208, 0.075) 55%, transparent),
+		radial-gradient(circle 72vmax at 80% 83%, rgba(165, 133, 255, 0.34), rgba(165, 133, 255, 0.19) 26%, rgba(165, 133, 255, 0.07) 55%, transparent),
+		radial-gradient(circle 52vmax at 66% 34%, rgba(60, 110, 255, 0.12), rgba(60, 110, 255, 0.06) 35%, transparent);
+}
+@media (prefers-color-scheme: light) {
+	html[data-theme="liquid-glass"] {
+		--bg: #f7f5fc;
+		--lg-backdrop: linear-gradient(to bottom, #eaf5f6, #f7f5fc);
+		--lg-liquid:
+			radial-gradient(circle 70vmax at 20% 17%, rgba(20, 184, 170, 0.24), rgba(20, 184, 170, 0.13) 26%, rgba(20, 184, 170, 0.045) 55%, transparent),
+			radial-gradient(circle 72vmax at 80% 83%, rgba(122, 90, 245, 0.2), rgba(122, 90, 245, 0.11) 26%, rgba(122, 90, 245, 0.04) 55%, transparent),
+			radial-gradient(circle 52vmax at 66% 34%, rgba(60, 130, 255, 0.07), rgba(60, 130, 255, 0.035) 35%, transparent);
+	}
+}
+/* the base goes on <html> - the canvas - and <body> is see-through, or the body's own
+   background would paint over the liquid layer (a z-index:-1 child of the root sits
+   above the canvas but below every in-flow box's background) */
+html[data-theme="liquid-glass"] {
+	background: var(--lg-backdrop);
+	background-color: var(--bg);
+}
+html[data-theme="liquid-glass"] body {
+	background: transparent;
+}
+html[data-theme="liquid-glass"]::before {
+	content: "";
+	position: fixed;
+	inset: -30%;
+	z-index: -1;
+	pointer-events: none;
+	background: var(--lg-liquid);
+	transform: var(--lg-flow, none);
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="liquid-glass"]::before {
+		/* long and soft: a nudge is still settling when the next arrives, so a busy
+		   room reads as one continuous drift rather than a series of steps */
+		transition: transform 7s cubic-bezier(0.25, 0.1, 0.25, 1);
+		will-change: transform;
+	}
+}
+
+/* The material itself. One rule, a selector list that grows as each element is
+   restyled - `.lg-glass` for anything built for this theme, then each existing control
+   that has been converted. CSS has no mixins; a shared list is the closest thing. */
+html[data-theme="liquid-glass"] :is(.lg-glass, #chatInput, #mediaBtn) {
+	background: var(--glass-fill);
+	backdrop-filter: var(--glass-blur);
+	-webkit-backdrop-filter: var(--glass-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), var(--glass-shadow);
+}
+
+/* --- liquid glass: the top bar ----------------------------------------------------
+   One floating glass bar: the backdrop runs to the
+   top of the screen and the bar hovers inset from the edges - where you are on the
+   left, who is here / the way out on the right.
+
+   The seam that kept this solid before was glass meeting the status bar, which a
+   home-screen app on ios paints solid black (status-bar-style is read once at launch
+   and cannot follow a theme). So in dark mode the backdrop itself darkens into the
+   top edge and the black status bar meets black.
+   And the feed fades out under the capsules instead of being cut off at a line. */
+html[data-theme="liquid-glass"] #topbar {
+	/* ONE bar, floating: a single glass capsule inset from the screen's edges, the
+	   two halves of the old bar sitting inside it */
+	margin: calc(8px + env(safe-area-inset-top)) 12px 6px;
+	padding: 10px 8px 10px 16px;
+	border-radius: 999px;
+	border-bottom: 0;
+	background: var(--glass-fill);
+	backdrop-filter: var(--glass-blur);
+	-webkit-backdrop-filter: var(--glass-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), var(--glass-shadow);
+	text-shadow: none;
+	font-family: var(--lg-type);
+	font-size: calc(13px * var(--font-scale, 1));
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	line-height: 1.15;
+}
+/* the two halves press like buttons inside the bar - no capsule of their own */
+html[data-theme="liquid-glass"] :is(#brand, #status) {
+	border-radius: 999px;
+	padding: 2px 6px;
+	transition: transform 0.45s var(--lg-spring), opacity 0.2s;
+}
+html[data-theme="liquid-glass"] :is(#brand, #status):active {
+	transform: var(--lg-squish);
+	opacity: 0.75;
+	transition-duration: 0.08s;
+}
+html[data-theme="liquid-glass"] #brand .handle {
+	color: var(--fg);
+	font-weight: 500;
+}
+/* the readout on the right speaks lowercase, like the rest of the terminal */
+html[data-theme="liquid-glass"] #status {
+	text-transform: lowercase;
+}
+/* the terminal's heartbeat stays - lit in the live colour */
+html[data-theme="liquid-glass"] #topbar .cursor {
+	color: var(--accent);
+}
+/* [EXIT] becomes a close glyph in a small squircle at the end of its capsule. The word stays in the
+   DOM (and the i18n layer keeps writing it) - it is only drawn differently. */
+html[data-theme="liquid-glass"] #status.tapExit strong {
+	font-size: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	margin: -3px -6px -3px 2px;
+	vertical-align: middle;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+html[data-theme="liquid-glass"] #status.tapExit strong::before {
+	content: "\2715";
+	font-size: calc(11px * var(--font-scale, 1));
+	font-weight: 700;
+	color: var(--fg);
+	line-height: 1;
+}
+html[data-theme="liquid-glass"] #terminal {
+	-webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+	mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+/* the dark-mode fade into the black status bar - over the drifting liquid, which
+   would otherwise glow right up into the seam */
+@media (prefers-color-scheme: dark) {
+	html[data-theme="liquid-glass"]::after {
+		content: "";
+		position: fixed;
+		inset: 0 0 auto;
+		height: 120px;
+		z-index: -1;
+		pointer-events: none;
+		background: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0, rgba(0, 0, 0, 0.55) 40px, transparent);
+	}
+}
+
+/* --- liquid glass, element 1: the composer ------------------------------------------
+   The bar stops being a bar: no fill and no rule, just a soft fade behind it so lines
+   scrolling underneath melt out. On it float two pieces of glass - a round "+" and a
+   capsule field - and the send key is a drop of the theme's gradient with an arrow,
+   sitting inside the right end of the capsule. The field still speaks terminal
+   ("message -> #9q5"); only the ">" prompt goes, since the capsule already says where
+   you type. */
+html[data-theme="liquid-glass"] #inputbar {
+	position: relative;
+	align-items: flex-end;
+	gap: 10px;
+	padding: 8px 12px calc(8px + var(--inset-b));
+	background: transparent;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	border-top: 0;
+}
+html[data-theme="liquid-glass"] #inputbar::before {
+	content: "";
+	position: absolute;
+	inset: -14px 0 0;
+	z-index: -1;
+	pointer-events: none;
+	background: linear-gradient(to top, var(--glass-edge) 55%, transparent);
+	backdrop-filter: blur(6px);
+	-webkit-backdrop-filter: blur(6px);
+	mask-image: linear-gradient(to top, #000 60%, transparent);
+	-webkit-mask-image: linear-gradient(to top, #000 60%, transparent);
+}
+html[data-theme="liquid-glass"] #inputbar .prompt {
+	display: none;
+}
+/* the "+" leads, as in Messages: first in the row, a 36px glass circle */
+html[data-theme="liquid-glass"] #mediaBtn {
+	order: -1;
+	flex: none;
+	width: 36px;
+	height: 36px;
+	margin: 0;
+	padding: 0;
+	border-radius: 999px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--fg);
+	font-size: 22px;
+	font-weight: 400;
+	line-height: 1;
+	transition: transform 0.45s var(--lg-spring), background-color 0.15s ease;
+}
+html[data-theme="liquid-glass"] #mediaBtn[hidden] {
+	display: none;
+}
+html[data-theme="liquid-glass"] #mediaBtn:active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+	background: var(--glass-fill-pressed);
+}
+/* the field: a capsule of glass, with room at its right end for the send key */
+html[data-theme="liquid-glass"] #chatInput {
+	border-radius: 18px;
+	padding: 8px 46px 8px 14px;
+	height: calc(1.3em + 16px);
+	min-height: 36px;
+	line-height: 1.3;
+	font-family: var(--lg-type);
+	font-size: max(16px, calc(16px * var(--font-scale, 1)));
+	caret-color: var(--accent);
+	transition: box-shadow 0.15s ease;
+}
+html[data-theme="liquid-glass"] #chatInput::placeholder {
+	color: var(--muted);
+}
+html[data-theme="liquid-glass"] #chatInput:focus {
+	box-shadow: var(--glass-rim), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), var(--glass-shadow);
+}
+/* send: a drop of the gradient with an up-arrow, tucked inside the capsule's right end
+   (pulled left over the field by its own width). The word stays in the button for
+   screen readers and is simply not drawn. "join" (the global picker) gets a right
+   arrow instead - it goes somewhere, it does not send. */
+html[data-theme="liquid-glass"] #sendBtn {
+	flex: none;
+	position: relative;
+	z-index: 1;
+	width: 30px;
+	height: 30px;
+	margin: 0 0 3px -43px;
+	padding: 0;
+	border-radius: 999px;
+	background: var(--lg-grad);
+	box-shadow: 0 2px 10px color-mix(in srgb, var(--lg-teal) 35%, transparent);
+	color: transparent;
+	font-size: 0;
+	text-shadow: none;
+	filter: none;
+	transition: transform 0.45s var(--lg-spring), opacity 0.15s ease;
+}
+html[data-theme="liquid-glass"] #sendBtn::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: var(--lg-on-grad);
+	-webkit-mask: var(--lg-send-icon) center / 16px 16px no-repeat;
+	mask: var(--lg-send-icon) center / 16px 16px no-repeat;
+}
+html[data-theme="liquid-glass"] #sendBtn {
+	--lg-send-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 13V3.5M3.5 7.5 8 3l4.5 4.5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme="liquid-glass"] #sendBtn[data-mode="join"] {
+	--lg-send-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8h9.5M8.5 3.5 13 8l-4.5 4.5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme="liquid-glass"] #sendBtn:hover {
+	text-shadow: none;
+	filter: brightness(1.08);
+}
+html[data-theme="liquid-glass"] #sendBtn:active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+}
+/* --- liquid glass, element 2: the "+" menu --------------------------------------
+   A rounded slab of glass - denser than the controls', because
+   a menu's words sit over the chat and have to read - with 44px rows in the system
+   font, the label leading and a symbol trailing, hairline dividers inset from the
+   edges, and a springy scale-in from the corner of the button that opened it. The
+   terminal menu's chamfered frame (.mapMenu and its ::before fill) is switched off.
+   The symbols are drawn here in the SF Symbols manner - the real ones cannot be loaded
+   on the web. */
+html[data-theme="liquid-glass"] {
+	--glass-menu-fill: rgba(30, 30, 32, 0.62);
+	--glass-menu-blur: blur(30px) saturate(1.9);
+}
+@media (prefers-color-scheme: light) {
+	html[data-theme="liquid-glass"] {
+		--glass-menu-fill: rgba(255, 255, 255, 0.74);
+		--glass-menu-blur: blur(30px) saturate(1.7);
+	}
+}
+html[data-theme="liquid-glass"] .mediaMenu {
+	clip-path: none;
+	border: 0;
+	border-radius: 22px;
+	padding: 6px;
+	min-width: 232px;
+	background: var(--glass-menu-fill);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), 0 12px 40px rgba(0, 0, 0, 0.35);
+	font-family: var(--lg-type);
+	transform-origin: bottom left;
+	animation: lgMenuIn 0.32s cubic-bezier(0.25, 1.4, 0.4, 1);
+}
+html[data-theme="liquid-glass"] .mediaMenu::before {
+	content: none;
+}
+/* the dm and stream composers keep their "+" on the right: grow from that corner there */
+html[data-theme="liquid-glass"] :is(#dmInputbar, #liveChatForm) > .mediaMenu {
+	transform-origin: bottom right;
+}
+@keyframes lgMenuIn {
+	from {
+		opacity: 0;
+		transform: scale(0.82) translateY(6px);
+	}
+}
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem {
+	min-height: 44px;
+	padding: 0 14px;
+	border-radius: 14px;
+	gap: 12px;
+	font: inherit;
+	font-size: max(16px, calc(16px * var(--font-scale, 1)));
+	letter-spacing: -0.01em;
+	color: var(--fg);
+	transition: background-color 0.12s ease;
+}
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem > span {
+	flex: 1;
+}
+/* the trailing symbol */
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem::after {
+	content: "";
+	flex: none;
+	width: 20px;
+	height: 20px;
+	background: currentColor;
+	-webkit-mask: var(--lg-icon) center / contain no-repeat;
+	mask: var(--lg-icon) center / contain no-repeat;
+}
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem:hover,
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem:focus-visible {
+	background: color-mix(in srgb, var(--fg) 9%, transparent);
+	outline: none;
+}
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuItem:active {
+	background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+html[data-theme="liquid-glass"] .mediaMenu .mapMenuSep {
+	height: 0.5px;
+	margin: 2px 14px;
+	background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+html[data-theme="liquid-glass"] .mediaMenu [data-media="upload"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4.5' width='18' height='15' rx='3'/%3E%3Ccircle cx='8.5' cy='9.5' r='1.6'/%3E%3Cpath d='m21 15.5-4.8-4.8a1.4 1.4 0 0 0-2 0L5.5 19.5'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="photo"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4.5' width='18' height='15' rx='3'/%3E%3Ccircle cx='8.5' cy='9.5' r='1.6'/%3E%3Cpath d='m21 15.5-4.8-4.8a1.4 1.4 0 0 0-2 0L5.5 19.5'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="video"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='6' width='13' height='12' rx='3'/%3E%3Cpath d='m15.5 10.5 5-3v9l-5-3'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="audio"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5.5l11-2V16'/%3E%3Ccircle cx='6.5' cy='18' r='2.5'/%3E%3Ccircle cx='17.5' cy='16' r='2.5'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="voice"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2.5' width='6' height='12' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="gallery"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4-6.5 4v-16a1 1 0 0 1 1-1z'/%3E%3C/svg%3E"); }
+html[data-theme="liquid-glass"] .mediaMenu [data-media="games"] { --lg-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 7.5h9a5 5 0 0 1 4.9 6l-.6 3a2.5 2.5 0 0 1-4.3 1.2L14.2 15.5H9.8l-2.3 2.2a2.5 2.5 0 0 1-4.3-1.2l-.6-3a5 5 0 0 1 4.9-6z'/%3E%3Cpath d='M8 10v3M6.5 11.5h3'/%3E%3Ccircle cx='15.5' cy='11' r='.6' fill='%23000'/%3E%3Ccircle cx='17.2' cy='12.7' r='.6' fill='%23000'/%3E%3C/svg%3E"); }
+
+/* the "+" menu: anchored to the new geometry (the button is now on the left) */
+html[data-theme="liquid-glass"] #composerWrap {
+	--menuAnchorTop: 8px;
+	--menuAnchorRight: auto;
+}
+html[data-theme="liquid-glass"] #composerWrap > .mediaMenu {
+	right: auto;
+	left: 12px;
+}
+
+/* --- liquid glass: the message popup and the reaction row (L2) ---------------------
+   One rounded sheet of thicker
+   glass (menus are frostier than bars - more of the backdrop is hidden, so the words
+   on them hold up over anything), buttons as soft rounded rows, the system font, and
+   a SPRING on the way in - scaled up from a little under size with a small overshoot,
+   the way a drop settles - for every menu that grows out of a long press.
+
+   Placed at the end of the sheet on purpose: the chamfered frame these undo is
+   declared late (".actionCard, .panelCard"), and a theme override has to come after
+   what it overrides as well as outrank it. */
+html[data-theme="liquid-glass"] {
+	--glass-menu: rgba(40, 40, 46, 0.62);
+	--glass-menu-blur: blur(30px) saturate(1.9);
+	--glass-row: rgba(255, 255, 255, 0.08);
+	--glass-row-pressed: rgba(255, 255, 255, 0.16);
+}
+@media (prefers-color-scheme: light) {
+	html[data-theme="liquid-glass"] {
+		--glass-menu: rgba(252, 252, 254, 0.74);
+		--glass-menu-blur: blur(30px) saturate(1.6);
+		--glass-row: rgba(0, 0, 0, 0.045);
+		--glass-row-pressed: rgba(0, 0, 0, 0.1);
+	}
+}
+
+/* the room behind dims lightly - the blur is doing the separating, as with any glass */
+html[data-theme="liquid-glass"] #actionGate {
+	background: color-mix(in srgb, var(--bg) 35%, transparent);
+}
+html[data-theme="liquid-glass"] .actionCard {
+	clip-path: none;
+	border-radius: 24px;
+	background: var(--glass-menu);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), 0 18px 50px rgba(0, 0, 0, 0.35);
+	font-family: var(--lg-type);
+	padding: 18px 16px 10px;
+}
+html[data-theme="liquid-glass"] .actionCard::before {
+	content: none;
+}
+html[data-theme="liquid-glass"] .actionTitle {
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+html[data-theme="liquid-glass"] .actionPreview {
+	font-family: inherit;
+}
+html[data-theme="liquid-glass"] .powBadge {
+	border: 0;
+	border-radius: 999px;
+	padding: 2px 8px;
+	background: var(--glass-row);
+}
+html[data-theme="liquid-glass"] .actionCard .actionBtn,
+html[data-theme="liquid-glass"] .actionCard .actionBtn.danger {
+	clip-path: none;
+	border: 0;
+	border-radius: 14px;
+	background: var(--glass-row);
+	font-family: inherit;
+	font-weight: 600;
+	font-size: calc(15px * var(--font-scale, 1));
+	padding: 13px 12px;
+	transition: transform 0.45s var(--lg-spring), background-color 0.15s;
+}
+html[data-theme="liquid-glass"] .actionCard .actionBtn::before {
+	content: none;
+}
+html[data-theme="liquid-glass"] .actionCard .actionBtn.danger {
+	background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+html[data-theme="liquid-glass"] .actionCard .actionBtn:hover {
+	background: var(--glass-row-pressed);
+}
+html[data-theme="liquid-glass"] .actionCard .actionBtn:active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+	background: var(--glass-row-pressed);
+}
+html[data-theme="liquid-glass"] .actionCancel {
+	font-family: inherit;
+	font-size: calc(15px * var(--font-scale, 1));
+	font-weight: 600;
+	margin-top: 8px;
+}
+/* the doors under the card and the relay tag over it: small glass capsules */
+html[data-theme="liquid-glass"] :is(.cardBack.actionJump, .relayBadge) {
+	font-family: var(--lg-type);
+	border-radius: 999px;
+	padding: 6px 12px;
+	background: var(--glass-menu);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: 0 0 0 0.5px var(--glass-hairline);
+}
+
+/* the spring */
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="liquid-glass"] #actionGate.show .gateCardWrap {
+		animation: lg-menu-in 0.45s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+	}
+	html[data-theme="liquid-glass"] .quickReact {
+		animation: lg-react-in 0.42s cubic-bezier(0.2, 1.4, 0.35, 1) both;
+	}
+}
+@keyframes lg-menu-in {
+	from {
+		opacity: 0;
+		transform: scale(0.82);
+	}
+	40% {
+		opacity: 1;
+	}
+}
+@keyframes lg-react-in {
+	from {
+		opacity: 0;
+		transform: scale(0.6) translateY(8px);
+	}
+	45% {
+		opacity: 1;
+	}
+}
+
+/* the long-press reaction row: a glass capsule, emoji on soft wells when chosen */
+html[data-theme="liquid-glass"] .quickReact {
+	border: 0;
+	padding: 6px;
+	gap: 4px;
+	background: var(--glass-menu);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), 0 12px 36px rgba(0, 0, 0, 0.35);
+}
+html[data-theme="liquid-glass"] .quickReactBtn {
+	min-width: 44px;
+	height: 44px;
+	transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+html[data-theme="liquid-glass"] .quickReactBtn:active {
+	transform: scale(1.25);
+}
+/* your own reaction sits on a drop of the gradient, faded so the emoji still reads */
+html[data-theme="liquid-glass"] .quickReactBtn.mine {
+	background:
+		linear-gradient(color-mix(in srgb, var(--bg) 55%, transparent), color-mix(in srgb, var(--bg) 55%, transparent)),
+		var(--lg-grad);
+}
+
+/* --- liquid glass, element 4: settings as grouped cards ----------------------------
+   Each category is a rounded card of rows with its name over it as a small terminal
+   comment ("// client"), not a rule with a word in the middle. Rows are 48px with the
+   name leading and the control trailing, hairlines between rows starting where the
+   text does. On/off is glub's own switch - a hollow ring on a hairline track that
+   fills with the gradient when on - the pickers are trailing values with an up-down
+   chevron, and fields and buttons inside a card are soft rounded wells.*/
+html[data-theme="liquid-glass"] {
+	--lg-cell: rgba(255, 255, 255, 0.075);
+	--lg-sep: rgba(255, 255, 255, 0.11);
+	--lg-well: rgba(118, 118, 128, 0.24);
+	--lg-switch-off: rgba(120, 130, 150, 0.4);
+	--lg-cell-radius: 20px;
+}
+@media (prefers-color-scheme: light) {
+	html[data-theme="liquid-glass"] {
+		--lg-cell: rgba(255, 255, 255, 0.78);
+		--lg-sep: rgba(60, 60, 67, 0.16);
+		--lg-well: rgba(118, 118, 128, 0.12);
+		--lg-switch-off: rgba(90, 100, 120, 0.35);
+	}
+}
+
+/* the header: the title in the system font, [EXIT] drawn as the close circle */
+html[data-theme="liquid-glass"] #settingsGate .usersHeader {
+	font-family: var(--lg-type);
+	font-size: calc(17px * var(--font-scale, 1));
+	font-weight: 600;
+	text-shadow: none;
+	align-items: center;
+}
+html[data-theme="liquid-glass"] #settingsClose {
+	font-size: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 10px;
+	background: var(--lg-well);
+	transition: transform 0.45s var(--lg-spring);
+}
+html[data-theme="liquid-glass"] #settingsClose::before {
+	content: "\2715";
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--fg);
+	line-height: 1;
+}
+html[data-theme="liquid-glass"] #settingsClose:active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+}
+
+/* captions */
+html[data-theme="liquid-glass"] #settingsList > .usersBarrier {
+	display: block;
+	margin: 26px 0 7px;
+	padding: 0 16px;
+	font-family: var(--lg-type);
+	font-size: calc(13px * var(--font-scale, 1));
+	letter-spacing: 0.01em;
+	color: var(--muted);
+	text-shadow: none;
+	text-transform: lowercase;
+	letter-spacing: 0;
+}
+html[data-theme="liquid-glass"] #settingsList > .usersBarrier:first-child {
+	margin-top: 4px;
+}
+html[data-theme="liquid-glass"] #settingsList > .usersBarrier::after {
+	content: none;
+}
+/* a caption reads as a comment in the terminal: "// client" */
+html[data-theme="liquid-glass"] #settingsList > .usersBarrier::before {
+	content: "// ";
+	flex: none;
+	height: auto;
+	background: none;
+	color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+}
+
+/* every cell: fill, a hairline across its top inset to the text, square corners */
+html[data-theme="liquid-glass"] #settingsList > :not(.usersBarrier):not(.settingWipe) {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 11px 16px;
+	border-radius: 0;
+	background:
+		linear-gradient(var(--lg-sep), var(--lg-sep)) 16px 0 / calc(100% - 16px) 0.5px no-repeat,
+		var(--lg-cell);
+}
+/* first of a group: no hairline, rounded top */
+html[data-theme="liquid-glass"] #settingsList > :not(.usersBarrier):is(.usersBarrier + :not([hidden]), .usersBarrier + [hidden] + :not([hidden])),
+html[data-theme="liquid-glass"] #settingsList > :not(.usersBarrier):first-child {
+	background: var(--lg-cell);
+	border-top-left-radius: var(--lg-cell-radius);
+	border-top-right-radius: var(--lg-cell-radius);
+}
+/* a tip belongs to the row above it: no hairline between them */
+html[data-theme="liquid-glass"] #settingsList > .settingHelpText {
+	background: var(--lg-cell);
+}
+/* last of a group: rounded bottom */
+html[data-theme="liquid-glass"] #settingsList > :not(.usersBarrier):not(.settingWipe):is(
+		:has(+ .usersBarrier),
+		:has(+ [hidden] + .usersBarrier),
+		:has(+ [hidden] + [hidden] + .usersBarrier),
+		:has(+ .settingWipe),
+		:last-child
+	) {
+	border-bottom-left-radius: var(--lg-cell-radius);
+	border-bottom-right-radius: var(--lg-cell-radius);
+}
+
+/* rows */
+html[data-theme="liquid-glass"] #settingsList > .settingRow {
+	min-height: 48px;
+	font-family: var(--lg-type);
+	font-size: calc(16px * var(--font-scale, 1));
+	letter-spacing: -0.01em;
+	text-shadow: none;
+}
+/* a row that waits on another dims its words, not its card */
+html[data-theme="liquid-glass"] #settingsList > .settingRow.disabled {
+	opacity: 1;
+}
+html[data-theme="liquid-glass"] #settingsList > .settingRow.disabled > * {
+	opacity: 0.4;
+}
+html[data-theme="liquid-glass"] .assistStatus {
+	font-size: calc(13px * var(--font-scale, 1));
+	text-shadow: none;
+}
+
+/* the switch: a hairline track with a hollow ring in it; on, the track fills with
+   the gradient and the ring becomes a solid dot that has slid to the end. Held down,
+   the dot squishes like everything else here. */
+html[data-theme="liquid-glass"] #settingsList .toggleVisual {
+	position: relative;
+	width: 46px;
+	height: 26px;
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--lg-switch-off);
+	transition: box-shadow 0.25s ease;
+}
+html[data-theme="liquid-glass"] #settingsList .toggleVisual::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: var(--lg-grad);
+	opacity: 0;
+	transition: opacity 0.25s ease;
+}
+html[data-theme="liquid-glass"] #settingsList .toggleVisual::after,
+html[data-theme="liquid-glass"] #settingsList .assistCheck:checked ~ .toggleVisual::after {
+	content: "";
+	position: absolute;
+	top: 5px;
+	left: 5px;
+	width: 16px;
+	height: 16px;
+	box-sizing: border-box;
+	border-radius: 999px;
+	border: 2px solid var(--muted);
+	background: transparent;
+	transition:
+		transform 0.5s var(--lg-spring),
+		width 0.3s var(--lg-spring),
+		background-color 0.2s ease,
+		border-color 0.2s ease;
+}
+html[data-theme="liquid-glass"] #settingsList .assistCheck:checked ~ .toggleVisual {
+	box-shadow: inset 0 0 0 1.5px transparent, 0 0 14px color-mix(in srgb, var(--lg-teal) 30%, transparent);
+}
+html[data-theme="liquid-glass"] #settingsList .assistCheck:checked ~ .toggleVisual::before {
+	opacity: 1;
+}
+html[data-theme="liquid-glass"] #settingsList .assistCheck:checked ~ .toggleVisual::after {
+	transform: translateX(20px);
+	border-color: var(--lg-on-grad);
+	background: var(--lg-on-grad);
+}
+/* the squish: held, the dot spreads - toward the middle, so it reads as about to go */
+html[data-theme="liquid-glass"] #settingsList .settingRow:active .toggleVisual::after {
+	width: 22px;
+}
+html[data-theme="liquid-glass"] #settingsList .settingRow:active .assistCheck:checked ~ .toggleVisual::after {
+	transform: translateX(14px);
+}
+html[data-theme="liquid-glass"] #settingsList .assistCheck:focus-visible ~ .toggleVisual {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* pickers: a grey trailing value and the up-down chevron, no box */
+html[data-theme="liquid-glass"] #settingsList .settingSelectWrap {
+	clip-path: none;
+	background: transparent;
+}
+html[data-theme="liquid-glass"] #settingsList .settingSelectWrap::before {
+	content: none;
+}
+html[data-theme="liquid-glass"] #settingsList .settingSelectWrap::after {
+	right: 0;
+	width: 10px;
+	height: 14px;
+	background: var(--muted);
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M1.5 5 5 1.5 8.5 5M1.5 9 5 12.5 8.5 9' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M1.5 5 5 1.5 8.5 5M1.5 9 5 12.5 8.5 9' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html[data-theme="liquid-glass"] #settingsList .settingSelect {
+	width: auto;
+	max-width: 13em;
+	padding: 4px 18px 4px 0;
+	color: var(--muted);
+	font-family: var(--lg-type);
+	font-size: calc(16px * var(--font-scale, 1));
+	font-weight: 400;
+	text-align: right;
+	text-align-last: right;
+	text-shadow: none;
+}
+/* the effect picker stands on its own line: a full-width well, value leading */
+html[data-theme="liquid-glass"] #settingsList .settingSub .settingSelectWrap {
+	border-radius: 10px;
+	background: var(--lg-well);
+}
+html[data-theme="liquid-glass"] #settingsList .settingSub .settingSelectWrap::after {
+	right: 12px;
+}
+html[data-theme="liquid-glass"] #settingsList .settingSub .settingSelect {
+	max-width: none;
+	padding: 9px 30px 9px 12px;
+	color: var(--fg);
+	text-align: left;
+	text-align-last: left;
+}
+
+/* the text size stepper: two wells, the value leading */
+html[data-theme="liquid-glass"] #settingsList .sizeStepper {
+	gap: 10px;
+}
+html[data-theme="liquid-glass"] #settingsList .sizeStep {
+	clip-path: none;
+	min-width: 44px;
+	height: 32px;
+	border: 0;
+	border-radius: 9px;
+	background: var(--lg-well);
+	color: var(--fg);
+	font-family: var(--lg-type);
+	font-size: 20px;
+	font-weight: 400;
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] #settingsList .sizeStep:active {
+	background: var(--lg-switch-off);
+}
+html[data-theme="liquid-glass"] #settingsList .sizeValue {
+	order: -1;
+	min-width: 3em;
+	color: var(--muted);
+	font-family: var(--lg-type);
+	font-size: calc(16px * var(--font-scale, 1));
+	font-weight: 400;
+	text-align: right;
+	text-shadow: none;
+}
+
+/* the multi-line cells: labels in the system font, fields and buttons as wells */
+html[data-theme="liquid-glass"] #settingsList :is(.settingSubLabel, .idHeading, .settingHelpText, .profileEditUploadStatus, .profileEditSaveStatus) {
+	font-family: var(--lg-type);
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] #settingsList > .settingSub {
+	padding-top: 12px;
+	padding-bottom: 14px;
+}
+html[data-theme="liquid-glass"] #settingsList .settingSubLabel {
+	font-size: calc(13px * var(--font-scale, 1));
+	text-transform: none;
+	letter-spacing: 0;
+}
+html[data-theme="liquid-glass"] #settingsList .idHeading {
+	font-size: calc(16px * var(--font-scale, 1));
+	letter-spacing: -0.01em;
+}
+html[data-theme="liquid-glass"] #settingsList > :is(.idSection, .profileEditSection) {
+	padding-top: 13px;
+	padding-bottom: 14px;
+}
+html[data-theme="liquid-glass"] :is(#settingsList, #guildGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn)) {
+	--frame: transparent;
+	--fill: var(--lg-well);
+	clip-path: none;
+	border-radius: 10px;
+	overflow: hidden;
+}
+html[data-theme="liquid-glass"] :is(#settingsList, #guildGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn))::before {
+	inset: 0;
+	clip-path: none;
+}
+html[data-theme="liquid-glass"] :is(#settingsList, #guildGate, #walletGate, #liveGate) .idBtn {
+	font-family: var(--lg-type);
+	font-weight: 600;
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] #settingsList .profileEditUpload {
+	clip-path: none;
+	border: 0;
+	border-radius: 12px;
+	background: var(--lg-well);
+	font-family: var(--lg-type);
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] #settingsList .profileEditBanner {
+	border: 0;
+	border-radius: 14px;
+	overflow: hidden;
+	background: var(--lg-well);
+}
+
+/* a tip under its row: plain grey footnote text in the same cell */
+html[data-theme="liquid-glass"] #settingsList > .settingHelpText {
+	margin: 0;
+	padding: 0 16px 12px;
+	border: 0;
+	font-size: calc(13px * var(--font-scale, 1));
+	line-height: 1.35;
+	color: var(--muted);
+}
+html[data-theme="liquid-glass"] .settingName[aria-expanded="true"] {
+	text-shadow: none;
+}
+
+/* panic wipe: a group of its own, one centred red row, its tip as the footer */
+html[data-theme="liquid-glass"] #settingsList > .settingWipe {
+	margin: 30px 0 8px;
+}
+html[data-theme="liquid-glass"] #panicBtn {
+	clip-path: none;
+	width: 100%;
+	min-height: 48px;
+	border: 0;
+	border-radius: var(--lg-cell-radius);
+	background: var(--lg-cell);
+	color: var(--danger);
+	font-family: var(--lg-type);
+	font-size: calc(16px * var(--font-scale, 1));
+	font-weight: 400;
+	text-shadow: none;
+	transition: transform 0.45s var(--lg-spring);
+}
+html[data-theme="liquid-glass"] #panicBtn::before {
+	content: none;
+}
+html[data-theme="liquid-glass"] #panicBtn:active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+	background: var(--glass-row-pressed);
+}
+html[data-theme="liquid-glass"] #settingsList .settingWipeHint {
+	padding: 7px 16px 0;
+	font-family: var(--lg-type);
+	font-size: calc(13px * var(--font-scale, 1));
+	text-align: start;
+	color: var(--muted);
+}
+html[data-theme="liquid-glass"] #settingsTitle {
+	color: var(--fg);
+}
+
+/* --- liquid glass, element 5: sheets (L4) -----------------------------------------
+   Location notes, the message inbox, a dm thread, the gallery, the wallet, guilds
+   and live are PLACES you visit
+   and leave, so they come up as sheets: a slab of glass that rises from the bottom
+   edge with a little of the room still showing above it, a grab handle at the top,
+   and the way out is to drag it back down (js/themes/liquid-glass.js; the exit glyph
+   in the header still works). They rise on the same spring the menus use. */
+html[data-theme="liquid-glass"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) {
+	--lg-sheet-top: calc(26px + env(safe-area-inset-top));
+	align-items: stretch;
+	padding: var(--lg-sheet-top) 0 0;
+	background: color-mix(in srgb, var(--bg) 40%, transparent);
+	backdrop-filter: blur(4px);
+	-webkit-backdrop-filter: blur(4px);
+	transition: background-color 0.2s ease;
+}
+html[data-theme="liquid-glass"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) > :is(.notesPanel, .usersPanel, .dmPanel) {
+	position: relative;
+	box-sizing: border-box;
+	height: 100%;
+	padding: 26px 16px calc(12px + var(--inset-b));
+	border-radius: 30px 30px 0 0;
+	background: var(--glass-menu);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), 0 -10px 40px rgba(0, 0, 0, 0.35);
+	touch-action: pan-y;
+}
+/* the two with a composer on the bottom edge: the composer carries the inset itself */
+html[data-theme="liquid-glass"] :is(#notesGate, #dmGate) > :is(.notesPanel, .dmPanel) {
+	padding-bottom: 0;
+}
+/* the grab handle: an element js/themes/liquid-glass.js puts at the top of each sheet
+   (a real element rather than a pseudo, so it can refuse to scroll - see touch-action),
+   the handle drawn in it */
+html[data-theme="liquid-glass"] .lgGrip {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 26px;
+	z-index: 2;
+	touch-action: none;
+	cursor: grab;
+}
+html[data-theme="liquid-glass"] .lgGrip::before {
+	content: "";
+	position: absolute;
+	top: 9px;
+	left: 50%;
+	width: 40px;
+	height: 5px;
+	margin-left: -20px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--fg) 28%, transparent);
+	transition: width 0.3s var(--lg-spring), margin-left 0.3s var(--lg-spring), background-color 0.2s ease;
+}
+/* held: the handle stretches toward your finger and lights up */
+html[data-theme="liquid-glass"] .lgSheetDragging > .lgGrip::before {
+	width: 56px;
+	margin-left: -28px;
+	background: var(--accent);
+}
+/* the header is the grip: nothing scrolls under a drag that starts there */
+html[data-theme="liquid-glass"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) .usersHeader {
+	touch-action: none;
+}
+/* the exit as the same squircle close the settings sheet has */
+html[data-theme="liquid-glass"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose) {
+	font-size: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 30px;
+	height: 30px;
+	border-radius: 10px;
+	background: var(--lg-well);
+	transition: transform 0.45s var(--lg-spring);
+}
+html[data-theme="liquid-glass"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose)::before {
+	content: "\2715";
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--fg);
+	line-height: 1;
+}
+html[data-theme="liquid-glass"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose):active {
+	transform: var(--lg-squish);
+	transition-duration: 0.08s;
+}
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="liquid-glass"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate).show > :is(.notesPanel, .usersPanel, .dmPanel) {
+		animation: lg-sheet-in 0.5s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+	}
+}
+@keyframes lg-sheet-in {
+	from {
+		transform: translateY(100%);
+	}
+}
+
+/* --- liquid-glass: the live banner, a floating pill ---------------------------------------
+   The banner becomes a second glass capsule floating above the top bar's: the tag a
+   small coloured lozenge, the title in the bar's own type, the stop a round glass
+   button. Nothing about it is a strip across the screen any more. */
+html[data-theme="liquid-glass"] .liveBanner {
+	position: relative;
+	isolation: isolate;
+	align-items: center;
+	padding: calc(14px + env(safe-area-inset-top)) 18px 6px;
+	background: transparent;
+	border-bottom: 0;
+	font-family: var(--lg-type);
+	font-weight: 600;
+	letter-spacing: 0.01em;
+}
+html[data-theme="liquid-glass"] .liveBanner::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	top: calc(8px + env(safe-area-inset-top));
+	left: 12px;
+	right: 12px;
+	bottom: 0;
+	border-radius: 999px;
+	background: var(--glass-fill);
+	backdrop-filter: var(--glass-blur);
+	-webkit-backdrop-filter: var(--glass-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), var(--glass-shadow);
+}
+html[data-theme="liquid-glass"] .liveBanner:not([hidden]) + #topbar {
+	margin-top: 8px;
+}
+html[data-theme="liquid-glass"] .liveBannerTag {
+	clip-path: none;
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: 0.85em;
+	letter-spacing: 0.06em;
+}
+html[data-theme="liquid-glass"] .liveBannerTrack {
+	color: var(--fg);
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] .liveBannerStop {
+	clip-path: none;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	background: var(--glass-fill-pressed);
+	color: var(--fg);
+	font-size: calc(10px * var(--font-scale, 1));
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline);
+}
+html[data-theme="liquid-glass"] .liveBannerStop:hover {
+	background: color-mix(in srgb, #ff3b30 70%, transparent);
+	color: #fff;
+}
+
+/* --- liquid-glass: polish, round 2 -----------------------------------------------------
+   The places the first pass did not reach. A person's card is the same glass slab as
+   the message popup; a stream in the live list is a rounded glass row; the note
+   pickers are capsules; the player has rounded corners; and the wallet's actions are
+   capsule buttons in the bar's type rather than bracketed terminal words (the
+   brackets are taken off by js/themes/liquid-glass.js, into data-lg-label). */
+html[data-theme="liquid-glass"] #profileGate .profileCard {
+	clip-path: none;
+	border: 0;
+	border-radius: 24px;
+	background: var(--glass-menu);
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline), 0 18px 50px rgba(0, 0, 0, 0.35);
+	font-family: var(--lg-type);
+}
+html[data-theme="liquid-glass"] .profileCard .actionBtn {
+	--frame: transparent;
+	--fill: var(--glass-row);
+	clip-path: none;
+	border-radius: 14px;
+	font-family: inherit;
+	font-weight: 600;
+}
+html[data-theme="liquid-glass"] .profileCard .actionBtn::before {
+	clip-path: none;
+	inset: 0;
+	border-radius: 14px;
+}
+html[data-theme="liquid-glass"] .liveCard {
+	clip-path: none;
+	border: 0;
+	border-radius: 18px;
+	background: var(--glass-row);
+	font-family: var(--lg-type);
+}
+html[data-theme="liquid-glass"] .liveCard img,
+html[data-theme="liquid-glass"] .liveCard > :first-child {
+	border-radius: 12px;
+}
+html[data-theme="liquid-glass"] .notesPick {
+	border: 0;
+	border-radius: 999px;
+	background-color: var(--lg-well);
+	font-family: var(--lg-type);
+	font-weight: 600;
+}
+html[data-theme="liquid-glass"] .notesPickWrap {
+	clip-path: none;
+	border-radius: 999px;
+}
+html[data-theme="liquid-glass"] #livePreview {
+	border-radius: 18px;
+	overflow: hidden;
+}
+html[data-theme="liquid-glass"] .walletPaste {
+	align-items: center;
+	padding: 4px 4px 4px 12px;
+	border: 0;
+	border-radius: 16px;
+	background: var(--lg-well);
+}
+html[data-theme="liquid-glass"] .walletBtn {
+	border: 0;
+	border-radius: 999px;
+	padding: 7px 14px;
+	background: var(--glass-row);
+	color: var(--accent);
+	font-family: var(--lg-type);
+	font-weight: 600;
+	text-shadow: none;
+}
+html[data-theme="liquid-glass"] .walletPaste .walletBtn {
+	background: var(--accent);
+	color: #fff;
+}
+html[data-theme="liquid-glass"] .walletBtn[data-lg-label] {
+	font-size: 0;
+}
+html[data-theme="liquid-glass"] .walletBtn[data-lg-label]::after {
+	content: attr(data-lg-label);
+	font-size: calc(14px * var(--font-scale, 1));
+}
+html[data-theme="liquid-glass"] .walletBtn:active {
+	transform: var(--lg-squish);
+}
+html[data-theme="liquid-glass"] #profileGate .profileCardWrap::before {
+	content: none;
+}
+
+/* --- liquid-glass: the live panel --------------------------------------------------------------
+   Glass: the player in a rounded glass well, the link out as a small capsule, and the
+   two tabs as a segmented control - a sliding glass pill behind the one you are on. */
+html[data-theme="liquid-glass"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	border-radius: 20px;
+	background: var(--glass-row);
+	padding: 6px;
+}
+html[data-theme="liquid-glass"] #livePreview,
+html[data-theme="liquid-glass"] #livePlayerBox {
+	border-radius: 15px;
+	overflow: hidden;
+}
+html[data-theme="liquid-glass"] .liveLinks {
+	padding: 6px 4px 2px;
+	font-family: var(--lg-type);
+}
+html[data-theme="liquid-glass"] .liveOpen {
+	margin-top: 0;
+	padding: 4px 12px;
+	border-radius: 999px;
+	background: var(--lg-well);
+	text-decoration: none;
+	font-weight: 600;
+}
+html[data-theme="liquid-glass"] .liveTabs {
+	align-self: stretch;
+	gap: 0;
+	padding: 3px;
+	border-radius: 12px;
+	background: var(--lg-well);
+	font-family: var(--lg-type);
+}
+html[data-theme="liquid-glass"] .liveTab {
+	flex: 1;
+	padding: 6px 0;
+	border-radius: 9px;
+	font-weight: 600;
+	font-size: calc(13px * var(--font-scale, 1));
+	transition: background-color 0.25s var(--lg-spring), color 0.2s ease;
+}
+html[data-theme="liquid-glass"] .liveTab.on {
+	background: var(--glass-menu);
+	color: var(--fg);
+	box-shadow: var(--glass-rim), 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+html[data-theme="liquid-glass"] .liveDetailTitle {
+	font-family: var(--lg-type);
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}

@@ -1,0 +1,19 @@
+/* blade-runner-blossom - blade runner 2049
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="blade-runner-blossom"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* blade runner 2049: joi's blossom pink against K's violet LA haze. */
+html[data-theme="blade-runner-blossom"] {
+	--bg: #0a0712;
+	--fg: #e4d9f2;
+	--muted: #857a9e;
+	--geo: #b48cff;
+	--accent: #ff6ac2;
+	--selection-fg: #ffeaf6;
+}

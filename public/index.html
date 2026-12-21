@@ -1,0 +1,1937 @@
+<!doctype html>
+<!-- data-feed-mode is the api's verdict on the global feed ("channels" | "feed"),
+     written in per request by server/index.mjs - see api/feedmode.mjs -->
+<html lang="en" data-feed-mode="<!--feedmode-->">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content, viewport-fit=cover"
+		/>
+		<!-- What a search result shows. The tagline is what glub stands for; "works with
+		     bitchat" is a plain statement of fact (glub joins the same location channels,
+		     kind 20000 with a "g" tag), there for the people searching for a way to reach
+		     bitchat from a browser. glub is not bitchat and never says it is. -->
+		<title>glub · geohash-linked user broadcaster — works with bitchat</title>
+		<!-- the name under a home-screen icon: without these ios would use the whole title -->
+		<meta name="apple-mobile-web-app-title" content="glub" />
+		<meta name="application-name" content="glub" />
+		<link rel="canonical" href="https://glub.chat/" />
+
+		<!-- A basemap key, substituted from GLUB_TILE_KEY by the static server (see
+		     sendIndex), the same way the build stamp is. Here rather than in a config
+		     file so a deployment sets it from its environment and never commits it.
+
+		     The map does not need one any more - it draws Carto's keyless vector tiles
+		     (see basemap.js). This stays for the raster escape hatch: point
+		     GLUB_TILE_URL back at a png template and the key rides on those requests.
+		     Left as the literal placeholder when nothing substitutes it, which map.js
+		     reads as "no key" rather than as a key. -->
+		<meta name="glub-tile-key" content="<!--tilekey-->" />
+
+		<!-- the card other apps draw when someone posts the link. Same voice as the
+		     name gate, because it's the same promise: what you get is what it says. -->
+		<meta name="description" content="Location-based chat on nostr, in your browser. Join the same local channels as bitchat from any phone or computer. No account, nothing to install." />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="glub.chat" />
+		<meta property="og:title" content="glub · geohash-linked user broadcaster" />
+		<meta property="og:description" content="location chat in your browser - the same local channels as bitchat. no account, nothing to install." />
+		<meta property="og:url" content="https://glub.chat/" />
+		<meta property="og:image" content="https://glub.chat/glub.png" />
+		<meta property="og:image:alt" content="glub" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="glub · geohash-linked user broadcaster" />
+		<meta name="twitter:description" content="location chat in your browser - the same local channels as bitchat. no account, nothing to install." />
+		<meta name="twitter:image" content="https://glub.chat/glub.png" />
+
+		<link rel="icon" type="image/png" href="/glub.png" />
+		<!-- structured data: tells a search engine this is a free web app, for a richer result -->
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "WebApplication",
+				"name": "glub",
+				"alternateName": "glub - geohash-linked user broadcaster",
+				"url": "https://glub.chat/",
+				"description": "Location-based chat on nostr, in your browser. Join the same local geohash channels as bitchat from any phone or computer. No account, nothing to install.",
+				"applicationCategory": "CommunicationApplication",
+				"operatingSystem": "Any (web browser)",
+				"browserRequirements": "Requires JavaScript",
+				"isAccessibleForFree": true,
+				"offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+				"image": "https://glub.chat/glub.png"
+			}
+		</script>
+		<link rel="apple-touch-icon" href="/glub.png" />
+
+		<meta name="theme-color" content="#000000" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<!-- NOT black-translucent: on modern ios that mode shrinks the standalone
+		     window by the status-bar height but leaves it anchored at the top of the
+		     screen, stranding a dead strip at the bottom that the page can never
+		     paint (measured via /debug: 793pt window on an 852pt screen, top inset
+		     59 reported anyway). "black" gets the classic layout - window from
+		     below the status bar to the very bottom - and looks identical over our
+		     black chrome. baked at add-to-home-screen time: changing it requires
+		     re-adding the icon. -->
+		<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+
+		<!-- BOOT: the two saved settings that decide what the FIRST frame looks like.
+
+		     Deliberately a plain, blocking, inline script, and it has to stay one. It
+		     runs before the stylesheet below has even been requested, which is the
+		     only position from which the first paint can be got right - anything
+		     deferred, imported or fetched has already lost the race. It is also why
+		     these two keys are duplicated from app.js rather than imported: pulling in
+		     a module to read two strings would cost far more than it saves, and both
+		     defaults match (an unknown theme falls through to :root, and anything
+		     other than an explicit "false" means the font is on).
+
+		     app.js is still the authority for both and re-applies them on startup;
+		     this is only about the frames before it runs.
+
+		     THE THEME. One attribute; the palettes are `html[data-theme=...]` blocks
+		     in style.css. It used to be a table in js/themes.js written onto <html> at
+		     boot - but that module is imported by app.js, app.js pulls nostr-tools off
+		     the network, and nothing in that graph runs until the fetch lands.
+		     Measured on a warm cache: the saved theme reached the page 259ms after
+		     first paint, so every load opened with a frame of somebody else's colours.
+		     That is the "connecting..." flash.
+
+		     THE FONT. Turning it off has to happen here or the browser has already
+		     styled the page once and started fetching the woff2, and a reader who
+		     turned it OFF was still paying 40KB for it on every load. Leaving it on
+		     gets the preload: @font-face is `font-display: swap`, so the first frames
+		     render in the fallback and reflow when the face lands, and a face declared
+		     in a stylesheet is not even requested until that stylesheet has been
+		     parsed and something has been laid out in it. The preload starts the fetch
+		     now, in parallel with the css. Only the latin subset - it is the one every
+		     glyph of the interface chrome needs, and preloading subsets nobody will render
+		     would trade one waste for another.
+		     crossorigin is REQUIRED even though the file is same-origin: fonts are
+		     always fetched in cors mode, and a preload without it does not match the
+		     later request, so the font would simply be downloaded twice. -->
+		<script>
+			try {
+				var root = document.documentElement;
+				// The default is a REAL theme now, with a css block of its own, so
+				// "nothing stored" can no longer mean "leave the attribute off and land
+				// on :root" - that lands on bitchat. The name is duplicated from
+				// themes.js (DEFAULT_THEME) for the same reason the other two keys here
+				// are: this script runs before any module has been fetched, and pulling
+				// one in to read one string would cost far more than it saves.
+				root.setAttribute("data-theme", localStorage.getItem("glub_theme") || "cyberpunk-2077");
+				// a link to a channel is not the global feed, so the busy page the server
+				// may have asked for must not flash up over it before app.js knows better
+				if (location.hash.length > 1) root.setAttribute("data-feed-hash", "");
+				// the font setting, and the old jetbrains on/off switch it replaced
+				var font = localStorage.getItem("glub_font") || (localStorage.getItem("glub_webfont") === "false" ? "system" : "jetbrains");
+				var scale = Number(localStorage.getItem("glub_text_scale"));
+				if (scale >= 0.5 && scale <= 2) root.style.setProperty("--font-scale", String(scale));
+				if (font === "system") {
+					root.classList.add("sysFont");
+				} else if (font === "comic") {
+					root.classList.add("comicFont");
+				} else {
+					var pre = document.createElement("link");
+					pre.rel = "preload";
+					pre.as = "font";
+					pre.type = "font/woff2";
+					// a theme that draws in its own face gets that face preloaded instead.
+					// Its @font-face is in the theme's own file (css/themes/<name>.css);
+					// this map only exists so the fetch starts before that file is parsed.
+					var THEME_FONT = { fallout: "vt323-latin" };
+					pre.href = "/fonts/" + (THEME_FONT[root.getAttribute("data-theme")] || "jetbrains-mono-latin") + ".woff2";
+					pre.crossOrigin = "anonymous";
+					document.head.appendChild(pre);
+				}
+				// the CRT layer is on from the first frame, not from when app.js lands
+				// (which re-derives it, map included, the moment it runs)
+				var retro = localStorage.getItem("glub_retro") === "true";
+				if (retro) root.classList.add("retro");
+				// THE THEME'S ENTRANCE: `themeOpening` for the first moments of the app, so
+				// a theme that has an opening (fallout's tube warming up: a dot, a line,
+				// then the picture) runs it from the very first frame rather than flashing
+				// the finished screen first. Themes without one never mention the class.
+				if (!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+					root.classList.add("themeOpening");
+					setTimeout(function () {
+						root.classList.remove("themeOpening");
+					}, 1400);
+				}
+			} catch (e) {}
+		</script>
+
+		<!-- ?v= busts caches that predate the no-cache headers (bump on breaking deploys).
+		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
+		     so a client holding a v6 style.css would apply the new data-theme attribute
+		     against a sheet that has no blocks for it and silently lose its theme. -->
+		<link rel="stylesheet" href="/css/style.css?v=155" />
+		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
+		     motion). Written by the parser, straight after style.css, so it is
+		     render-blocking exactly as style.css is and the first frame is already
+		     themed - a <link> added with createElement would not block, and the app
+		     would open in the fallback palette for a frame. js/themes.js takes the link
+		     over from here (by its id) and swaps it when the theme changes.
+		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
+		     bump it with style.css's ?v= whenever one of them changes. -->
+		<script>
+			window.GLUB_THEME_CSS_V = "32";
+			try {
+				var themeName = document.documentElement.getAttribute("data-theme");
+				if (/^[a-z0-9-]+$/.test(themeName || "")) {
+					document.write('<link id="themeCss" rel="stylesheet" data-theme-css="' + themeName + '" href="/css/themes/' + themeName + ".css?v=" + window.GLUB_THEME_CSS_V + '" />');
+				}
+			} catch (e) {}
+		</script>
+		<!-- THE SPLASH: the logo on oled black, full width, while the app boots. Inline -
+		     style and markup both - so it is the first thing painted, before the stylesheet
+		     or a single module has arrived. app.js fades it once boot is done (hideSplash);
+		     the timer in the body is the backstop if app.js never gets that far. -->
+		<style>
+			#splash {
+				position: fixed;
+				inset: 0;
+				z-index: 100000;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background: #000;
+				transition: opacity 0.35s ease;
+			}
+			#splash img {
+				width: 100vw;
+				height: auto;
+				max-height: 100vh;
+				object-fit: contain;
+			}
+			#splash.gone {
+				opacity: 0;
+				pointer-events: none;
+			}
+			/* switched off in settings (see the script just inside <body>) */
+			.noSplash #splash {
+				display: none;
+			}
+			/* the top bar ("CONNECTING...") and the input bar stay on show over it: the
+			   logo fills the middle, the app's own frame is already there around it.
+			   Lifted only while the splash is up - see .splashing in the script below */
+			.splashing #topbar,
+			.splashing #composerWrap {
+				position: relative;
+				z-index: 100001;
+			}
+		</style>
+	</head>
+
+	<body>
+		<!-- For anything that reads the page without running it (a search crawler, a
+		     reader with scripts off): what glub is, in words, and the way to the about
+		     page. Never shown when the app runs. -->
+		<noscript>
+			<p>
+				glub · geohash-linked user broadcaster. Location-based chat on nostr, in your
+				browser: every place on the map is a channel, and they are the same local
+				channels bitchat uses, so you can talk with bitchat users nearby from any
+				phone or computer. glub needs JavaScript to run.
+				<a href="/about">What glub is, and how it works with bitchat</a>.
+			</p>
+		</noscript>
+		<script>
+			// "splash screen" off in settings: decided here, before the splash is parsed, so
+			// it never paints at all rather than flashing and being taken away
+			try {
+				// ?view=map (a stream overlay - see MAP_ONLY in app.js): the globe straight
+				// away, so no splash; &transparent for no background behind it
+				var q = new URLSearchParams(location.search);
+				var mapOnly = q.get("view") === "map";
+				if (mapOnly) document.documentElement.classList.add("mapOnly", "noSplash");
+				if (mapOnly && q.has("transparent")) document.documentElement.classList.add("mapTransparent");
+				if (mapOnly || localStorage.getItem("glub_splash") === "false") document.documentElement.classList.add("noSplash");
+				else document.documentElement.classList.add("splashing");
+			} catch (e) {}
+		</script>
+		<div id="splash" aria-hidden="true"><img src="/splash.webp" alt="" decoding="async" fetchpriority="high" /></div>
+		<script>
+			// never let the splash outlive a boot that failed: whatever app.js does, it goes
+			setTimeout(function () {
+				var s = document.getElementById("splash");
+				if (s) s.remove();
+				document.documentElement.classList.remove("splashing");
+			}, 6000);
+		</script>
+		<div id="app">
+			<!-- THE MENU. It was the name gate - a form asking for a name before you were
+			     allowed in - and both halves of that job have gone: the name is edited in
+			     the topbar now, and nobody is stopped on the way in. What was left was a
+			     row of doors at the foot of a card that no longer asked anything, so the
+			     card went and the doors became the page.
+
+			     Built as a usersPanel, the same shell the user list and the DM inbox use.
+			     Not for tidiness: it is a list of things to go to, which is exactly what
+			     those are, and a reader who has opened one already knows how this works.
+			     New entries are one <button> each and nothing else has to change. -->
+			<!-- CHANNELS MODE: what the global feed becomes when it has been drowning in
+			     noise for too long - a page of active rooms in the menu's own shape, over
+			     the feed, until the noise passes or you pick one. See "the noise meter" in
+			     app.js. Below the gates (z-index), so the menu still opens over it. -->
+			<script id="feedSeed" type="application/json"><!--feedseed--></script>
+			<div id="channelsView" class="channelsView" hidden>
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span class="channelsTitle" data-i18n="channels.title">public channels</span>
+						<strong id="channelsMenuBtn" class="usersExit" data-channels-menu>[OPTIONS]</strong>
+					</div>
+					<!-- the list, with the join bar floating over its top edge: glass, so the
+					     rows scrolling under it blur through (the live banner's topbar look) -->
+					<div class="channelsBody">
+						<form id="channelsJoin" class="channelsJoin" autocomplete="off">
+							<div class="profileEditFieldWrap">
+								<input
+									id="channelsJoinInput"
+									class="profileEditField"
+									type="text"
+									maxlength="64"
+									spellcheck="false"
+									autocapitalize="none"
+									autocorrect="off"
+									autocomplete="off"
+									enterkeyhint="go"
+									placeholder="#geohash or %name"
+									data-i18n-placeholder="channels.join_ph"
+								/>
+								<button id="channelsJoinBtn" type="submit" class="channelsJoinBtn" data-i18n="channels.join">join</button>
+							</div>
+						</form>
+						<div id="channelsList" class="usersList"></div>
+					</div>
+				</div>
+			</div>
+			<div id="nameGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="menuTitle" data-build="<!--build-->" data-i18n="menu.title">menu</span>
+						<strong id="nameGateClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="menuList" class="usersList">
+						<button class="menuRow" type="button" data-menu="settings">
+							<span class="menuName" data-i18n="menu.settings">settings</span>
+							<span class="menuHint" data-i18n="menu.settings_hint">name, theme, filters, keys</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="messages">
+							<span class="menuName" data-i18n="menu.messages">messages</span>
+							<span class="menuHint" data-i18n="menu.messages_hint">encrypted direct messages</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="guilds">
+							<span class="menuName" data-i18n="menu.guilds">guilds</span>
+							<span class="menuHint" data-i18n="menu.guilds_hint">private rooms behind a password</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="map">
+							<span class="menuName" data-i18n="menu.map">map</span>
+							<span class="menuHint" data-i18n="menu.map_hint">channels by where they are</span>
+						</button>
+						<!-- the people you follow, the same feed a profile card's "view feed" opens,
+						     here for your own follow list -->
+						<button class="menuRow" type="button" data-menu="feed">
+							<span class="menuName" data-i18n="menu.feed">view feed</span>
+							<span class="menuHint" data-i18n="menu.feed_hint">posts from people you follow</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="live">
+							<span class="menuName" data-i18n="menu.live">live streams</span>
+							<span class="menuHint" data-i18n="menu.live_hint">live streams and their chat</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="wallet">
+							<span class="menuName" data-i18n="menu.wallet">wallet</span>
+							<span class="menuHint" data-i18n="menu.wallet_hint">cashu ecash</span>
+						</button>
+					</div>
+				</div>
+			</div>
+
+			<div id="settingsGate" class="gate">
+				<div class="settingsPanel">
+					<div class="usersHeader">
+						<span id="settingsTitle" data-i18n="settings.title">settings</span>
+						<strong id="settingsClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<!-- Each row explains itself in place: tapping a setting's name unfolds its
+					     description right under the row, and only the control itself changes
+					     the setting (see the settings help block in app.js). There used to be
+					     one panel pinned over the top of the list. -->
+					<div class="settingsBody">
+						<div id="settingsList" class="settingsList">
+						<!-- SERVER ASSIST, FOR WHITELISTED KEYS ONLY - so this row and its
+						     category divider are HIDDEN rather than absent, and which it is
+						     depends on the reader. The answer can change under a tab that is
+						     already open (the list is refreshed on a timer), so the markup has to
+						     exist in order to be shown; that is the difference from when assist
+						     was off for everybody and the block was commented out entirely.
+
+						     Both carry the same id prefix so openSettings can show or hide them
+						     together - a lone "api" heading over nothing is worse than no
+						     heading, and the toggle was the only thing under it. -->
+						<div id="assistCategory" class="usersBarrier" data-i18n="settings.cat_api" hidden>api</div>
+
+						<label id="assistRow" class="settingRow" data-desc="settings.assist_description" for="assistToggle" hidden>
+							<!-- the label carries a live status: whether assist is actually
+							     carrying this tab right now, which is not the same as the
+							     toggle (an api that is down leaves it on, reading from relays) -->
+							<span class="assistLabel"><span data-i18n="settings.assist_label">server assist</span><span id="assistStatus" class="assistStatus"></span></span>
+							<input id="assistToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<div class="usersBarrier" data-i18n="settings.cat_client">client</div>
+
+						<!-- Language, filled in from the registered dictionaries (see
+						     availableLocales) so adding one needs no edit here. "system" is the
+						     default and is stored as no value at all rather than as a code -
+						     picking english on an english phone is a different statement from
+						     never having chosen. -->
+						<label class="settingRow" data-desc="settings.language_description" for="langSelect">
+							<span data-i18n="settings.language_label">language</span>
+							<span class="settingSelectWrap">
+								<select id="langSelect" class="settingSelect"></select>
+							</span>
+						</label>
+
+						<!-- where "translate" runs: this device (default), or the server. See
+						     getLocalTranslateEnabled in app.js. -->
+						<label class="settingRow" data-desc="settings.local_translate_description" for="localTranslateToggle">
+							<span data-i18n="settings.local_translate_label">on-device translation</span>
+							<input id="localTranslateToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- auto-translate: switched off for everyone for now (memory on phones), so its
+						     row is hidden. Kept here, commented out, for when it comes back - see
+						     getAutoTranslate in app.js.
+						<label class="settingRow" data-desc="settings.autotranslate_description" for="autoTranslateToggle">
+							<span data-i18n="settings.autotranslate_label">auto-translate</span>
+							<input id="autoTranslateToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+						-->
+
+						<label class="settingRow" data-desc="settings.client_description" for="clientToggle">
+							<span data-i18n="settings.client_label">client tag</span>
+							<input id="clientToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label id="localRow" class="settingRow" data-desc="settings.local_description" for="localToggle">
+							<span data-i18n="settings.local_label">local tag</span>
+							<input id="localToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- home channel: whether a launch opens in your home geohash. Only has
+						     meaning with location services on (that is where home comes from),
+						     so it is greyed out while that is off, like local tag. -->
+						<label id="homeChannelRow" class="settingRow" data-desc="settings.home_channel_description" for="homeChannelToggle">
+							<span data-i18n="settings.home_channel_label">home channel</span>
+							<input id="homeChannelToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label class="settingRow" data-desc="settings.geo_description" for="geoToggle">
+							<span data-i18n="settings.geo_label">location services</span>
+							<input id="geoToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label class="settingRow" data-desc="settings.presence_description" for="presenceToggle">
+							<span data-i18n="settings.presence_label">announce presence</span>
+							<input id="presenceToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- Adds "view json" to the message and note popups: the signed event
+						     underneath whatever the client drew. Off by default - see getDevMode. -->
+						<label class="settingRow" data-desc="settings.dev_description" for="devToggle">
+							<span data-i18n="settings.dev_label">developer mode</span>
+							<input id="devToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<div class="usersBarrier" data-i18n="settings.cat_filter">filter</div>
+
+						<label class="settingRow" data-desc="settings.pow_description" for="powSelect">
+							<span data-i18n="settings.pow_label">proof of work</span>
+							<span class="settingSelectWrap">
+								<select id="powSelect" class="settingSelect">
+									<option value="0" data-i18n="settings.pow_off">off</option>
+									<!-- 1 is the "was this mined at all" rung. An event with no nonce
+									     tag commits to 0 and cannot clear it, which is the whole point;
+									     anything that mines - our client at 12, our bot at 8, android
+									     at its default - clears it without noticing. -->
+									<option value="1" data-i18n="settings.pow_minimal">1, minimal</option>
+									<option value="8" data-i18n="settings.pow_lenient">8, lenient</option>
+									<option value="12" data-i18n="settings.pow_standard">12, standard</option>
+									<option value="16" data-i18n="settings.pow_strict">16, strict</option>
+									<option value="20" data-i18n="settings.pow_extreme">20, extreme</option>
+								</select>
+							</span>
+						</label>
+
+						<!-- the same setting as /geofilter: drop events carried by a relay worse
+						     than this rank for their own channel. A ceiling typed with the command
+						     that is not one of these gets its own option (see syncGeoFilterSelect). -->
+						<label class="settingRow" data-desc="settings.geofilter_description" for="geoFilterSelect">
+							<span data-i18n="settings.geofilter_label">geofilter</span>
+							<span class="settingSelectWrap">
+								<select id="geoFilterSelect" class="settingSelect">
+									<option value="0" data-i18n="settings.pow_off">off</option>
+									<option value="10" data-i18n="settings.geofilter_strict">10, strict</option>
+									<option value="20" data-i18n="settings.geofilter_standard">20, standard</option>
+									<option value="50" data-i18n="settings.geofilter_lenient">50, lenient</option>
+									<option value="100" data-i18n="settings.geofilter_loose">100, loose</option>
+								</select>
+							</span>
+						</label>
+
+						<!-- Puts the WoT switch over the feed, top-right. A FILTER control, which
+						     is why it sits here under proof of work rather than up in "client" -
+						     that group is about what this client says about itself, and this
+						     decides who you hear. It only draws the button: the two view states
+						     it throws are their own settings and survive it being turned off. -->
+						<label class="settingRow" data-desc="settings.wlpill_description" for="wlPillToggle">
+							<span data-i18n="settings.wlpill_label">web of trust button</span>
+							<input id="wlPillToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label class="settingRow" data-desc="settings.blur_description" for="blurToggle">
+							<span data-i18n="settings.blur_label">media blur</span>
+							<input id="blurToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- the on-device picture check behind media blur: its own switch, because the
+						     model is ~100 MB of memory while it runs and an older phone may not have it -->
+						<label class="settingRow" data-desc="settings.scan_description" for="scanToggle">
+							<span data-i18n="settings.scan_label">picture check</span>
+							<input id="scanToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label id="censorRow" class="settingRow" data-desc="settings.censor_description" for="censorToggle">
+							<span data-i18n="settings.censor_label">text censor</span>
+							<input id="censorToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- your own list: separate from the built-in filter above, and on whether
+						     that is on or off. The same switch as /censor pause / resume. Shown once
+						     the list has something on it. -->
+						<label id="censorLocalRow" class="settingRow" data-desc="settings.censor_local_description" for="censorLocalToggle" hidden>
+							<span><span data-i18n="settings.censor_local_label">my censor list</span><span id="censorLocalCount" class="assistStatus"></span></span>
+							<input id="censorLocalToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<div class="usersBarrier" data-i18n="settings.cat_visual">visual</div>
+
+						<!-- The palette the whole client wears. Built like the language row
+						     because it is the same kind of choice - one of a fixed list, named
+						     rather than switched - and the options are the theme's own names, so
+						     what you read here is what /theme takes. -->
+						<label class="settingRow" data-desc="settings.theme_description" for="themeSelect">
+							<span data-i18n="settings.theme_label">theme</span>
+							<span class="settingSelectWrap">
+								<select id="themeSelect" class="settingSelect"></select>
+							</span>
+						</label>
+
+						<!-- the typeface, then the size of everything set in it -->
+						<label class="settingRow" data-desc="settings.font_description" for="fontSelect">
+							<span data-i18n="settings.font_label">font</span>
+							<span class="settingSelectWrap">
+								<select id="fontSelect" class="settingSelect">
+									<option value="jetbrains" data-i18n="settings.font_jetbrains">jetbrains mono</option>
+									<option value="system" data-i18n="settings.font_system">system</option>
+									<option value="comic" data-i18n="settings.font_comic">comic sans</option>
+								</select>
+							</span>
+						</label>
+
+						<div class="settingRow" data-desc="settings.text_size_description">
+							<span data-i18n="settings.text_size_label">text size</span>
+							<span class="sizeStepper">
+								<button id="textSizeDown" class="sizeStep" type="button" aria-label="smaller text">-</button>
+								<span id="textSizeValue" class="sizeValue" aria-live="polite">100%</span>
+								<button id="textSizeUp" class="sizeStep" type="button" aria-label="larger text">+</button>
+							</span>
+						</div>
+
+						<label class="settingRow" data-desc="settings.retro_description" for="retroToggle">
+							<span data-i18n="settings.retro_label">retro terminal</span>
+							<input id="retroToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- the theme's own sounds, for a theme that has any (`sound` in js/themes.js);
+						     hidden under every other theme -->
+						<label id="themeSoundRow" class="settingRow" data-desc="settings.theme_sound_description" for="themeSoundToggle" hidden>
+							<span data-i18n="settings.theme_sound_label">theme sounds</span>
+							<input id="themeSoundToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- The big word the WoT switch throws across the screen. On by default: it
+						     is the acknowledgement for a tap that changes who you can hear, and the
+						     tap is a lot quieter without it. Off leaves the switch working exactly
+						     as it does - this is the label, not the filter. -->
+						<label class="settingRow" data-desc="settings.wotlabels_description" for="wotLabelsToggle">
+							<span data-i18n="settings.wotlabels_label">wot labels</span>
+							<input id="wotLabelsToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- the glub art shown while the app starts. Read before first paint by the
+						     script at the top of <body>, so off means it never appears. -->
+						<label class="settingRow" data-desc="settings.splash_description" for="splashToggle">
+							<span data-i18n="settings.splash_label">splash screen</span>
+							<input id="splashToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<label class="settingRow" data-desc="settings.flair_fx_description" for="flairFxToggle">
+							<span data-i18n="settings.flair_fx_label">chat effects</span>
+							<input id="flairFxToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- Which effect, shown only while effects are on: a picker for something
+						     switched off is a control that does nothing, and the toggle above is
+						     the honest place to say so.
+						     A list plus ONE preview, rather than a swatch per flair. Nine chips all
+						     animating at once already read as noise and the list only grows; a
+						     select scrolls, sorts, and hands phones their native picker. "none"
+						     sits above the group rather than inside it - it is the absence of a
+						     flair, not one of them - and the options are filled in from FLAIRS in
+						     app.js so a new flair needs no edit here. -->
+						<div id="flairPickRow" class="settingSub" data-desc="settings.flair_pick_description" hidden>
+							<div class="settingSubLabel" data-i18n="settings.flair_pick_label">effect</div>
+							<span class="settingSelectWrap flairSelectWrap">
+								<select id="flairSelect" class="settingSelect flairSelect"></select>
+							</span>
+							<div id="flairPreview" class="flairPreview"></div>
+						</div>
+
+						<!-- Your line, and a box to shape it in. /format has always been able to
+						     do this; a chat command is a poor home for something you tune by eye,
+						     so the same thing lives here with the preview attached. -->
+						<div class="settingSub" data-desc="settings.format_description">
+							<div class="settingSubLabel" data-i18n="settings.format_label">line format</div>
+							<div id="formatPreview" class="fmtPreview"></div>
+							<div class="settingTextWrap">
+							<input
+								id="formatInput"
+								class="settingText"
+								type="text"
+								maxlength="200"
+								spellcheck="false"
+								autocapitalize="none"
+								autocorrect="off"
+								autocomplete="off"
+								data-i18n-placeholder="settings.format_ph"
+								placeholder="&amp;l{name}&amp;7{tag}&amp;f: {msg}"
+							/>
+							</div>
+							<div class="settingSubHint">
+								<span id="formatHelp" class="settingSubHintText"></span>
+								<button id="formatClear" class="settingSubBtn" type="button" data-i18n="settings.format_clear">clear</button>
+							</div>
+							<!-- the codes themselves are a long table, and /colors already prints
+							     it. Pointing at that beats a second copy here that could drift. -->
+							<div class="settingSubNote" data-i18n="settings.format_codes">use /colors in chat for a full list of codes</div>
+						</div>
+
+						<!-- Patron: renaming the nip-05 you paid for.
+						     Exactly what !nip05 does - the api runs one implementation and both
+						     doors call it - for people who would rather not type a bot command
+						     into a public channel to change their own identity.
+
+						     The whole category is absent unless you have one. A "patron" heading
+						     over a field that answers "not a patron yet" would be an
+						     advertisement wearing a settings row's clothes, and the place that
+						     already sells this is !donate. -->
+						<div id="patronBarrier" class="usersBarrier" data-i18n="settings.cat_patron" hidden>patron</div>
+
+						<div id="patronSection" class="idSection" data-desc="settings.patron_description" hidden>
+							<div class="idHeading" data-i18n="settings.patron_label">nip-05 identity</div>
+							<div class="idRotateRow">
+								<div class="idFieldWrap idPatronWrap">
+									<input
+										id="patronName"
+										class="idField idPatronField"
+										type="text"
+										maxlength="32"
+										inputmode="latin"
+										spellcheck="false"
+										autocapitalize="none"
+										autocorrect="off"
+										autocomplete="off"
+										aria-label="nip-05 name"
+									/>
+									<!-- the domain is a label, not content - the same arrangement the
+									     "#" has on the tag field above, and for the same reason: it is
+									     not yours to delete, so it must not be somewhere a caret can
+									     reach. It is filled in from the api, since an instance can
+									     serve a domain other than this one. -->
+									<span id="patronDomain" class="idTagSuffix" aria-hidden="true"></span>
+								</div>
+								<button id="patronSave" class="idBtn idRotateBtn" type="button" data-i18n="settings.patron_save">rename</button>
+							</div>
+							<!-- On its own line rather than as a chip inside the box, unlike the
+							     tag field's: the answers here are sentences ("that name is taken",
+							     "too soon - 4h left"), and a sentence in a chip either overflows
+							     the field or gets clipped to uselessness. -->
+							<div id="patronStatus" class="patronStatus" aria-live="polite"></div>
+						</div>
+
+						<div class="usersBarrier" data-i18n="settings.cat_nostr">nostr</div>
+
+						<label id="profilesRow" class="settingRow" data-desc="settings.profiles_description" for="profilesToggle">
+							<span data-i18n="settings.profiles_label">nostr profiles</span>
+							<input id="profilesToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<div id="profileEditSection" class="profileEditSection" data-desc="settings.profile_edit_description" hidden>
+							<div class="idHeading" data-i18n="settings.profile_edit_label">nostr profile</div>
+							<div class="profileEditBanner">
+								<img id="profileEditBannerImg" class="profileEditBannerImg" alt="" hidden />
+								<button id="profileEditBannerBtn" class="profileEditUpload" type="button" data-i18n="settings.profile_banner">+ banner</button>
+							</div>
+							<div class="profileEditAvatarRow">
+								<img id="profileEditAvatarImg" class="profileEditAvatarImg" alt="" hidden />
+								<button id="profileEditAvatarBtn" class="profileEditUpload" type="button" data-i18n="settings.profile_avatar">+ avatar</button>
+								<span id="profileEditUploadStatus" class="profileEditUploadStatus" aria-live="polite"></span>
+							</div>
+							<div class="profileEditFieldWrap">
+								<input id="profileEditName" class="profileEditField" type="text" maxlength="64" autocapitalize="words" data-i18n-placeholder="settings.profile_name_ph" />
+							</div>
+							<div class="profileEditFieldWrap">
+								<textarea id="profileEditAbout" class="profileEditField profileEditAbout" rows="3" maxlength="500" data-i18n-placeholder="settings.profile_about_ph"></textarea>
+							</div>
+							<div class="profileEditFieldWrap">
+								<input id="profileEditLud16" class="profileEditField" type="text" maxlength="128" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="settings.profile_zap_ph" />
+							</div>
+							<div class="profileEditFieldWrap">
+								<input id="profileEditNip05" class="profileEditField" type="text" maxlength="128" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="settings.profile_nip05_ph" />
+							</div>
+							<div class="profileEditFieldWrap">
+								<input id="profileEditWebsite" class="profileEditField" type="url" maxlength="256" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="settings.profile_website_ph" />
+							</div>
+							<div class="profileEditActions">
+								<button id="profileEditSave" class="idBtn profileEditSave" type="button" data-i18n="settings.profile_save">save profile</button>
+								<span id="profileEditStatus" class="profileEditSaveStatus" aria-live="polite"></span>
+							</div>
+							<input id="profileEditFile" type="file" accept="image/*" hidden />
+						</div>
+
+						<div class="idSection" data-desc="settings.identity_description">
+							<div class="idHeading" data-i18n="settings.identity_label">nostr identity</div>
+							<!-- Your #tag, and the way to mint a different one: what /rotate does,
+							     for people who will never type a slash command.
+
+							     First thing under the heading because it is what you ARE - the
+							     four characters every message of yours is signed with - and the
+							     nsec below it is the thing that key is made of. The field shows
+							     the current tag as its hint, so the row reads as "you are #a1b2"
+							     until you type over it; leaving it empty mints a random key, and
+							     1-4 hex characters brute-forces one ending in them, which is the
+							     same shape the command has.
+
+							     The "#" is a label, not content: it lives outside the input
+							     entirely, so there is no caret position from which it can be
+							     deleted and nothing to re-insert when it is. -->
+							<div class="idRotateRow" data-desc="settings.rotate_description">
+								<div class="idFieldWrap idRotateWrap">
+									<span class="idTagHash" aria-hidden="true">#</span>
+									<input
+										id="rotateSuffix"
+										class="idField idTagField"
+										type="text"
+										maxlength="4"
+										inputmode="latin"
+										spellcheck="false"
+										autocapitalize="none"
+										autocorrect="off"
+										autocomplete="off"
+										aria-label="vanity tag"
+									/>
+									<!-- what the search is doing, as a chip inside the box - the same
+									     place and the same shape the nsec field puts its own feedback.
+									     A line of its own underneath meant this row alone carried a
+									     gap nothing else in the panel had. -->
+									<span id="rotateStatus" class="idStatus" aria-live="polite"></span>
+								</div>
+								<button id="rotateBtn" class="idBtn idRotateBtn" type="button" data-i18n="settings.rotate_go">mint</button>
+							</div>
+							<div class="idFieldWrap">
+								<input id="nsecInput" class="idField" type="text" readonly autocomplete="off" spellcheck="false" aria-label="your nsec" />
+								<span id="nsecStatus" class="idStatus" aria-live="polite"></span>
+							</div>
+							<div class="idButtons">
+								<button id="revealNsecBtn" class="idBtn" type="button" data-i18n="settings.reveal_nsec">reveal</button>
+								<button id="copyNsecBtn" class="idBtn" type="button" data-i18n="settings.copy_nsec">copy</button>
+								<button id="pasteNsecBtn" class="idBtn" type="button" data-i18n="settings.paste_nsec">paste</button>
+							</div>
+						</div>
+
+						<!-- The same wipe the triple-tapped brand does, for people who do not
+						     know that gesture exists. Last thing in the list because it is the
+						     last thing you want to touch, and wearing the block button's red so
+						     it reads as what it is. It asks first - the gesture does not need to,
+						     being three deliberate taps, but a full-width button at the end of a
+						     scrolling list is exactly the thing a thumb lands on by accident. -->
+						<div class="settingWipe" data-desc="settings.panic_description">
+							<button id="panicBtn" class="actionBtn danger" type="button" data-i18n="settings.panic_label">panic wipe</button>
+							<!-- the faster way, said where people look for the slow one -->
+							<div class="settingWipeHint" data-i18n="settings.panic_hint">tip: triple-tap the glub.chat title, the channel name, or the name at the top of a dm to panic wipe from anywhere.</div>
+						</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- THE SAME PANEL AS THE USER LIST, THE MENU AND THE DM INBOX. It was the last
+			     thing wearing the old gate-card costume - a chamfered box with a big title,
+			     two lines of subtitle, framed fields and a [close] hanging underneath - which
+			     made the one screen that is mostly a LIST look like a different application
+			     from every other screen that is mostly a list.
+
+			     The form stays at the top because that is what you came here to do; the
+			     guilds you are already in are the list below it, and they are rows now. -->
+			<div id="guildGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="guildTitle" data-i18n="guild.title">guilds</span>
+						<strong id="guildClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<!-- One line, not two, and in the hint voice the menu rows use. It still has
+					     to be said - "guild" names nothing a reader can guess - but it is an
+					     explanation, not a headline. -->
+					<div class="guildIntro" data-i18n="guild.subtitle_1">a name and a password tune you to a private frequency. anyone with the same pair is in the same channel.</div>
+
+					<form id="guildForm" autocomplete="off">
+						<!-- The same field and button as settings (the profile editor's text boxes,
+						     the identity buttons): one look for "type something here" and "do it"
+						     across the app. The wrapper paints the chamfered frame; see
+						     .profileEditFieldWrap in the stylesheet. -->
+						<div class="profileEditFieldWrap">
+						<input
+							id="guildName"
+							class="profileEditField"
+							type="text"
+							maxlength="40"
+							spellcheck="false"
+							autocapitalize="none"
+							autocorrect="off"
+							autocomplete="off"
+							placeholder="guild name"
+							data-i18n-placeholder="guild.name_ph"
+						/>
+						</div>
+						<div class="profileEditFieldWrap">
+						<input
+							id="guildPass"
+							class="profileEditField"
+							type="password"
+							maxlength="128"
+							spellcheck="false"
+							autocapitalize="none"
+							autocorrect="off"
+							autocomplete="off"
+							placeholder="password (optional)"
+							data-i18n-placeholder="guild.pass_ph"
+						/>
+						</div>
+						<!-- TWO HALVES OF ONE ROW. "enter" tunes you in; "add" only puts the
+						     guild on your list and leaves you where you are, which is how you
+						     stock the list below without being yanked into each room on the way.
+						     Equal widths because neither outranks the other - they are the same
+						     work with and without the last step. -->
+						<div class="guildActions">
+							<button id="guildEnter" type="submit" class="idBtn" data-i18n="guild.enter">enter</button>
+							<button id="guildAdd" type="button" class="idBtn" data-i18n="guild.add">add</button>
+						</div>
+					</form>
+					<div id="guildWarn" class="guildWarn" data-i18n="guild.warn_nopass" hidden>
+						without a password anyone who guesses the name can read this guild.
+					</div>
+					<div id="guildList" class="guildList usersList"></div>
+				</div>
+			</div>
+
+			<div id="usersGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="usersTitle" data-i18n="users.title_default">users</span>
+						<span class="usersHeaderBtns">
+							<!-- hidden unless a channel is focused: notes belong to a place,
+							     and there is nothing to show without one -->
+							<strong id="usersNotes" class="usersExit" data-i18n="users.notes" hidden>[NOTES]</strong>
+							<strong id="usersClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+						</span>
+					</div>
+					<!-- The channel's place name and coverage. Tappable: it names a location, and
+					     the map is where a location goes. role/tabindex rather than a <button>
+					     so it keeps its own layout and type exactly as they were - see
+					     .usersLocation, which adds a cursor and nothing else. -->
+					<div id="usersLocation" class="usersLocation" role="button" tabindex="0" hidden></div>
+					<div id="usersList" class="usersList"></div>
+				</div>
+			</div>
+
+			<div id="mapGate" class="gate">
+				<div class="mapPanel">
+					<div class="usersHeader">
+						<!-- the title doubles as the map menu trigger: overlay mode + display toggles -->
+						<button id="mapMenuBtn" class="mapMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false">
+							<span id="mapTitle" data-i18n="map.title">geohash map</span>
+							<!-- the title is the only thing in this window that opens something,
+							     and nothing else said so. The mark is drawn in css (--pick-arrow),
+							     the same one every other dropdown in the app carries. -->
+							<span class="mapCaret" aria-hidden="true"></span>
+						</button>
+						<strong id="mapClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<!-- the local time wherever the globe is centred, updating as you spin.
+					     Empty until the timezone module loads (and stays empty if it can't),
+					     so the layout never reserves space for a clock that isn't coming. -->
+					<div id="mapClock" class="mapClock" aria-hidden="true"></div>
+					<div class="mapStage">
+						<canvas id="mapCanvas" class="mapCanvas"></canvas>
+						<!-- ephemeral live-chat ticker: fresh messages from anywhere drift up
+						     over the globe's lower third and fade after a few seconds (pushMapFeed) -->
+						<div id="mapFeed" class="mapFeed" aria-hidden="true"></div>
+						<div id="mapMenu" class="mapMenu" hidden>
+							<button type="button" class="mapMenuItem" data-map-mode="live"><span class="mmMark">●</span><span data-i18n="map.mode_live">live activity</span></button>
+							<button type="button" class="mapMenuItem" data-map-mode="notes"><span class="mmMark">○</span><span data-i18n="map.mode_notes">location notes</span></button>
+							<!-- hidden for now, not removed: see MAP_CACHES_MODE in app.js. Everything
+							     behind it - the sweep, the pins, the card, the logs - is untouched
+							     and comes back by flipping that one flag. -->
+							<button id="mapModeCaches" type="button" class="mapMenuItem" data-map-mode="caches" hidden><span class="mmMark">○</span><span data-i18n="map.mode_caches">geocaches</span></button>
+							<div class="mapMenuSep"></div>
+							<button type="button" class="mapMenuItem" data-map-opt="night"><span class="mmMark">[x]</span><span data-i18n="map.opt_night">day/night shading</span></button>
+							<button type="button" class="mapMenuItem" data-map-opt="crosshair"><span class="mmMark">[x]</span><span data-i18n="map.opt_crosshair">crosshair</span></button>
+							<button type="button" class="mapMenuItem" data-map-opt="tiles"><span class="mmMark">[x]</span><span data-i18n="map.opt_tiles">street tiles</span></button>
+							<button type="button" class="mapMenuItem" data-map-opt="spin"><span class="mmMark">[x]</span><span data-i18n="map.opt_spin">globe spin</span></button>
+						</div>
+					</div>
+					<!-- what the crosshair is on, and the one thing to do with it. Replaces the hint
+					     in live and notes mode: aiming is self-evident, and the bar says the rest. -->
+					<div id="mapSel" class="mapSel" hidden>
+						<span class="mapSelWhere"><span id="mapSelGeo" class="mapSelGeo"></span><span id="mapSelSize" class="mapSelSize"></span><span id="mapSelCount" class="mapSelCount"></span></span>
+						<span class="mapSelActs">
+							<!-- one geohash level out / in, keeping the crosshair where it is -->
+							<button id="mapZoomOut" class="mapSelGo mapSelStep" type="button" aria-label="zoom out one level">[-]</button>
+							<button id="mapZoomIn" class="mapSelGo mapSelStep" type="button" aria-label="zoom in one level">[+]</button>
+							<button id="mapSelGo" class="mapSelGo" type="button"></button>
+						</span>
+					</div>
+					<div id="mapHint" class="mapHint" data-i18n="map.hint">drag to spin. zoom to explore. select a cell to join</div>
+				</div>
+			</div>
+
+			<div id="notesGate" class="gate">
+				<div id="notesPanel" class="notesPanel">
+					<div class="usersHeader">
+						<span id="notesTitle" data-i18n="notes.title">location notes</span>
+						<!-- [BACK] is NOT a second exit. It steps back one place in the trail
+						     you took to get here - a card you came from, a list you opened this
+						     from - and is hidden when there is nowhere to step back to. [EXIT]
+						     is untouched: it still closes the whole thing. -->
+						<span class="usersHeaderBtns">
+							<strong id="notesBack" class="usersExit" data-i18n="nav.back" hidden>[BACK]</strong>
+							<strong id="notesClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+						</span>
+					</div>
+					<!-- your own feed's switch, following / explore: its own row under the header,
+					     exactly where the live streams page keeps the same switch. Text set in js. -->
+					<button id="feedMode" class="liveModeBtn" type="button" aria-pressed="false" hidden></button>
+					<!-- Search, on a feed or a person's page: filters what is loaded, as you type.
+					     Tucks away while you scroll down and comes back on the way up. -->
+					<div id="notesSearch" class="notesSearch" hidden>
+						<input id="notesSearchInput" class="notesSearchInput" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="notes.search_placeholder" placeholder="search... #tag @name" />
+						<button id="notesSearchClear" class="notesSearchClear" type="button" data-i18n-aria="notes.search_clear" aria-label="clear" hidden>
+							<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10"/></svg>
+						</button>
+					</div>
+					<div id="notesList" class="notesList"></div>
+					<div class="notesComposer">
+						<!-- the two choices that describe the POST rather than its text, above
+						     the box you type in - where a chat composer has nothing, because a
+						     chat message has nothing to decide. -->
+						<div class="notesComposerRow">
+							<div id="notesMenu" class="mapMenu notesMenu" hidden>
+								<button type="button" class="mapMenuItem" data-note-scope="8"><span class="mmMark">◉</span><span class="nsLabel"></span></button>
+								<button type="button" class="mapMenuItem" data-note-scope="6"><span class="mmMark">◎</span><span class="nsLabel"></span></button>
+								<button type="button" class="mapMenuItem" data-note-scope="5"><span class="mmMark">○</span><span class="nsLabel"></span></button>
+								<button type="button" class="mapMenuItem" data-note-scope="4"><span class="mmMark">◌</span><span class="nsLabel"></span></button>
+							</div>
+							<button id="notesArea" class="notesPick" type="button" aria-haspopup="menu" data-i18n="notes.area">local area</button>
+							<!-- wrapped for the same reason every other chamfered field is: a
+							     <select> has no pseudo-element to host the second layer of the
+							     outline, so the wrapper carries the frame. -->
+							<span class="notesPickWrap"><select id="notesExpiry" class="notesExpiry notesPick" aria-label="expiry">
+								<option value="0" data-i18n="notes.expiry_never">expiry: never</option>
+								<option value="86400" data-i18n="notes.expiry_1d">expiry: 1 day</option>
+								<option value="259200" data-i18n="notes.expiry_3d">expiry: 3 days</option>
+								<option value="604800" data-i18n="notes.expiry_7d">expiry: 7 days</option>
+								<option value="2592000" data-i18n="notes.expiry_30d">expiry: 30 days</option>
+							</select></span>
+							<span id="notesUploadHint" class="notesUploadHint"></span>
+						</div>
+						<!-- and the row you type in, which is the chat composer: same prompt,
+						     same borderless box, same accent verb on the end. -->
+						<!-- what this note is answering, when it is answering one. Same shape and
+						     same class as the chat composer's banner, because it is the same
+						     promise to the reader: what you type next goes to that person. No
+						     mention toggle, though - a note reply carries a p tag, and that IS
+						     the notification; there is nothing here to switch off. -->
+						<div id="notesReplyBanner" class="replyBanner" hidden>
+							<span class="replyBannerArrow" aria-hidden="true">&#8618;</span>
+							<span id="notesReplyBannerText" class="replyBannerText"></span>
+							<button id="notesReplyBannerCancel" class="replyBannerX" type="button" aria-label="cancel reply">&#10005;</button>
+						</div>
+						<!-- photos attached to the note being written. They go out as imeta tags
+						     (bitchat 2.0's convention), not as urls in the text, so the text box
+						     can't show them - this strip does, each with its own remove. -->
+						<div id="notesMediaStrip" class="notesMediaStrip" hidden></div>
+						<div class="notesInputRow">
+							<!-- in the row with the button, not the panel: .mediaMenu opens upward
+							     from its container's TOP edge, so a taller anchor pushes it further
+							     from the "+" that opened it - off the screen entirely when that
+							     anchor was the full-height panel. -->
+							<div id="notesMediaMenu" class="mapMenu mediaMenu" hidden>
+								<!-- photo, video and audio upload merged into one row, as in chat's "+";
+								     the old three are kept here, commented out
+								<button type="button" class="mapMenuItem" data-notes-media="photo"><span data-i18n="notes.media_photo">photo upload</span></button>
+								<div class="mapMenuSep"></div>
+								<button type="button" class="mapMenuItem" data-notes-media="video"><span data-i18n="notes.media_video">video upload</span></button>
+								<div class="mapMenuSep"></div>
+								<button type="button" class="mapMenuItem" data-notes-media="audio"><span data-i18n="notes.media_audio">audio upload</span></button>
+								<div class="mapMenuSep"></div>
+								-->
+								<button type="button" class="mapMenuItem" data-notes-media="upload"><span data-i18n="notes.media_upload">upload media</span></button>
+								<div class="mapMenuSep"></div>
+								<button type="button" class="mapMenuItem" data-notes-media="voice"><span data-i18n="notes.media_voice">record audio</span></button>
+								<div class="mapMenuSep"></div>
+								<!-- stays last: it is not an attachment but a whole other way to
+								     post, and it opens its own window rather than adding to this one -->
+								<button type="button" class="mapMenuItem" data-notes-media="geotag"><span data-i18n="notes.media_geotag">geotag post</span></button>
+							</div>
+							<span class="prompt" aria-hidden="true">&gt;</span>
+							<textarea id="notesInput" class="notesInput" rows="1" maxlength="500" enterkeyhint="enter" spellcheck="true" autocorrect="on" autocapitalize="sentences" autocomplete="off" data-i18n-placeholder="notes.placeholder" placeholder="leave a note..."></textarea>
+							<input id="notesFile" type="file" accept="image/*" hidden />
+							<input id="notesVideoFile" type="file" accept="video/*" hidden />
+							<input id="notesAudioFile" type="file" accept="audio/*,.m4a,.mp3,.aac,.wav,.ogg,.oga,.opus,.flac" hidden />
+							<input id="notesAnyFile" type="file" accept="image/*,video/*,audio/*,.m4a,.mp3,.aac,.wav,.ogg,.oga,.opus,.flac" hidden />
+							<button id="notesAttach" class="notesAttach" type="button" aria-haspopup="menu" aria-label="attach">+</button>
+							<button id="notesPost" class="notesPost" type="button" data-i18n="notes.post">post</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- geotagged post: the cell and the timestamp both come out of the picture,
+			     so this window has no "current channel" the way the notes panel does. -->
+			<!-- Same shape as the notes sheet, because it is the same kind of thing: a
+			     header, a body, and the chat composer along the bottom. It used to share
+			     the notes classes wholesale and inherited the picker strip that sheet
+			     grew, which floated its button row off the composer. It has its own
+			     composer now - no pickers to float, so no strip. -->
+			<div id="geotagGate" class="gate">
+				<div class="notesPanel">
+					<div class="usersHeader">
+						<span data-i18n="geotag.title">geotag post</span>
+						<strong id="geotagClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="geotagBody" class="notesList geotagBody">
+						<div id="geotagStatus" class="notesStatus" data-i18n="geotag.pick">pick a photo with location data</div>
+						<img id="geotagPreview" class="geotagPreview" alt="" hidden />
+						<div id="geotagFacts" class="geotagFacts" hidden></div>
+						<div id="geotagScopes" class="geotagScopes" hidden>
+							<button type="button" class="geotagScope" data-geotag-scope="8"><span class="mmMark">◉</span><span class="gsLabel"></span></button>
+							<button type="button" class="geotagScope" data-geotag-scope="6"><span class="mmMark">◎</span><span class="gsLabel"></span></button>
+							<button type="button" class="geotagScope" data-geotag-scope="5"><span class="mmMark">○</span><span class="gsLabel"></span></button>
+							<button type="button" class="geotagScope" data-geotag-scope="4"><span class="mmMark">◌</span><span class="gsLabel"></span></button>
+						</div>
+					</div>
+					<div class="notesComposer">
+						<!-- the upload hint gets the strip the notes pickers use, and collapses
+						     with it when there is nothing to say (see .notesComposerRow:empty) -->
+						<div class="notesComposerRow geotagHintRow">
+							<span id="geotagHint" class="notesUploadHint"></span>
+						</div>
+						<div class="notesInputRow">
+							<span class="prompt" aria-hidden="true">&gt;</span>
+							<textarea id="geotagInput" class="notesInput" rows="1" maxlength="500" spellcheck="true" autocorrect="on" autocapitalize="sentences" autocomplete="off" data-i18n-placeholder="geotag.placeholder" placeholder="say something..."></textarea>
+							<input id="geotagFile" type="file" accept="image/*" hidden />
+							<button id="geotagPick" class="notesAttach" type="button" aria-label="choose photo">+</button>
+							<button id="geotagPost" class="notesPost" type="button" data-i18n="geotag.post" disabled>post</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div id="profileGate" class="gate">
+				<!-- the card is a SCROLL BOX (overflow-y: auto, capped at 88vh), so anything
+				     docked below its frame has to live outside it or the card clips it. This
+				     wrapper is what [ back ] is positioned against. -->
+				<div class="profileCardWrap">
+				<div id="profileCard" class="gateCard profileCard">
+					<!-- referrerpolicy because these can now be a stranger's own url rather
+					     than our proxy (see profileFromRelays): the host learns an ip either
+					     way, and there is no reason to also hand it the page. -->
+					<img id="profileBanner" class="profileBanner" alt="" referrerpolicy="no-referrer" hidden />
+					<img id="profileAvatar" class="profileAvatar" alt="" referrerpolicy="no-referrer" hidden />
+					<!-- who they are. What this person has left on the map used to be pinned
+					     to the end of this line; it reads as one of the card's ROWS rather
+					     than as an appendix to the name, so it moved down to sit with the
+					     npub. -->
+					<div class="profileHead">
+						<div id="profileName" class="profileName"></div>
+					</div>
+					<!-- the addresses this person answers to: nip-05, and the lightning
+					     address beneath it. When the two are the same string they
+					     collapse into one line, the same way the nostr name collapses
+					     into the handle when it adds nothing. -->
+					<div id="profileIdent" class="profileIdent"></div>
+					<!-- zaps received, from receipts that check out (see zapReceipts.js) -->
+					<div id="profileZaps" class="profileZaps" hidden></div>
+					<div id="profileAbout" class="profileAbout"></div>
+					<!-- the website sits with the bio, not with the npub: it is part of
+					     what someone says about themselves, and the rule above the bio is
+					     the only division the card needs. -->
+					<div id="profileSite" class="profileSite"></div>
+					<!-- The two rows that pair: what this person has written, and the key
+					     they wrote it under. Same shape - the thing on the left, the verb
+					     on the right - so they read as one block rather than as two
+					     unrelated controls. -->
+					<button id="profileNotes" class="profileNotes" type="button" hidden></button>
+					<button id="profileNpub" class="profileNpub" type="button" hidden>
+						<span id="profileNpubKey" class="profileNpubKey"></span>
+						<span id="profileNpubHint" class="profileNpubHint" data-i18n="settings.copy_nsec">copy</span>
+					</button>
+					<!-- Messaging is what you do to a PERSON rather than to a message, so
+					     it lives here. Blocking is too, but it stays on the message popup
+					     alone: you reach for it in the moment something lands in the feed,
+					     not while reading somebody's profile. -->
+					<button id="profileDm" class="actionBtn profileAction" type="button" data-i18n="actions.dm">direct message</button>
+					<!-- What the people this person follows are SAYING. Hidden unless their
+					     contact list turns out to have somebody on it - a feed of nobody is a
+					     button that can only disappoint - so it appears a moment after the
+					     card does, like the notes row above it. -->
+					<button id="profileFeed" class="actionBtn profileAction" type="button" data-i18n="profile.feed" hidden>view feed</button>
+					<!-- The whitelist pair, same two buttons the message popup carries and
+					     the same rule: the admin one hides the local one wherever it is
+					     offered, so only ever one of these is on screen. Here rather than
+					     lower because vouching for somebody is a decision about the PERSON,
+					     which is what this card is, and it belongs beside the other two
+					     person-level verbs rather than down among the list controls. -->
+					<button id="profileWhitelist" class="actionBtn profileAction" type="button" data-i18n="actions.whitelist_add" hidden>whitelist</button>
+					<button id="profileWhitelistAdmin" class="actionBtn profileAction" type="button" hidden>whitelist*</button>
+					<!-- THE LIST PAIR, and their order is a rule rather than an accident:
+					     `view follows` (whose list it is) always sits directly above
+					     `follow`/`unfollow` (whether YOU are on it). Reading the
+					     list and editing it are the same subject at two scopes, and the
+					     one that only LOOKS goes first - so a mis-tap lands on the
+					     harmless one. Anything new on this card goes above this pair, not
+					     between them. -->
+					<!-- Who this person has added. A nostr follow list is public - it is
+					     the same event every other client reads - so this is offered on
+					     everybody's card, not only your own. -->
+					<button id="profileAdded" class="actionBtn profileAction" type="button" data-i18n="added.list">view follows</button>
+					<!-- One slot, two states. "add user" on somebody already added would
+					     be a button that does nothing, so it becomes "remove user" - the
+					     same swap the block/unblock control makes. -->
+					<button id="profileAdd" class="actionBtn profileAction" type="button" data-i18n="added.add">follow</button>
+					<!-- "danger" is the block button's class, not a lookalike: removing somebody and
+					     blocking them are the same kind of control - the one on this card you might
+					     regret - so they are the same red outline rather than two reds that drift. -->
+					<button id="profileRemove" class="actionBtn profileAction danger" type="button" data-i18n="added.remove" hidden>unfollow</button>
+					<button id="profileClose" class="actionCancel" type="button" data-i18n="profile.close">close</button>
+					<!-- ...and the card's own one, docked below the frame like the name gate's
+					     links rather than inside it: "close" is a control on this card, "back"
+					     is about the trail that led to it. -->
+				</div>
+				<button id="profileBack" class="cardBack" type="button" data-i18n="nav.back_card" hidden>[ back ]</button>
+				</div>
+			</div>
+
+			<!-- A geocache (NIP-CC kind 37516), opened by tapping its pin on the map.
+			     A card rather than a panel: it is one thing with a handful of facts and
+			     three things you can do about it, which is what the action popup already
+			     is - so it is that, with a different body. -->
+			<div id="cacheGate" class="gate">
+				<div id="cacheCard" class="gateCard actionCard cacheCard">
+					<div id="cacheTitle" class="actionTitle cacheTitle"></div>
+					<div id="cacheMeta" class="cacheMeta"></div>
+					<div id="cacheBody" class="cacheBody"></div>
+					<!-- The hint stays folded until asked for. Half the point of a cache is
+					     the search, and a hint you did not choose to read has taken that
+					     away before you were out of the car.
+
+					     A tappable LABEL rather than a button, built as the profile card's
+					     notes row: same two slots (the noun on the left in the muted voice,
+					     the verb on the right in accent at 11px), same metrics. As an action
+					     box it gave a thing you READ the same weight as the things you DO,
+					     and it sat outside .actionList - so its spacing came from a rule of
+					     its own and never quite matched the buttons under it. Now the card
+					     reads as facts, then a line you can tap, then actions. -->
+					<button id="cacheHintBtn" class="cacheHintRow" type="button" aria-expanded="false" aria-controls="cacheHint" hidden>
+						<span class="cacheHintKey" data-i18n="cache.hint">hint</span>
+						<span id="cacheHintVerb" class="cacheHintVerb" data-i18n="cache.hint_show">show</span>
+					</button>
+					<div id="cacheHint" class="cacheHint" hidden></div>
+					<div class="actionList">
+						<button id="cacheNavigate" class="actionBtn" type="button" data-i18n="actions.navigate" hidden>navigate</button>
+						<button id="cacheLogs" class="actionBtn" type="button" data-i18n="cache.logs">view logs</button>
+						<!-- The two verdicts are one choice with two answers - you found it or
+						     you did not - so they sit on one line rather than stacked, the same
+						     way mention|reply and hug|slap do in the message popup. -->
+						<div class="actionRow">
+							<button id="cacheFound" class="actionBtn" type="button" data-i18n="cache.log_found">log find</button>
+							<button id="cacheDnf" class="actionBtn" type="button" data-i18n="cache.log_dnf">log dnf</button>
+						</div>
+					</div>
+					<button id="cacheClose" class="actionCancel" type="button" data-i18n="actions.cancel">cancel</button>
+				</div>
+			</div>
+
+			<div id="actionGate" class="gate">
+				<!-- WRAPPED, so the relay tag can stand on the card's top edge. The card is
+				     clipped to its chamfered outline, and clip-path clips absolutely
+				     positioned descendants too - a label docked off the card is cut away
+				     with the corner, invisible while measuring exactly where it should be.
+				     .gateCardWrap and .profileCardWrap already exist for this; this is the
+				     third. -->
+				<div class="gateCardWrap actionCardWrap">
+					<!-- WHICH RELAY HANDED THIS MESSAGE OVER, for everybody rather than only in
+					     developer mode. The same fact the json box captions, but that box needs
+					     dev mode turned on to exist, so the one piece of evidence a reader needs
+					     in order to use "disconnect relay" below was visible only to people who
+					     had already gone looking for it.
+
+					     FIRST in the card, above the handle. Its own row rather than inside the
+					     title line, because that line already has the client tag pinned right and
+					     a second right-hand label would fight it for the corner. Right-aligned, so
+					     it reads as the top-right of the card.
+
+					     Empty and hidden when there is no relay to name - our own sends, system
+					     lines, a note out of the cache. See relayHost. -->
+					<div id="actionRelayRow" class="actionRelayRow" hidden>
+						<span id="actionRelay" class="clientBadge relayBadge"></span>
+					</div>
+					<div class="gateCard actionCard">
+					<div id="actionTitle" class="actionTitle"></div>
+					<div id="actionPreview" class="actionPreview" hidden></div>
+					<!-- Things you do to a MESSAGE. Who wrote it is the profile card's
+					     business now (dm, block-from-there, their notes), which is why
+					     "view profile" sits down here as the doorway - with "view json"
+					     directly under it, since both are ways of looking at the thing rather
+					     than acting on it, and json is the developer's version of the same
+					     verb.
+
+					     Each pair is its own row rather than one grid of six: a hidden
+					     button collapses out of a grid and re-pairs everything after it,
+					     so "reply" going away in the notes popup would have put "hug"
+					     next to "mention". A row whose buttons are both hidden takes
+					     itself out (see .actionRow:not(:has(...))). -->
+					<div class="actionList">
+						<button id="actionJoinGeo" class="actionBtn" type="button" hidden></button>
+						<!-- Hand the note's cell to whatever maps app this device has. Only ever
+						     shown for a note whose g tag actually decodes - see navigationFor -
+						     because a button that cannot know where it is going is worse than no
+						     button. Next to `join`, since both are about the place rather than
+						     about the note. -->
+						<button id="actionNavigate" class="actionBtn" type="button" data-i18n="actions.navigate" hidden>navigate</button>
+						<!-- The two used most, on the top row: answering it, and reacting to it.
+						     There was a "mention" beside reply; it went because typing "@" and
+						     letting the completion finish the name is how people actually mention
+						     somebody.
+						     A lone visible button in a row takes the whole width (see
+						     .actionRow > .actionBtn), so popups that hide one of a pair still
+						     read as a column of full-width buttons. -->
+						<!-- profile and, in developer mode, the signed event - one row when both show.
+						     First, so tapping a name puts the person at the top. -->
+						<div class="actionRow">
+							<button id="actionProfile" class="actionBtn" type="button" data-i18n="actions.profile">profile</button>
+							<button id="actionZap" class="actionBtn" type="button" data-i18n="actions.zap" hidden>zap</button>
+							<button id="actionJson" class="actionBtn" type="button" data-i18n="actions.json" hidden>json</button>
+						</div>
+						<div class="actionRow">
+							<button id="actionReply" class="actionBtn" type="button" data-i18n="actions.reply">reply</button>
+							<button id="actionReact" class="actionBtn" type="button" data-i18n="actions.react">react</button>
+						</div>
+						<!-- the two emotes -->
+						<div class="actionRow">
+							<button id="actionHug" class="actionBtn" type="button" data-i18n="actions.hug">🫂 hug</button>
+							<button id="actionSlap" class="actionBtn" type="button" data-i18n="actions.slap">🐟 slap</button>
+						</div>
+						<!-- keeping it: to the clipboard, or to your gallery -->
+						<div class="actionRow">
+							<button id="actionCopy" class="actionBtn" type="button" data-i18n="actions.copy">copy message</button>
+							<button id="actionSaveMedia" class="actionBtn" type="button" data-i18n="actions.save_media" hidden>save</button>
+						</div>
+						<!-- on its own row: its label grows ("translating... 40%", "hide
+						     translation") and has the full width to do it in -->
+						<button id="actionTranslate" class="actionBtn" type="button" data-i18n="actions.translate">translate</button>
+						<!-- Send the signed event out again, exactly as it was: same id, same
+						     signature, so it is the same message and not a copy - which is why
+						     anybody may do it to anybody's. Chat (20000) and notes (1) only; see
+						     rebroadcastTapped. -->
+						<button id="actionRebroadcast" class="actionBtn" type="button" data-i18n="actions.rebroadcast" hidden>rebroadcast</button>
+						<!-- your own messages only. A reader refuses an edit that is not signed
+						     by the message's author, so this button on anyone else's row would
+						     offer an action the whole network throws away. -->
+						<button id="actionEdit" class="actionBtn" type="button" data-i18n="actions.edit" hidden>edit message</button>
+
+						<!-- THE RED GROUP, AND IT IS A RULE: every `danger` button in this popup sits
+						     here, together, at the foot - never mixed in among the ordinary ones.
+						     Red is the reader's cue that a button takes something away, and a red
+						     one sitting between two green ones makes that cue mean "look carefully
+						     at each button" instead of "everything below here removes something".
+						     Hide used to sit six rows up, which is exactly that failure.
+
+						     Ordered least to most final: unwhitelist takes somebody out of your
+						     rooms, hide takes one message off this screen, delete withdraws one of
+						     your own, block ends it. A new danger button goes IN this group, in the
+						     place its weight earns. -->
+
+						<!-- One button whose label and colour flip with the state, because listing
+						     and unlisting are the same decision seen from two sides and a pair would
+						     mean one of them is always the wrong one to press. It is red only in the
+						     UNWHITELIST direction - adding somebody takes nothing away, and colouring
+						     that red would be a warning about a thing that does not happen. -->
+						<!-- whitelist (yours or, for an admin in developer mode, the instance's) and
+						     blacklist: the two verdicts on a person, side by side -->
+						<div class="actionRow">
+							<button id="actionWhitelist" class="actionBtn" type="button" data-i18n="actions.whitelist_add" hidden>whitelist</button>
+							<!-- The same decision made for the WHOLE INSTANCE: the default list every
+							     client without an opinion of its own picks up. Directly under its local
+							     twin because they are the same verb at two scopes, and reading them as
+							     a pair is what stops an operator doing the wrong one.
+
+							     The label is the twin's plus "*", which is the marker /help uses and
+							     means the one thing it means there: admin only. Drawn only in developer
+							     mode, and only for an admin - but neither of those is what makes it
+							     safe. /api/whitelist checks the signature and the allow-list on every
+							     request, so a button offered wrongly comes back refused.
+
+							     Its text is set in js (label + marker + state), so no data-i18n here -
+							     one would overwrite the marker on every language change. -->
+							<button id="actionWhitelistAdmin" class="actionBtn" type="button" hidden>whitelist*</button>
+							<button id="actionBlock" class="actionBtn danger" type="button" data-i18n="actions.block">block</button>
+						</div>
+						<button id="actionHide" class="actionBtn danger" type="button" data-i18n="actions.hide" hidden>hide message</button>
+						<button id="actionDelete" class="actionBtn danger" type="button" data-i18n="actions.delete" hidden>delete message</button>
+						<!-- Dropping the TRANSPORT rather than the person, and it sits directly
+						     above "block" because that is the pair a reader is choosing between:
+						     this message annoyed me, was it them or was it where it came from?
+						     Reading them together is what stops somebody blocking a stranger for
+						     carrying a flood that one relay let in.
+
+						     "disconnect", not "block", because that is what it now does: the
+						     relay is dropped FOR THIS SESSION and a refresh brings everything
+						     back. Nothing is written down and no relay is forgotten forever -
+						     which is the right weight for a decision taken in one tap about one
+						     annoying minute of traffic.
+
+						     LAST now, and no longer paired with "blacklist npub" directly above
+						     it. That pairing was deliberate - "was it them, or was it where it
+						     came from?" is a real question and reading the two together is what
+						     stops somebody blacklisting a stranger for carrying a flood one relay
+						     let in - but blacklist has moved up to sit beside "whitelist npub",
+						     which is the stronger pair: one decision pointing two ways, on the
+						     same subject, named the same. This one is about the TRANSPORT and is
+						     the only thing in the popup that is, so it ends the list on its own.
+
+						     THE READER'S OWN, never the instance's. /blacklist is the admin verb
+						     that writes a file every client picks up; this changes nothing for
+						     anybody else and outlives nothing. The two must not be confused,
+						     which is why they do not share a name.
+
+						     The label names no host - the row at the top of this card already
+						     does, and repeating it made the widest button in the popup. Hidden
+						     unless we know a relay for the tapped row, and for the api's own
+						     markers, which are not relays - see openActionPopup. -->
+						<button id="actionDisconnectRelay" class="actionBtn danger" type="button" data-i18n="actions.disconnect_relay" hidden>disconnect relay</button>
+					</div>
+					<button id="actionClose" class="actionCancel" type="button" data-i18n="actions.cancel">cancel</button>
+					</div>
+					<!-- The way round a /format that leaves a part of the line out. A template of
+					     just {msg} draws no name to tap, so the person's actions (profile, hug,
+					     block...) would have no door at all. Every line keeps its timestamp, so its
+					     popup carries the other two doors, docked under the card like [ back ]
+					     under a profile card. -->
+					<div id="actionJumpRow" class="actionJumpRow" hidden>
+						<button type="button" class="cardBack actionJump" data-action-jump="name" data-i18n="actions.jump_sender">[ sender ]</button>
+						<button type="button" class="cardBack actionJump" data-action-jump="msg" data-i18n="actions.jump_message">[ message ]</button>
+					</div>
+				</div>
+			</div>
+
+			<!-- The signed event behind a message, in developer mode. Its own gate for the
+			     same reason the reaction picker is: it opens FROM the action popup, so it
+			     has to draw over one that is already showing.
+
+			     A <pre> rather than a syntax-highlighted widget. This is the wire format -
+			     the thing you would paste into another client or a relay query - and the
+			     only two operations anybody wants on it are read it and take it, so it
+			     scrolls both ways and the copy button gives back the exact bytes. -->
+			<div id="jsonGate" class="gate">
+				<div class="gateCard actionCard jsonCard">
+					<!-- The title splits like the action popup's does: what the box is on the
+					     left, where this copy of the event came from on the right. The relay
+					     is a caption on the thing below it, not a second heading, so it
+					     wears .clientBadge - the same unbolded accent-tinted right-hand
+					     label "via bitchat" uses one card over. Empty and hidden when we
+					     have no source to name (our own send, a note from the cache). -->
+					<div id="jsonTitle" class="actionTitle">
+						<span class="jsonHeading" data-i18n="actions.json_title">signed event</span>
+						<span id="jsonRelay" class="clientBadge relayBadge" hidden></span>
+					</div>
+					<pre id="jsonBody" class="jsonBody"></pre>
+					<button id="jsonCopy" class="actionBtn" type="button" data-i18n="actions.json_copy">copy json</button>
+					<button id="jsonClose" class="actionCancel" type="button" data-i18n="actions.json_close">close</button>
+				</div>
+			</div>
+
+			<!-- The emoji picker a reaction is chosen from. Its own gate rather than a
+			     menu inside the popup: it opens FROM that popup, so it has to draw over
+			     one that is already showing. -->
+			<div id="reactGate" class="gate">
+				<div class="gateCard actionCard">
+					<!-- title and [EXIT] on one line, the way the translation prompt has them -->
+					<div class="usersHeader reactHeader">
+						<span id="reactTitle" class="panelTitle" data-i18n="actions.react_title">react with</span>
+						<strong id="reactCancel" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<!-- No preset palette: it is a plain field, so the keyboard you already
+					     have is the picker. Anything one character wide counts - an emoji,
+					     a punctuation mark, the letter B. -->
+					<form id="reactForm" autocomplete="off">
+						<input
+							id="reactInput"
+							type="text"
+							class="reactInput"
+							maxlength="32"
+							spellcheck="false"
+							autocapitalize="none"
+							autocorrect="off"
+							autocomplete="off"
+							enterkeyhint="done"
+							placeholder="❤️"
+						/>
+						<button id="reactSend" class="actionBtn" type="submit" data-i18n="actions.react">react</button>
+						<button id="reactSave" class="actionBtn" type="button" data-i18n="actions.react_save">save</button>
+					</form>
+					<!-- Your reactions, most recently used first, starred favourites (up to
+					     5) above a divider. "save" adds what is in the box, the star pins
+					     one, the ✕ takes one out. Ones already on THIS message show
+					     highlighted, so the row doubles as the way to take one back. -->
+					<div id="reactFavs" class="reactFavs" hidden></div>
+					<div id="reactError" class="reactError" hidden></div>
+				</div>
+			</div>
+
+			<!-- Ask-before-you-destroy. Withdrawing a note cannot be undone - the
+			     kind-5 goes out to relays and the note is tombstoned locally - and
+			     the button that starts it sits in a column of near-identical rows,
+			     which is exactly the shape of a mis-tap.
+
+			     The preview is the point, not decoration: "are you sure?" is no help
+			     if you cannot see WHICH note you are about to lose. -->
+			<!-- fullscreen media: one picture or video at a time, swipe or arrows between them,
+			     swipe down or tap the middle to close. Opened by tapping a picture. -->
+			<div id="viewerGate" class="viewerGate" hidden>
+				<div id="viewerStage" class="viewerStage"></div>
+				<!-- the quick reactions for the message this came in -->
+				<div id="viewerReact" class="viewerReact" hidden></div>
+				<div class="viewerBar">
+					<span class="viewerTools">
+						<strong id="viewerCopy" class="usersExit" data-i18n="viewer.copy">[COPY]</strong>
+						<strong id="viewerSave" class="usersExit" data-i18n="viewer.save">[SAVE]</strong>
+						<span id="viewerCount" class="viewerCount"></span>
+					</span>
+					<strong id="viewerClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+				</div>
+			</div>
+
+			<div id="confirmGate" class="gate">
+				<div class="gateCard actionCard">
+					<div id="confirmTitle" class="actionTitle"></div>
+					<div id="confirmPreview" class="actionPreview" hidden></div>
+					<div class="actionList">
+						<button id="confirmOk" class="actionBtn danger" type="button"></button>
+					</div>
+					<button id="confirmCancel" class="actionCancel" type="button" data-i18n="actions.cancel">cancel</button>
+				</div>
+			</div>
+
+			<!-- who reacted: what the "..." pill at the end of a reaction row opens. One group
+			     per emoji, in the row's own order, each name a door to that person's card. -->
+			<div id="reactorsGate" class="gate">
+				<div class="gateCard actionCard">
+					<div class="actionTitle" data-i18n="actions.reactors_title">reactions</div>
+					<div id="reactorsList" class="reactorsList"></div>
+					<button id="reactorsClose" class="actionCancel" type="button" data-i18n="actions.json_close">close</button>
+				</div>
+			</div>
+
+			<!-- server assist, on its own: what tapping the relay readout opens. The same
+			     setting as the row in settings. A popup (the chamfered card the action
+			     popups use) holding the guild page's parts: header and [EXIT], one muted
+			     line, a pair of equal buttons. -->
+			<div id="assistGate" class="gate">
+				<div class="gateCard panelCard">
+					<div class="usersHeader">
+						<span class="panelTitle" data-i18n="assist.title">server assist</span>
+						<strong id="assistClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<!-- says what the CHOSEN option does; swapped with the choice (see syncAssistChoice) -->
+					<div id="assistIntro" class="guildIntro" data-i18n="assist.intro">older messages, faster loading, less battery. you still sign everything on this device.</div>
+					<div class="guildActions">
+						<button id="assistUseServer" type="button" class="idBtn choiceBtn" aria-pressed="false" data-i18n="assist.use_server">server api</button>
+						<button id="assistUseRelays" type="button" class="idBtn choiceBtn" aria-pressed="false" data-i18n="assist.use_relays">direct relays</button>
+					</div>
+					<!-- relays only: how many to hold open. Empty is auto (12 nearest in a
+					     channel, all of them in the global feed). -->
+					<div id="relayLimitRow" class="relayLimitRow" hidden>
+						<span data-i18n="assist.relay_count">relays</span>
+						<span class="sizeStepper">
+							<button id="relayLimitDown" class="sizeStep" type="button" aria-label="fewer relays" data-i18n-aria="assist.fewer">-</button>
+							<input id="relayLimitInput" class="relayLimitInput" type="number" inputmode="numeric" min="1" placeholder="auto" data-i18n-placeholder="assist.auto" />
+							<button id="relayLimitUp" class="sizeStep" type="button" aria-label="more relays" data-i18n-aria="assist.more">+</button>
+							<button id="relayLimitAuto" class="sizeStep relayLimitAuto" type="button" data-i18n="assist.auto">auto</button>
+						</span>
+					</div>
+					<div id="assistNow" class="assistNow" aria-live="polite"></div>
+				</div>
+			</div>
+
+			<!-- the first tap of "translate": asks before the model download. Same parts as
+			     the assist panel above. -->
+			<div id="translateGate" class="gate">
+				<div class="gateCard panelCard">
+					<div class="usersHeader">
+						<span class="panelTitle" data-i18n="translate.first_title">on-device translation</span>
+						<strong id="translateClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div class="guildIntro" data-i18n="translate.first_note"></div>
+					<div class="guildActions">
+						<button id="translateGo" type="button" class="idBtn" data-i18n="translate.first_ok">download</button>
+						<button id="translateNo" type="button" class="idBtn" data-i18n="translate.first_no">not now</button>
+					</div>
+				</div>
+			</div>
+
+			<!-- the pocket wallet: one balance (cashu ecash) and two verbs, PAY and RECEIVE,
+			     plus [SCAN] and [PASTE]. See js/cashu/. -->
+			<!-- /history @name: one person's everything, newest first (see nostr/history.js) -->
+			<div id="historyGate" class="gate">
+				<div class="usersPanel historyPanel">
+					<div class="usersHeader">
+						<span id="historyTitle" data-i18n="history.title">history</span>
+						<strong id="historyClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="historyStatus" class="historyStatus"></div>
+					<div id="historyList" class="historyList"></div>
+				</div>
+			</div>
+
+			<div id="walletGate" class="gate">
+				<div class="usersPanel walletPanel">
+					<div class="usersHeader">
+						<span id="walletTitle" data-i18n="wallet.title">wallet</span>
+						<strong id="walletClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div class="walletBody">
+						<div class="walletLabel" data-i18n="wallet.balance">balance</div>
+						<div id="walletBalance" class="walletBalance">0 sat</div>
+						<div id="walletMints" class="walletMints"></div>
+						<div id="walletNotice" class="walletNotice" hidden></div>
+						<!-- money in a browser can be lost with the browser's data: until the phrase
+						     has been written down, the wallet says so, above everything else -->
+						<div id="walletBackup" class="walletBackup" hidden>
+							<span data-i18n="wallet.backup_banner">back up your wallet</span>
+							<button id="walletBackupBtn" class="walletBtn" type="button" data-i18n="wallet.backup">[BACK UP]</button>
+						</div>
+						<div id="walletPhrase" class="walletPhrase" hidden>
+							<div class="walletLabel" data-i18n="wallet.phrase_title">recovery phrase</div>
+							<div class="walletPhraseWarn" data-i18n="wallet.phrase_warn"></div>
+							<ol id="walletWords" class="walletWords"></ol>
+							<div class="walletTokenActs">
+								<button id="walletPhraseDone" class="walletBtn" type="button" data-i18n="wallet.phrase_done">[DONE]</button>
+								<button id="walletPhraseCopy" class="walletBtn" type="button" data-i18n="wallet.copy">[COPY]</button>
+							</div>
+						</div>
+						<!-- The wallet's two verbs. What is typed decides how: PAY to a lightning
+						     address or an invoice goes over lightning; PAY to nobody makes ecash to
+						     post in the chat. RECEIVE an amount makes an invoice; RECEIVE pasted
+						     ecash claims it. -->
+						<form id="walletPayForm" class="walletPaste walletSend" autocomplete="off">
+							<input id="walletPayAmount" class="walletPasteInput walletSendAmount" type="text" inputmode="numeric" pattern="[0-9]*" data-i18n-placeholder="wallet.send_amount_ph" placeholder="sats" />
+							<input id="walletPayTo" class="walletPasteInput" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" data-i18n-placeholder="wallet.pay_to_ph" placeholder="to: address or invoice" />
+							<button id="walletPayGo" class="walletBtn" type="submit" data-i18n="wallet.pay">[PAY]</button>
+						</form>
+						<form id="walletReceiveForm" class="walletPaste walletSend" autocomplete="off">
+							<input id="walletReceiveInput" class="walletPasteInput" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" data-i18n-placeholder="wallet.receive_ph" placeholder="sats, or paste ecash" />
+							<input id="walletDepositMint" class="walletPasteInput" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" data-i18n-placeholder="wallet.restore_mint_ph" placeholder="mint address" hidden />
+							<button id="walletReceiveGo" class="walletBtn" type="submit" data-i18n="wallet.receive">[RECEIVE]</button>
+						</form>
+						<!-- the other two ways in: a QR code, or whatever is on the clipboard. Both
+						     are read for what they are - ecash, an invoice, an address - and handled
+						     the same as if it had been typed into the right row -->
+						<div class="walletTools">
+							<button id="walletScan" class="walletBtn" type="button" data-i18n="wallet.scan">[SCAN]</button>
+							<button id="walletPasteBtn" class="walletBtn" type="button" data-i18n="wallet.paste">[PASTE]</button>
+						</div>
+						<div id="walletScanner" class="walletScanner" hidden>
+							<video id="walletScanVideo" playsinline muted></video>
+							<div class="walletTokenActs">
+								<span id="walletScanHint" class="walletTokenState" data-i18n="wallet.scan_hint">point the camera at a QR code</span>
+								<button id="walletScanCancel" class="walletBtn" type="button" data-i18n="wallet.cancel">[CANCEL]</button>
+							</div>
+						</div>
+						<div id="walletToken" class="walletToken" hidden>
+							<div id="walletTokenQr" class="walletQr" hidden></div>
+							<div id="walletTokenAmount" class="walletTokenAmount"></div>
+							<div id="walletTokenMint" class="walletTokenMeta"></div>
+							<div id="walletTokenMemo" class="walletTokenMemo" hidden></div>
+							<div id="walletTokenState" class="walletTokenState"></div>
+							<div id="walletZapAmounts" class="walletZapAmounts" hidden></div>
+							<div class="walletTokenActs">
+								<button id="walletTokenClaim" class="walletBtn" type="button" data-i18n="wallet.claim" hidden>[CLAIM]</button>
+								<button id="walletTokenPay" class="walletBtn" type="button" data-i18n="wallet.pay" hidden>[PAY]</button>
+								<button id="walletTokenPost" class="walletBtn" type="button" data-i18n="wallet.post" hidden>[POST]</button>
+								<button id="walletTokenReclaim" class="walletBtn" type="button" data-i18n="wallet.reclaim" hidden>[RECLAIM]</button>
+								<button id="walletTokenCopy" class="walletBtn" type="button" data-i18n="wallet.copy">[COPY]</button>
+							</div>
+						</div>
+						<div id="walletError" class="walletError" hidden></div>
+						<div id="walletActivityLabel" class="walletLabel walletActivityLabel" data-i18n="wallet.activity" hidden>activity</div>
+						<div id="walletHistory" class="walletHistory" hidden></div>
+						<!-- bring a wallet back from its 12 words, at the mint that holds it -->
+						<form id="walletRestore" class="walletPhrase" autocomplete="off" hidden>
+							<div class="walletLabel" data-i18n="wallet.restore_title">restore from recovery phrase</div>
+							<textarea id="walletRestoreWords" class="walletRestoreInput" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off" data-i18n-placeholder="wallet.restore_words_ph" placeholder="your 12 words"></textarea>
+							<input id="walletRestoreMint" class="walletRestoreInput" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" inputmode="url" data-i18n-placeholder="wallet.restore_mint_ph" placeholder="mint address" />
+							<div class="walletTokenActs">
+								<button id="walletRestoreGo" class="walletBtn" type="submit" data-i18n="wallet.restore_go">[RESTORE]</button>
+								<button id="walletRestorePaste" class="walletBtn" type="button" data-i18n="wallet.paste">[PASTE]</button>
+							</div>
+							<div id="walletRestoreStatus" class="walletTokenState"></div>
+						</form>
+						<!-- the once-in-a-while things, at the bottom of the page: what they open
+						     still appears up in the page, these two just wait down here -->
+						<div class="walletFoot">
+							<button id="walletPhraseShow" class="walletBtn walletPhraseShow" type="button" data-i18n="wallet.phrase_show" hidden>[RECOVERY PHRASE]</button>
+							<button id="walletRestoreShow" class="walletBtn walletPhraseShow" type="button" data-i18n="wallet.restore">[RESTORE]</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- /live - NIP-53 live streams (kind 30311).
+			     Two views in one panel, never both: a LIST of what is on, and one stream
+			     opened. A separate gate would mean two back-stack entries for what a
+			     reader experiences as going one level deeper and coming back. -->
+			<div id="liveGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="liveTitle" data-i18n="live.title">live now</span>
+						<strong id="liveClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="liveStatus" class="liveStatus"></div>
+					<!-- curated (default) or every stream. Text set in js. -->
+					<button id="liveMode" class="liveModeBtn" type="button" aria-pressed="false">curated</button>
+
+					<!-- the list -->
+					<div id="liveList" class="liveList usersBody"></div>
+
+					<!-- ...and one stream, which replaces it rather than covering it.
+					     The stage keeps the ONE player that outlives this panel (the stream
+					     playing in the background) apart from the one for the stream on
+					     screen, so looking at another stream never stops the one you are
+					     listening to. Both are the browser's own <video controls>. -->
+					<div id="liveDetail" class="liveDetail usersBody" hidden>
+						<button id="liveBack" class="liveBack" type="button" data-i18n="live.back">&lt; all streams</button>
+						<div id="liveStage" class="liveStage">
+							<div id="livePlayerBox" hidden></div>
+							<div id="livePreview"></div>
+							<div id="liveLinks" class="liveLinks"></div>
+						</div>
+						<div class="liveTabs" role="tablist">
+							<button class="liveTab" type="button" role="tab" data-live-tab="info" data-i18n="live.tab_info">info</button>
+							<button class="liveTab" type="button" role="tab" data-live-tab="chat" data-i18n="live.tab_chat">chat</button>
+						</div>
+						<div id="liveMeta" class="liveMeta" role="tabpanel"></div>
+						<div id="liveChatPane" class="liveChatPane" role="tabpanel" hidden>
+							<div id="liveChatList" class="liveChatList" aria-live="polite"></div>
+							<!-- the feed's reply banner, in the room -->
+							<div id="liveReplyBanner" class="replyBanner" hidden>
+								<span id="liveReplyBannerText" class="replyBannerText"></span>
+								<button id="liveReplyCancel" class="replyBannerX" type="button" aria-label="cancel reply">&#10005;</button>
+							</div>
+							<form id="liveChatForm" class="liveChatForm" autocomplete="off">
+								<span class="prompt" aria-hidden="true">&gt;</span>
+								<input id="liveChatInput" class="liveChatInput" type="text" maxlength="280" enterkeyhint="enter" placeholder="say something..." data-i18n-placeholder="live.chat_placeholder" />
+								<!-- the same "+" as the feed and dm composers: upload media, or send something saved -->
+								<button id="liveMediaBtn" class="liveMediaBtn" type="button" aria-haspopup="menu">+</button>
+								<button class="liveChatSend" type="submit" data-i18n="composer.send">send</button>
+							</form>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- saved media: a grid of urls you've kept, tapped to drop one back into
+			     the composer. No urls shown - the picture IS the label. -->
+			<div id="galleryGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="galleryTitle" data-i18n="gallery.title">gallery</span>
+						<strong id="galleryClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="galleryGrid" class="galleryGrid"></div>
+				</div>
+			</div>
+
+			<!-- every board this client can open, listed with a miniature of itself.
+			     The games all had commands and nothing else, which meant they were
+			     discoverable only by reading /help - so to a new arrival the client
+			     had no games in it at all. The rows run the very same commands (see
+			     GAMES in app.js); this is a front door, not a second way in. -->
+			<div id="gamesGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="gamesTitle" data-i18n="games.title">games</span>
+						<strong id="gamesClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="gamesList" class="gamesList"></div>
+				</div>
+			</div>
+
+			<div id="dmListGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="dmListTitle" data-i18n="dm.inbox_title">messages</span>
+						<strong id="dmListClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="dmList" class="usersList"></div>
+				</div>
+			</div>
+
+			<!-- somebody's added users. Whose list it is sits in the header, because
+			     this panel opens on other people's cards as often as your own. -->
+			<div id="addedGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="addedTitle" data-i18n="added.list">following</span>
+						<strong id="addedClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="addedList" class="usersList"></div>
+				</div>
+			</div>
+
+			<!-- channels that @-mentioned you while you were reading somewhere else -->
+			<div id="pingListGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="pingListTitle" data-i18n="ping.title">pings</span>
+						<strong id="pingListClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="pingList" class="usersList"></div>
+				</div>
+			</div>
+
+			<div id="dmGate" class="gate">
+				<div class="dmPanel">
+					<div class="usersHeader">
+						<!-- the handle is the way to their card from inside the thread: it is
+						     already the name of the person you are talking to, so it may as
+						     well be the thing you tap to see who they are. -->
+						<button id="dmPeerName" class="dmPeerName" type="button"></button>
+						<strong id="dmClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="dmThread" class="dmThread"></div>
+					<!-- the thread's own reply banner. No mention switch on this one: a dm
+					     already reaches the one person it is addressed to, so there is
+					     nothing for an "@" to turn on. -->
+					<div id="dmReplyBanner" class="replyBanner" hidden>
+						<span class="replyBannerArrow" aria-hidden="true">&#8618;</span>
+						<span id="dmReplyBannerText" class="replyBannerText"></span>
+						<button id="dmReplyBannerCancel" class="replyBannerX" type="button" aria-label="cancel reply">&#10005;</button>
+					</div>
+					<div id="dmInputbar" class="dmInputbar">
+						<span class="prompt" aria-hidden="true">&gt;</span>
+						<textarea id="dmInput" rows="1" enterkeyhint="enter" spellcheck="true" autocorrect="on" autocapitalize="sentences" autocomplete="off" maxlength="255" placeholder="encrypted message..." data-i18n-placeholder="dm.placeholder"></textarea>
+						<button id="dmMediaBtn" type="button" aria-haspopup="menu" hidden>+</button>
+						<button id="dmSendBtn" type="button" data-i18n="composer.send">send</button>
+					</div>
+				</div>
+			</div>
+
+			<!-- THE STREAM YOU ARE STILL LISTENING TO, once you have left /live. Above
+			     the topbar and in the flow, so it pushes the app down rather than lying
+			     over the brand. Two controls and no more: the strip takes you back to the
+			     stream, the square stops it. -->
+			<div id="liveBanner" class="liveBanner" hidden>
+				<button id="liveBannerOpen" class="liveBannerOpen" type="button">
+					<span id="liveBannerTag" class="liveBannerTag"><span class="liveBannerDot" aria-hidden="true"></span><span id="liveBannerState">LIVE</span></span>
+					<span id="liveBannerTrack" class="liveBannerTrack"><span id="liveBannerText" class="liveBannerText"></span></span>
+				</button>
+				<button id="liveBannerStop" class="liveBannerStop" type="button" aria-label="stop stream" data-i18n-aria="live.stop_aria">&#9632;</button>
+			</div>
+
+			<div id="topbar">
+				<span id="brand" class="brand"><strong data-i18n="topbar.connecting">CONNECTING...</strong></span>
+				<span id="status"><strong data-i18n="topbar.relays">RELAYS</strong>: --/--</span>
+			</div>
+
+			<!-- floating notifications, stacked top-right over the chat. The stack itself
+			     is click-through so its gaps never eat a tap meant for the feed. -->
+			<div id="pillStack" class="pillStack">
+				<!-- The whitelist switch for the view you are in, drawn first so it holds
+				     still. The two below it are NOTICES - they appear when something
+				     happened and go when you have seen it - but this is a CONTROL, tapped
+				     over and over while reading, and a button that slid up the screen
+				     every time a DM landed would be tapped wrong. Off unless the setting
+				     asks for it: see readWlPillEnabled. -->
+				<button id="wlPill" class="wlPill" type="button" aria-pressed="false" hidden></button>
+				<button id="dmPill" class="dmPill" type="button" hidden></button>
+				<button id="pingPill" class="pingPill" type="button" hidden></button>
+			</div>
+
+			<!-- THE WoT FLASH: one large word across the middle of the screen when the
+			     switch is thrown. Click-through and out of flow, so it can never eat a tap
+			     meant for the feed underneath or move a single row. Its text and colour
+			     come from the position that was just selected - see flashWotLabel. -->
+			<div id="wotFlash" class="wotFlash" aria-hidden="true" hidden></div>
+
+			<!-- shown at the top of a guild while a page of older history is in flight -->
+			<div id="historyHint" data-i18n="guild.history_loading" hidden>loading older messages...</div>
+
+			<div id="terminal"></div>
+
+
+			<div id="composerWrap">
+				<!-- The two things that hover over the foot of the feed, in one column so
+				     they can never land on top of each other. Both were `bottom: 100%`
+				     absolutes against this wrapper, which put them in exactly the same
+				     place; stacking them is what lets the quiet digest be anchored rather
+				     than scrolling away with the history.
+				     Order matters: [new messages] is an action and sits nearest the
+				     composer, where a thumb already is. The digest is an aside and rides
+				     above it. -->
+				<div id="bottomBars">
+					<div id="quietBar" hidden>
+						<span id="quietBarGeos" class="quietGeos" hidden></span>
+						<button id="quietBarToggle" type="button" class="quietDigest">
+							<!-- The caret that used to sit here is gone: the label brackets itself
+							     now ("[ 4 messages lost in the noise ]"), which is the same
+							     terminal voice every other tappable readout in this app uses, and
+							     a glyph saying "this opens" beside a bracketed label was two
+							     answers to one question. -->
+							<span id="quietBarLabel" class="quietLabel"></span>
+						</button>
+					</div>
+					<div id="newMessagesBar" hidden>[ 0 new messages ]</div>
+				</div>
+				<div id="suggestBox" hidden></div>
+
+				<!-- The composer in edit mode. Deliberately the same furniture as the reply
+				     banner: both mean "what you type next is not a new message", and a
+				     second visual language for that would be a second thing to learn. -->
+				<div id="editBanner" class="replyBanner" hidden>
+					<span class="replyBannerArrow" aria-hidden="true">&#9998;</span>
+					<span id="editBannerText" class="replyBannerText"></span>
+					<button id="editBannerCancel" class="replyBannerX" type="button" aria-label="cancel edit">&#10005;</button>
+				</div>
+				<div id="replyBanner" class="replyBanner" hidden>
+					<span class="replyBannerArrow" aria-hidden="true">&#8618;</span>
+					<!-- The banner doubles as the ping switch. A reply is addressed with a
+					     leading "@", which is exactly what makes it light up the person's
+					     client - so the handle shown here gains and loses its "@" with the
+					     setting, and the wire prefix is built to match. -->
+					<button id="replyBannerToggle" class="replyBannerToggle" type="button" aria-pressed="true">
+						<span id="replyBannerText" class="replyBannerText"></span>
+						<span id="replyBannerPing" class="replyBannerPing"></span>
+					</button>
+					<button id="replyBannerCancel" class="replyBannerX" type="button" aria-label="cancel reply">&#10005;</button>
+				</div>
+
+				<div id="inputbar">
+					<input id="mediaFile" type="file" accept="image/*" hidden />
+					<!-- separate from mediaFile because `accept` decides which picker the
+					     phone opens: one input taking both would offer a camera roll of
+					     everything and lose that. -->
+					<input id="videoFile" type="file" accept="video/*" hidden />
+					<input id="audioFile" type="file" accept="audio/*,.m4a,.mp3,.aac,.wav,.ogg,.oga,.opus,.flac" hidden />
+					<!-- "upload media": one picker for all three. The phone's own sheet already
+					     offers photo library (photos and videos), camera and files, so the menu
+					     no longer asks first. The three above stay for anything that calls them. -->
+					<input id="mediaAnyFile" type="file" accept="image/*,video/*,audio/*,.m4a,.mp3,.aac,.wav,.ogg,.oga,.opus,.flac" hidden />
+					<span class="prompt" aria-hidden="true">&gt;</span>
+					<!-- a textarea, not an <input>: the html value sanitization algorithm
+					     strips CR and LF from a text input, on assignment AND on paste, so
+					     pasted ascii art arrived as one flat line before it was ever sent.
+					     rows=1 keeps it looking like the single-line prompt it was; it
+					     grows as you add lines (see autoGrowComposer). -->
+					<textarea id="chatInput" rows="1" enterkeyhint="enter" spellcheck="true" autocorrect="on" autocapitalize="sentences" autocomplete="off" placeholder="#channel..." data-i18n-placeholder="composer.placeholder_global"></textarea>
+					<button id="mediaBtn" type="button" aria-haspopup="menu" hidden>+</button>
+					<!-- The app boots into the global feed, which is a channel picker, so the
+					     pre-JS fallbacks have to say what the composer will actually do. These
+					     are what a reader sees for the frame or two before i18n runs, and
+					     "send" over a box that joins is the wrong first impression. -->
+					<button id="sendBtn" type="button" data-i18n="composer.join">join</button>
+				</div>
+
+				<!-- the "+" menu: upload a photo or a video, record audio, re-send
+				     something saved, or open a game -->
+				<div id="mediaMenu" class="mapMenu mediaMenu" hidden>
+					<!-- photo, video and audio upload merged into one row; the old three are
+					     kept below, commented out
+					<button type="button" class="mapMenuItem" data-media="photo"><span data-i18n="composer.media_photo">photo upload</span></button>
+					<div class="mapMenuSep" data-media-sep></div>
+					<button type="button" class="mapMenuItem" data-media="video"><span data-i18n="composer.media_video">video upload</span></button>
+					<div class="mapMenuSep" data-media-sep></div>
+					<button type="button" class="mapMenuItem" data-media="audio"><span data-i18n="composer.media_audio">audio upload</span></button>
+					<div class="mapMenuSep" data-media-sep></div>
+					-->
+					<button type="button" class="mapMenuItem" data-media="upload"><span data-i18n="composer.media_upload">upload media</span></button>
+					<div class="mapMenuSep" data-media-sep></div>
+					<button type="button" class="mapMenuItem" data-media="voice"><span data-i18n="composer.media_voice">record audio</span></button>
+					<div class="mapMenuSep" data-media-sep></div>
+					<button type="button" class="mapMenuItem" data-media="gallery"><span data-i18n="composer.media_gallery">saved media</span></button>
+					<!-- games are hidden when this menu is mounted in a DM composer (see
+					     mountMediaUi): every other row here works the same in both places,
+					     and a games list where some rows post into the channel behind you
+					     would be worse than no games list. -->
+					<div class="mapMenuSep" data-media-sep="games"></div>
+					<button type="button" class="mapMenuItem" data-media="games"><span data-i18n="composer.media_games">games</span></button>
+				</div>
+
+				<!-- voice recording bar: replaces the input row while recording -->
+				<div id="recordBar" hidden>
+					<span class="recDot" aria-hidden="true"></span>
+					<span id="recTime" class="recTime">0:00</span>
+					<span class="recHint" data-i18n="composer.rec_hint">recording audio</span>
+					<button id="recCancel" type="button" class="recBtn" data-i18n="composer.rec_cancel">cancel</button>
+					<button id="recStop" type="button" class="recBtn recStop" data-i18n="composer.rec_send">send</button>
+				</div>
+			</div>
+		</div>
+
+		<script type="module" src="/js/app.js?v=259"></script>
+	</body>
+</html>

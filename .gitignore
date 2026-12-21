@@ -1,0 +1,53 @@
+node_modules/
+
+.env
+.env.*
+!.env.example
+
+*.log
+npm-debug.log*
+
+.DS_Store
+Thumbs.db
+
+dist/
+build/
+
+# api sqlite stores + their wal/shm sidecars. Two very different things live here:
+# glub-history.db is a rolling cache and safe to delete, while glub-patrons.db is
+# the ONLY record of who paid - never in git, but the one file worth backing up.
+*.db
+*.db-wal
+*.db-shm
+
+# cashu proofs. Not a config file and not a cache: this is bearer ecash, so it is
+# the money itself. Never in git - a commit would publish spendable tokens - and
+# the one file here worth backing up somewhere private.
+glub-proofs.json
+*-proofs.json
+*-proofs.json.[0-9]
+*-proofs.json.tmp
+
+# redeemed admin pubkeys. Not secret - they're public keys - but it is per-deploy
+# state, and committing it would authorize your laptop's admins on someone else's box.
+glub-admin.json
+# the bot key roster: runtime state, and a record of the identities the bot has worn
+glub-botkeys.json
+# the meshtastic bridge's state. SECRET: it holds the key every mesh node's nostr
+# identity is derived from - leak it and anyone can post as any bridged node.
+glub-mesh.json
+*-mesh.json
+# hazard alerts: which channels were told about which event (survives restarts)
+glub-hazards.json
+# the busy switch's admin pin (auto / on / off): per-deploy state
+glub-feedmode.json
+*-admin.json
+
+# the vps boot loop. Per-deploy operator script, not part of the client - it names
+# screen sessions and a checkout path that only exist on one box.
+start.sh
+
+# the uncompressed ip->cell table. Its .gz IS committed - that is what the api reads -
+# and this is the same bytes 3x larger, written beside it only so the build is
+# inspectable. Regenerate either with scripts/build-ipcell.mjs.
+api/data/ipcell.bin

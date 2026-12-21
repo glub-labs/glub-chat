@@ -1,0 +1,27 @@
+/* cyberpunk-2077 - cyberpunk 2077
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="cyberpunk-2077"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* cyberpunk 2077: cyan data readouts and hot-pink chrome. Ported value-for-value from
+   the original prototype, which is why the accent is pink rather than the game's menu
+   yellow - that yellow survives as the reserved "you" colour in themes.js. */
+html[data-theme="cyberpunk-2077"] {
+	/* OLED black: the pixels are OFF, not showing a very dark plum. The tint that
+	   made this bg a plum now lives only in the panel above it, which is where it
+	   can still be seen. */
+	--bg: #000000;
+	--fg: #d7d7dc;
+	--muted: #7e7e88;
+	--geo: #2de2e6;
+	--accent: #ff2a6d;
+	--danger: var(--geo);
+	/* not in the prototype (it has no selection colour); tinted from the accent the
+	   way every other theme here derives its own. */
+	--selection-fg: #ffe3ee;
+}

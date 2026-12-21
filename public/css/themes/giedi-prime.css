@@ -1,0 +1,284 @@
+/* giedi-prime - dune part two, giedi prime
+
+   ONE THEME, ONE FILE. Everything this theme looks like lives here: its palette (the
+   custom properties every shared rule reads), and any widgets, motion or type of its
+   own, all scoped under html[data-theme="giedi-prime"]. Only the ACTIVE theme's file is
+   loaded - see THEME STYLESHEETS in js/themes.js - and it is loaded after style.css,
+   so a rule here overrides the shared sheet by order as well as by specificity.
+   Identity that is not CSS (name colour bands, the reserved "you" colour, behaviour)
+   is this theme's entry in js/themes.js, and its optional module in js/themes/. */
+
+/* dune part two, giedi prime: the black sun's infrared monochrome - a world with no
+   colour at all. */
+html[data-theme="giedi-prime"] {
+	--bg: #050505;
+	--fg: #ededed;
+	--muted: #878787;
+	--geo: #bdbdbd;
+	--accent: #e6e6e6;
+	--selection-fg: #ffffff;
+}
+
+/* --- giedi-prime, G1: the black sun ----------------------------------------------------
+   A dark disc hanging in a harsh white corona high behind the feed, with faint rays,
+   under a fine film grain - mounted by js/themes/giedi-prime.js, which drives one
+   number: --gp-flare, 0 (a quiet room, a cold sun) to 1 (a busy room, a burning one).
+   The corona brightens and spreads with it, eased over seconds. The grain is still:
+   film texture, not a moving effect, and free on a phone's battery.
+
+   <body> is see-through here, as under the other themes with something behind the feed:
+   a z-index:-1 layer sits above the root's background but below every in-flow box's. */
+html[data-theme="giedi-prime"] body {
+	background: transparent;
+}
+html[data-theme="giedi-prime"] #gpSun {
+	--gp-flare: 0;
+	--gp-d: 34vmin; /* the disc's diameter */
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	overflow: hidden;
+}
+html[data-theme="giedi-prime"] :is(.gpDisc, .gpCorona) {
+	position: absolute;
+	left: 50%;
+	top: 26%;
+	border-radius: 50%;
+}
+html[data-theme="giedi-prime"] .gpDisc {
+	width: var(--gp-d);
+	height: var(--gp-d);
+	transform: translate(-50%, -50%);
+	background: #000;
+	/* the rim: a hard line of light where the disc cuts the corona */
+	box-shadow:
+		0 0 0 1px rgba(255, 255, 255, 0.6),
+		0 0 6px 1px rgba(255, 255, 255, 0.35);
+}
+/* corona: 2.4 discs across, so the disc's edge sits at 41.7% of its radius - where the
+   light starts, at its hardest, then falls away; faint rays turn through it */
+html[data-theme="giedi-prime"] .gpCorona {
+	width: calc(var(--gp-d) * 2.4);
+	height: calc(var(--gp-d) * 2.4);
+	background:
+		radial-gradient(circle closest-side, rgba(255, 255, 255, 0.62) 41%, rgba(255, 255, 255, 0.24) 50%, rgba(255, 255, 255, 0.08) 66%, transparent 100%),
+		repeating-conic-gradient(rgba(255, 255, 255, 0.07) 0 1.2deg, transparent 1.2deg 6deg);
+	-webkit-mask-image: radial-gradient(circle closest-side, #000 42%, transparent 100%);
+	mask-image: radial-gradient(circle closest-side, #000 42%, transparent 100%);
+	opacity: calc(0.5 + 0.5 * var(--gp-flare));
+	transform: translate(-50%, -50%) scale(calc(1 + 0.14 * var(--gp-flare)));
+	transition:
+		opacity 3s ease,
+		transform 3s ease;
+}
+/* the grain, over the sun and the dark alike */
+html[data-theme="giedi-prime"] #gpSun::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: 0.07;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* --- giedi-prime, G2: heavy motion -----------------------------------------------------
+   Nothing here is quick. A panel comes down from above, slowly, and lands - a short
+   overshoot and a settle, as if it had weight. A line arrives overexposed, burnt to
+   white like infrared film, and cools to its grey. */
+@media (prefers-reduced-motion: no-preference) {
+	html[data-theme="giedi-prime"] .gate.show {
+		animation-duration: 0.35s;
+	}
+	html[data-theme="giedi-prime"] .gate.show :is(.gateCard, .gateCardWrap, .usersPanel, .notesPanel, .settingsPanel) {
+		animation: gp-descend 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
+	}
+	html[data-theme="giedi-prime"] .gate.show .gateCardWrap .gateCard {
+		animation: none;
+	}
+	html[data-theme="giedi-prime"] .line.arrive {
+		animation: gp-expose 1.1s ease-out;
+	}
+}
+@keyframes gp-descend {
+	from {
+		opacity: 0;
+		transform: translateY(-26px);
+	}
+	70% {
+		opacity: 1;
+		transform: translateY(3px);
+	}
+	to {
+		transform: none;
+	}
+}
+@keyframes gp-expose {
+	from {
+		filter: brightness(2.4) contrast(0.7);
+		text-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+	}
+	to {
+		filter: none;
+		text-shadow: none;
+	}
+}
+
+/* --- giedi-prime, G3: monolith chrome --------------------------------------------------
+   Flat, harsh light and hard edges: every frame square (the shared chamfer drawn from
+   --cut, zeroed for everything; the few cut in pixels squared by name), rules a full
+   line of light rather than a tint, no glow anywhere, captions in wide-spaced capitals,
+   and switches that are simply a solid block or an empty one. */
+html[data-theme="giedi-prime"] * {
+	--cut: 0px !important;
+}
+html[data-theme="giedi-prime"] :is(.jsonBody, .liveCard, .liveBannerTag, .liveBannerStop, .livePerson) {
+	clip-path: none;
+}
+html[data-theme="giedi-prime"] {
+	--gp-rule: color-mix(in srgb, var(--fg) 75%, transparent);
+}
+html[data-theme="giedi-prime"] #topbar {
+	border-bottom: 1px solid var(--gp-rule);
+}
+html[data-theme="giedi-prime"] #inputbar {
+	border-top: 1px solid var(--gp-rule);
+}
+html[data-theme="giedi-prime"] :is(#brand, #status) {
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+/* cards: a hard 2px rule of light, nothing soft inside it */
+html[data-theme="giedi-prime"] :is(.actionCard, .panelCard) {
+	--frame: var(--gp-rule);
+}
+html[data-theme="giedi-prime"] :is(.actionCard, .panelCard)::before {
+	inset: 2px;
+}
+html[data-theme="giedi-prime"] .gate.chamfered {
+	--edge: var(--gp-rule);
+}
+html[data-theme="giedi-prime"] .usersHeader {
+	border-bottom: 1px solid var(--gp-rule);
+	padding-bottom: 6px;
+}
+html[data-theme="giedi-prime"] :is(.usersHeader > [id$="Title"], .gateTitle) {
+	letter-spacing: 0.22em;
+	text-transform: uppercase;
+}
+/* captions: wide capitals between two full rules */
+html[data-theme="giedi-prime"] #settingsList > .usersBarrier {
+	color: var(--fg);
+	letter-spacing: 0.4em;
+}
+html[data-theme="giedi-prime"] #settingsList > .usersBarrier::before,
+html[data-theme="giedi-prime"] #settingsList > .usersBarrier::after {
+	background: color-mix(in srgb, var(--fg) 40%, transparent);
+}
+/* switches: a solid block, or an empty one. Set on the switch itself, not through
+   --label-toggle-*, which the i18n layer writes per language - a block is not a word. */
+html[data-theme="giedi-prime"] .toggleVisual::after {
+	content: "\25A1";
+	font-size: 1.25em;
+	line-height: 1;
+}
+html[data-theme="giedi-prime"] .assistCheck:checked ~ .toggleVisual::after {
+	content: "\25A0";
+	color: var(--fg);
+}
+/* a key goes white while held */
+html[data-theme="giedi-prime"] .actionCard .actionBtn:active,
+html[data-theme="giedi-prime"] .idBtn:not(#revealNsecBtn):active {
+	--fill: var(--fg);
+	color: #000;
+}
+
+/* --- giedi-prime: the live banner, a slab -----------------------------------------------
+   Stark and monochrome: a black band under a hard white rule, the tag a white-edged
+   slab with a small black sun burning in it, the stop a solid white block. Withheld,
+   the sun's corona goes out; concluded, everything is grey. */
+html[data-theme="giedi-prime"] .liveBanner {
+	background: #000;
+	border-bottom: 1px solid var(--gp-rule);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+html[data-theme="giedi-prime"] .liveBannerTag {
+	clip-path: none;
+	padding: 3px 9px 3px 7px;
+	gap: 8px;
+	background: #000;
+	border: 1px solid #fff;
+	color: #fff;
+}
+html[data-theme="giedi-prime"] .liveBannerDot {
+	width: 8px;
+	height: 8px;
+	background: #000;
+	box-shadow:
+		0 0 0 1px #fff,
+		0 0 6px 1px rgba(255, 255, 255, 0.9);
+	animation: gp-corona 3.6s ease-in-out infinite;
+}
+@keyframes gp-corona {
+	50% { box-shadow: 0 0 0 1px #fff, 0 0 10px 3px rgba(255, 255, 255, 0.7); }
+}
+html[data-theme="giedi-prime"] .liveBanner:not([data-state="live"]) .liveBannerTag {
+	background: #000;
+	border-color: var(--muted);
+	color: var(--muted);
+}
+html[data-theme="giedi-prime"] .liveBanner:not([data-state="live"]) .liveBannerDot {
+	box-shadow: 0 0 0 1px var(--muted);
+	animation: none;
+}
+html[data-theme="giedi-prime"] .liveBannerTrack {
+	color: var(--fg);
+	text-shadow: none;
+}
+html[data-theme="giedi-prime"] .liveBannerStop {
+	clip-path: none;
+	background: #fff;
+	color: #000;
+}
+html[data-theme="giedi-prime"] .liveBannerStop:hover {
+	background: var(--geo);
+}
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme="giedi-prime"] .liveBannerDot {
+		animation: none;
+	}
+}
+
+/* --- giedi-prime: the live panel --------------------------------------------------------------
+   Stark: the player under a hard white rule on black, the tabs in spaced capitals
+   with a white bar under the one you are on. */
+html[data-theme="giedi-prime"] .liveStage {
+	box-sizing: border-box; /* the shared stage is width:100%; padding and border go inside it */
+	background: #000;
+	border: 1px solid var(--gp-rule);
+}
+html[data-theme="giedi-prime"] .liveLinks {
+	padding: 3px 8px 5px;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+}
+html[data-theme="giedi-prime"] .liveTab {
+	padding-bottom: 3px;
+	border-bottom: 2px solid transparent;
+	text-transform: uppercase;
+	letter-spacing: 0.16em;
+}
+html[data-theme="giedi-prime"] .liveTab.on {
+	color: #fff;
+	border-bottom-color: #fff;
+}
+html[data-theme="giedi-prime"] .liveDetailTitle {
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+}
+html[data-theme="giedi-prime"] .liveState.live {
+	color: #fff;
+}
+html[data-theme="giedi-prime"] .liveDot.live {
+	background: #fff;
+}
