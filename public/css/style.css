@@ -707,6 +707,28 @@ textarea {
 	text-shadow: var(--glow);
 	transform: translateY(-50%) scale(1.15);
 }
+/* the same mark for a mouse: at the corner of the message it points at */
+.translateMark {
+	position: fixed;
+	z-index: 1400;
+	padding: 2px 7px;
+	font: inherit;
+	font-size: calc(12px * var(--font-scale, 1));
+	font-weight: var(--font-bold-weight);
+	line-height: 1.4;
+	color: var(--muted);
+	background: var(--chrome-bg);
+	border: 1px solid var(--chrome-border-strong);
+	border-radius: 6px;
+	cursor: pointer;
+}
+.translateMark[hidden] {
+	display: none;
+}
+.translateMark:hover,
+.translateMark.on {
+	color: var(--accent);
+}
 
 .line {
 	/* #terminal is a flex column, so lines are flex items and would shrink to fit

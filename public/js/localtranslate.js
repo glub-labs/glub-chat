@@ -201,12 +201,13 @@ let francPromise = null;
 const LATIN_MIN_LETTERS = 6;
 const LATIN_UNSURE_MAX = 40;
 const LATIN_LABEL_MIN = 20;
+const LATIN_TIE = 0.9; // franc scores the winner 1 and the rest against it
 // The english reader's cheap answer: a few hundred of the most common english words and
 // chat slang, matched after taking off the usual endings ("grabbing" -> "grab"). A line
 // that is at least half these is english enough to leave alone - which settles most of
 // a busy english feed without loading the detector, and catches the short lines the
 // detector gets wrong ("brb grabbing coffee" came back swedish).
-const ENGLISH_COMMON = new Set("a about above afk after afternoon again against all almost also always am an and another any anyone anything are around as ask at away back bad be because been beer before being best better big bit both brb breakfast btw but buy by bye call came can cant car care channel chat check city coffee cold come cool could cut day did didnt different dinner dm dms do does doesnt doing done dont down drink eat else end enough even evening ever every everyone everything eye face fact far feel few find fine first food for found fr free friend from fun funny fyi game gave get gg give gm gn go god going gone good got grab great guy guys had haha hahaha hand happy hard has hate have he head hear hello help her here hey hi high him his hmm home hope hot house how i idk if ikr im imho imo in into irl is isnt it its ive job just keep kind know last late later least leave left less let lets life like line little live lmao lmfao lol long look lot love lunch made make man many may maybe me mean message might mind more morning most much music must my nah name nearby need never new next ngl nice night no nobody nope not nothing now np of off oh ok okay old omg on once one only or other our out over own people person phone pizza place play please pls plz point post pretty put quite rain read real really right rn rofl run said same saw say see seem seen send she should show side since sleep smh so some someone something soon sorry start still stop street stuff such sun sure take talk tbh tea tell than thank thanks that thats the their them then there these they thing things think this those though thought through thx time tired to today together told tomorrow tonight too took town try trying two ty u under until up ur us use very wait walk want warm was watch water way we weather week weekend well went were what whats when where which while who why will wish with without wonder wont word work world would wow wtf ya yall yeah year yep yes yet you your yours".split(" "));
+const ENGLISH_COMMON = new Set("a about above afk after afternoon again against all almost also always am an and another any anyone anything are around as ask at away back bad be because been beer before being best better big bit both brb breakfast btw but buy by bye call came can cant car care channel chat check city coffee cold come cool could cut day did didnt different dinner dm dms do does doesnt doing done dont down drink eat else end enough even evening ever every everyone everything eye face fact far feel few find fine first food for found fr free friend from fun funny fyi game gave get gg give gm gn go god going gone good got grab great guy guys had haha hahaha hand happy hard has hate have he head hear hello help her here hey hi high him his hmm home hope hot house how i idk if ikr im imho imo in into irl is isnt it its ive job just keep kind know last late later least leave left less let lets life like line little live lmao lmfao lol long look lot love lunch made make man many may maybe me mean message might mind more morning most much music must my nah name nearby need never new next ngl nice night no nobody nope not nothing now np of off oh ok okay old omg on once one only or other our out over own people person phone pizza place play please pls plz point post pretty put quite rain read real really right rn rofl run said same saw say see seem seen send she should show side since sleep smh so some someone something soon sorry start still stop street stuff such sun sure take talk tbh tea tell than thank thanks that thats the their them then there these they thing things think this those though thought through thx time tired to today together told tomorrow tonight too took town try trying two ty u under until up ur us use very wait walk want warm was watch water way we weather week weekend well went were what whats when where which while who why will wish with without wonder wont word work world would wow wtf ya yall yeah year yep yes yet you your yours account already app battery beach believe birthday book boring bored bot bridge bro broken bus captain cheap child choose city class close cloud club code computer concert country crazy dark data dead dear dog door downtown dream drive driving early earth easy email event exactly fast favorite fight fire fix flight football forever forget freedom freezing full future girl gold guess half heart heavy history hour human hungry idea internet interesting join kid kitchen learn legit light listen local loud lost lucky luck map market matter meet minute miss moment money month moon mountain movie move music nearly network news noise north offline online open outage outside park party password peace phone photo picture plan police power price privacy problem protest question quick quiet radio ready relay remember rent respect river road room safe sad school screen sell send server service shop sick signal sleep slow sold someday song sound south space speak speed spot stack state station stay storm story strong stupid subway sunset support sweet team test text theme ticket traffic train travel tree true trust type underrated update vote wake wallet weird welcome west wifi wild wind windy winter word worry worst write wrong yesterday young".split(" "));
 // Words that are also everyday words in spanish, french, italian, portuguese or german
 // count for neither side: "no me gusta" is not two-thirds english.
 const ENGLISH_NEUTRAL = new Set("a i no me so he in on is it be de la le se si o e un an am ok".split(" "));
@@ -231,7 +232,7 @@ function englishShare(text) {
 function loadFranc() {
 	if (!francPromise) {
 		francPromise = import(FRANC_URL)
-			.then((m) => m.franc)
+			.then((m) => m.francAll)
 			.catch((e) => {
 				francPromise = null; // try again next time rather than never
 				throw e;
@@ -256,10 +257,18 @@ export async function detectForeign(text, target) {
 	// english enough to leave alone, and most of a busy feed is decided here without
 	// loading anything.
 	if (to === "en" && englishShare(words) >= 0.5) return { foreign: false, lang: "" };
-	const franc = await loadFranc();
-	const code = franc(words, { minLength: LATIN_MIN_LETTERS, only: Object.keys(LATIN_LANGS) });
-	const lang = LATIN_LANGS[code] || "";
+	const francAll = await loadFranc();
+	const ranked = francAll(words, { minLength: LATIN_MIN_LETTERS, only: Object.keys(LATIN_LANGS) });
+	const lang = LATIN_LANGS[ranked[0]?.[0]] || "";
 	const reader = to === "no" ? "nb" : to; // "no" and "nb" are the same written norwegian
+	// On a short line the top few guesses are nearly tied and the winner is close to
+	// chance ("feliz cumpleaños hermano" can lose to portuguese by a hair). So the
+	// reader's own language wins a near tie - except for english with an accent in it,
+	// which is rarely english.
+	if (lang && lang !== reader && letters < LATIN_UNSURE_MAX && !(to === "en" && /[^\x00-\x7f]/.test(words.replace(/[^\p{L}]/gu, "")))) {
+		const own = ranked.find(([code]) => LATIN_LANGS[code] === reader);
+		if (own && own[1] >= LATIN_TIE) return { foreign: false, lang: "" };
+	}
 	// The label ("translated from ES") only when the text was long enough for the guess
 	// to mean something; a short line still translates, it just does not claim a source.
 	if (lang) return { foreign: lang !== reader, lang: letters >= LATIN_LABEL_MIN ? lang : "" };

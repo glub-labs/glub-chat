@@ -331,6 +331,7 @@ import {
 	watchTranslateLine,
 	wireTranslate,
 } from "./features/translate.js";
+import { wireTranslateHover } from "./features/translate-hover.js";
 import {
 	CENSOR_LOCAL_MAX,
 	addLocalCensor,
@@ -9740,6 +9741,7 @@ async function translateTappedNote(ctx = actionContext) {
 		translateFailNotice(out.status);
 	}
 	renderNotes();
+	return out.status;
 }
 
 function updateNotesPostBtn() {
@@ -12500,6 +12502,7 @@ async function translateTapped(ctx = actionContext) {
 	if (out.ok) entry.translation = { text: out.text, detected: out.detected };
 	else translateFailNotice(out.status);
 	repaint();
+	return out.status;
 }
 
 // --- conversation thread ---------------------------------------------------
@@ -13281,14 +13284,22 @@ let swallowClick = false;
 //   the notes sheet   location notes, and a person's feed (a thread's replies too)
 //   a dm thread
 //   a stream's chat
+// What translating a row means: the words, how, and where it stands. `state` is whatever
+// holds the row's translation - a chat entry, a dm message, or a note's record.
+function translateAct(content, state, run) {
+	if (!content.trim()) return null;
+	const shown = !!(state?.translation ? !state.translationHidden : state?.text && state.detected !== undefined);
+	return { content, run, shown, busy: !!state?.translating };
+}
 const SWIPE_LISTS = [
 	{
 		list: () => terminal,
 		row: "#terminal > .line:not(.system)",
+		markLast: true, // see translate-hover.js
 		act(row) {
 			const entry = entries.find((en) => en.el === row);
 			const content = entry && !entry.system ? String(entry.reply ? entry.reply.body : entry.text || "") : "";
-			return content.trim() ? () => translateTapped({ entryId: entry.id, content }) : null;
+			return translateAct(content, entry, () => translateTapped({ entryId: entry.id, content }));
 		},
 		reply(row) {
 			const entry = entries.find((en) => en.el === row);
@@ -13313,7 +13324,7 @@ const SWIPE_LISTS = [
 		act(row) {
 			const note = noteById(row.getAttribute("data-note-id"));
 			const content = String(note?.content || "");
-			return content.trim() ? () => translateTappedNote({ noteId: note.id, content }) : null;
+			return translateAct(content, noteTranslations.get(note?.id), () => translateTappedNote({ noteId: note.id, content }));
 		},
 		reply(row) {
 			const note = noteById(row.getAttribute("data-note-id"));
@@ -13335,7 +13346,7 @@ const SWIPE_LISTS = [
 			const images = extractImageUrls(msg.content);
 			const play = splitPlayableUrls(msg.content);
 			const content = stripShownMedia(msg.content, images.concat(play.audio, play.video));
-			return content.trim() ? () => translateTapped({ dmId: msg.id, dm: conv.pubkey, content }) : null;
+			return translateAct(content, msg, () => translateTapped({ dmId: msg.id, dm: conv.pubkey, content }));
 		},
 		reply(row) {
 			const id = row.getAttribute("data-dm-id");
@@ -13349,11 +13360,12 @@ const SWIPE_LISTS = [
 	{
 		list: () => liveChatList,
 		row: "[data-live-id]",
+		markLast: true, // see translate-hover.js
 		act(row) {
 			const m = liveChatMsgs.find((x) => x.id === row.getAttribute("data-live-id"));
 			const entry = m ? liveChatEntry(m) : null;
 			const content = entry ? String(entry.reply ? entry.reply.body : entry.text || "") : "";
-			return content.trim() ? () => translateTapped({ live: liveRoomAddress, entryId: m.id, content }) : null;
+			return translateAct(content, entry, () => translateTapped({ live: liveRoomAddress, entryId: m.id, content }));
 		},
 		reply(row) {
 			const m = liveChatMsgs.find((x) => x.id === row.getAttribute("data-live-id"));
@@ -13542,7 +13554,7 @@ function swipeTarget(e, spec) {
 	if (e.target.closest("video, audio, input, textarea, button, a, [data-game], [data-sudo], [data-poll], .videoPreview, .voicePreview")) return null;
 	const row = e.target.closest(spec.row);
 	if (!row || !spec.list().contains(row)) return null;
-	const translate = translateAvailable() ? spec.act(row) : null;
+	const translate = translateAvailable() ? spec.act(row)?.run : null;
 	const reply = spec.reply ? spec.reply(row) : null;
 	return translate || reply ? { row, translate, reply } : null;
 }
@@ -13628,6 +13640,8 @@ function onSwipeMove(e) {
 	}
 	s.armed = !!act && pull >= SWIPE_FIRE;
 }
+
+wireTranslateHover(SWIPE_LISTS); // ...and the mouse's version of the swipe right
 
 // the same gesture on every list; the click a swipe leaves behind is swallowed before
 // any row tap sees it
