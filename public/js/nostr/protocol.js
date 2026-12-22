@@ -370,6 +370,19 @@ export function replyTags({ id, root, relay, pubkey } = {}) {
 	return tags;
 }
 
+// the text with each imeta url not already in it appended on a line of its own
+function withMediaUrls(text, imetas) {
+	let out = String(text || "");
+	const add = [];
+	for (const tag of imetas) {
+		const url = String(tag[1] || "").replace(/^url /, "");
+		if (url && !out.includes(url) && !add.includes(url)) add.push(url);
+	}
+	if (!add.length) return out;
+	out = out.replace(/\s+$/, "");
+	return (out ? out + "\n" : "") + add.join("\n");
+}
+
 export function buildNoteEvent({ content, geohash, name, pk, expiresAt = null, client, rich, createdAt = null, build, replyTo = null, media = [] }) {
 	const tags = [["g", geohash]];
 	// straight after the g tag: a reply is still a note in a place, and the threading
@@ -378,19 +391,29 @@ export function buildNoteEvent({ content, geohash, name, pk, expiresAt = null, c
 	if (name) tags.push(["n", name]);
 	if (expiresAt) tags.push(["expiration", String(Math.floor(expiresAt))]);
 	if (client) tags.push(["client", client]);
-	const glub = glubTag({ rich, v: build });
-	if (glub) tags.push(glub);
-	// photos ride as NIP-92 imeta tags, not as urls in the text - bitchat 2.0's
-	// convention, see noteMedia below
+	// Photos ride as NIP-92 imeta tags AND as their urls on lines of their own at the
+	// end of the text. NIP-92 is explicit that an imeta tag describes a url that IS in
+	// the content: most clients (Nostur, Damus, Primal, Amethyst) find media by its
+	// link in the text and use imeta only to lay it out, so a photo that lived in the
+	// tag alone - bitchat 2.0's convention, which this used to follow - showed up
+	// there as an empty post. The cost is bitchat drawing the link as text under the
+	// picture; glub hides a link that duplicates a picture it is showing.
+	const imetas = [];
 	for (const m of (media || []).slice(0, NOTE_MEDIA_MAX)) {
 		const tag = imetaTag(m);
-		if (tag) tags.push(tag);
+		if (tag) imetas.push(tag);
 	}
+	const body = withMediaUrls(content, imetas);
+	// the formatted copy says the same thing as the text, links included - the reader
+	// only trusts it while stripping its formatting gives the text back exactly
+	const glub = glubTag({ rich: rich ? withMediaUrls(rich, imetas) : rich, v: build });
+	if (glub) tags.push(glub);
+	tags.push(...imetas);
 	return {
 		kind: NOTE_KIND,
 		created_at: Number.isFinite(createdAt) ? Math.floor(createdAt) : Math.floor(Date.now() / 1000),
 		tags,
-		content,
+		content: body,
 		pubkey: pk,
 	};
 }
