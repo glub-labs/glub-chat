@@ -41,6 +41,17 @@ glub-mesh.json
 glub-hazards.json
 # the busy switch's admin pin (auto / on / off): per-deploy state
 glub-feedmode.json
+# files the api WRITES at runtime and serves from /data/: the instance's default
+# whitelist and its /censor additions. Per-deploy state, not code - tracked, they
+# made every deploy a fight between `git pull` and the running server ("local
+# changes would be overwritten"). A missing file is an empty list to both the api
+# and the client, and the api creates it on the first write.
+public/data/whitelist.json
+public/data/censor-extra.json
+/censor-extra.json
+# an operator's own images served from the site root (a profile picture, a banner)
+public/banner.gif
+public/profile.gif
 *-admin.json
 
 # the vps boot loop. Per-deploy operator script, not part of the client - it names
