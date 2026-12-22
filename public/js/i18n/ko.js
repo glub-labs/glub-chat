@@ -47,6 +47,7 @@ export default {
 		monitor_rate: "분당 메시지",
 		monitor_busiest: "가장 활발한 채널",
 		monitor_relays: "릴레이",
+		talking: { other: "{count}명 대화 중" },
 	},
 
 	settings: {

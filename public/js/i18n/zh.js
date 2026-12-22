@@ -44,6 +44,7 @@ export default {
 		monitor_rate: "每分钟消息数",
 		monitor_busiest: "最活跃的频道",
 		monitor_relays: "中继",
+		talking: { other: "{count} 人正在聊天" },
 	},
 
 	settings: {

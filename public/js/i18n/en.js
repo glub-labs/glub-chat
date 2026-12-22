@@ -37,6 +37,7 @@ export default {
 		monitor_rate: "messages a minute",
 		monitor_busiest: "busiest channels",
 		monitor_relays: "relays",
+		talking: { one: "1 person talking", other: "{count} people talking" },
 	},
 
 	settings: {

@@ -82,13 +82,18 @@ export function createMonitor({ read, text, onChannel, onRelays, onClose }) {
 			})
 			.join("");
 		drawList(d.channels);
-		put(".monRelaysN", d.relays.total ? `${d.relays.up}/${d.relays.total}` : "--");
+		// a percentage, to go with the bar; the count itself is on the chat's bar, and on
+		// hover here. 100 only when it is all of them, 0 only when it is none.
+		const { up, total } = d.relays;
+		const pct = !total || !up ? 0 : up >= total ? 100 : Math.max(1, Math.floor((up / total) * 100));
+		put(".monRelaysN", total ? `${pct}%` : "--");
+		$(".monRelays").title = total ? `${up}/${total}` : "";
 		const dots = $(".monDots");
 		const each = d.relays.list && d.relays.list.length <= DOTS_MAX ? d.relays.list : null;
 		dots.classList.toggle("bar", !each);
 		const html = each
 			? each.map((r) => `<i class="monDot${r.on ? " on" : ""}"></i>`).join("")
-			: `<i style="width:${d.relays.total ? Math.round((d.relays.up / d.relays.total) * 100) : 0}%"></i>`;
+			: `<i style="width:${pct}%"></i>`;
 		if (dots.dataset.html !== html) {
 			dots.dataset.html = html;
 			dots.innerHTML = html;

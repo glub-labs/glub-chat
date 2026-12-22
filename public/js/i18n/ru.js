@@ -42,6 +42,7 @@ export default {
 		monitor_rate: "сообщений в минуту",
 		monitor_busiest: "самые активные каналы",
 		monitor_relays: "релеи",
+		talking: { one: "{count} человек в разговоре", few: "{count} человека в разговоре", many: "{count} человек в разговоре", other: "{count} человека в разговоре" },
 	},
 
 	settings: {

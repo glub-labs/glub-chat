@@ -7409,6 +7409,18 @@ function activeChannels(limit = 12) {
 		.slice(0, limit);
 }
 
+// how many different people have spoken in any channel in the last few minutes, by the
+// same rules as the list above: us, blocked people and muted channels don't count
+function peopleTalking() {
+	const cutoff = (Date.now() - PRESENCE_FRESH_MS) / 1000;
+	const people = new Set();
+	for (const e of entries) {
+		if (e.system || e.guild || !e.geo || e.ts < cutoff || e.pubkey === identity.pk) continue;
+		if (!mutedChannels.has(e.geo) && !isBlocked(e.pubkey)) people.add(e.pubkey);
+	}
+	return people.size;
+}
+
 // "* RELAYS: 3/8" - the link-state readout, shared by the global view and guilds.
 // Solid dot while we hold connections, dim pulse while we have none (searching);
 // an unknown or zero count reads "--" rather than a misleading 0. The .tapRelays
@@ -21323,7 +21335,14 @@ if (!MAP_ONLY) {
 			closeUsers();
 			closeNameGate();
 		},
+		// Never what the chat's own bar is already saying: that has the relay count in the
+		// global view, so here it is how many people are talking; in a channel or a guild
+		// that bar is about the room, so the relays go here.
 		readout: () => {
+			if (inGlobalFeed()) {
+				const n = peopleTalking();
+				return n ? t("menu.talking", { count: n }) : "";
+			}
 			const r = liveSource === "assist" ? apiHealth?.relays : null;
 			return `${t("topbar.relays")} ${(r ? r.connected : pool.connectedCount) || "--"}/${(r ? r.monitored : pool.total) || "--"}`.toLowerCase();
 		},

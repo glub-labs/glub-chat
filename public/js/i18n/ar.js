@@ -49,6 +49,7 @@ export default {
 		monitor_rate: "رسائل في الدقيقة",
 		monitor_busiest: "القنوات الأكثر نشاطًا",
 		monitor_relays: "المرحّلات",
+		talking: { zero: "لا أحد يتحدث", one: "شخص واحد يتحدث", two: "شخصان يتحدثان", few: "{count} أشخاص يتحدثون", many: "{count} شخصًا يتحدثون", other: "{count} شخص يتحدثون" },
 	},
 
 	settings: {

@@ -42,6 +42,7 @@ export default {
 		monitor_rate: "प्रति मिनट संदेश",
 		monitor_busiest: "सबसे सक्रिय चैनल",
 		monitor_relays: "रिले",
+		talking: { one: "1 व्यक्ति बात कर रहा है", other: "{count} लोग बात कर रहे हैं" },
 	},
 
 	settings: {
