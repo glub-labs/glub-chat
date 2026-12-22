@@ -95,7 +95,9 @@ export function invoiceMsat(pr) {
 // without it the zap is of the person. -> { invoice, zap: true|false, min, max }
 // zap false: the address takes payments but not zaps - it is paid all the same, there
 // is just no public receipt.
-export async function zapInvoice({ address, sats, pubkey, eventId = "", relays = [], comment = "", sign }) {
+// `extraTags` ride on the zap request: glub's /donate puts the nip-05 name asked for
+// there, where the receipt carries it back to whoever grants it.
+export async function zapInvoice({ address, sats, pubkey, eventId = "", relays = [], comment = "", sign, extraTags = [] }) {
 	if (!Number.isSafeInteger(sats) || sats <= 0) throw new ZapError("bad_amount");
 	const url = addressUrl(address);
 	if (!url) throw new ZapError("bad_address");
@@ -117,6 +119,7 @@ export async function zapInvoice({ address, sats, pubkey, eventId = "", relays =
 			["p", pubkey.toLowerCase()],
 		];
 		if (/^[0-9a-f]{64}$/i.test(eventId)) tags.push(["e", eventId.toLowerCase()]);
+		for (const t of extraTags) if (Array.isArray(t) && t.length >= 2 && !["p", "e", "amount", "relays", "lnurl"].includes(t[0])) tags.push(t.map(String));
 		const req = sign({ kind: ZAP_REQUEST_KIND, created_at: Math.floor(Date.now() / 1000), tags, content: String(comment).slice(0, 280) });
 		cb.searchParams.set("nostr", JSON.stringify(req));
 		cb.searchParams.set("lnurl", lnurl);

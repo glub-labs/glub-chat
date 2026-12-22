@@ -1,6 +1,5 @@
 import "dotenv/config";
 import express from "express";
-import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -16,9 +15,9 @@ import { proxyAvatar } from "./avatar.mjs";
 import { translateConfigured, translateText, translateCacheStats } from "./translate.mjs";
 import { geocode } from "./geocode.mjs";
 import { fetchPreview } from "./preview.mjs";
-import { createLightning } from "./lightning.mjs";
-import { createCashu } from "./cashu.mjs";
 import { createPatrons } from "./patrons.mjs";
+import { createZapWatch } from "./zapwatch.mjs";
+import { nip19 } from "nostr-tools";
 import { createAdmin, attachConsole } from "./admin.mjs";
 import { createBotKeys } from "./botkeys.mjs";
 import { verifyNip98 } from "./nip98.mjs";
@@ -74,29 +73,28 @@ const PRUNE_INTERVAL_MS = 60_000;
 // documents its own schema and blind spots).
 
 // --- patronage -------------------------------------------------------------
-// A lightning donation buys a NIP-05 identity under NIP05_DOMAIN. All of it is
-// off unless LNBITS_URL + LNBITS_INVOICE_KEY are set: with no backend the bot
-// simply doesn't offer the commands, rather than offering them and failing.
+// A zap to the operator buys a NIP-05 identity under NIP05_DOMAIN (zapwatch.mjs).
+// Off unless PATRON_ZAP_ADDRESS is set: with nowhere to send a zap there is nothing
+// to offer, and /donate says so rather than failing.
 const PATRON_DB = process.env.PATRON_DB || path.join(__dirname, "glub-patrons.db");
-// A FIXED sat amount, not a live peg, so it drifts with the price and wants an
-// occasional nudge. 7760 was $5.00 at $64,424/BTC on 2026-08-06 - the date is here
-// so the staleness is visible rather than something to re-derive.
+// The smallest zap that makes somebody a patron. A FIXED sat amount, not a live peg,
+// so it drifts with the price and wants an occasional nudge. 7760 was $5.00 at
+// $64,424/BTC on 2026-08-06 - the date is here so the staleness is visible.
 const PATRON_SATS = Number(process.env.PATRON_SATS) || 7760;
-// An hour is long enough to find a wallet and short enough that the one-open-
-// invoice-per-pubkey rule doesn't strand anyone who wandered off mid-payment.
-const PATRON_INVOICE_TTL_SEC = Number(process.env.PATRON_INVOICE_TTL_SEC) || 3600;
 const PATRON_RENAME_COOLDOWN_SEC = Number(process.env.PATRON_RENAME_COOLDOWN_SEC) || 7 * 24 * 3600;
-const PATRON_SWEEP_MS = Number(process.env.PATRON_SWEEP_MS) || 20_000;
 const NIP05_DOMAIN = process.env.NIP05_DOMAIN || "glub.chat";
-// cashu: the ecash the bot holds is a bearer token, so the default posture is not to
-// hold it. Above the threshold the vault is emptied to PATRON_PAYOUT_ADDRESS without
-// anyone being awake; with no address set it accumulates and waits for a manual
-// sweep through /api/admin/vault (it used to be a bot command, which put a balance
-// readout and a "move the money" verb in a public channel behind nothing but a
-// gate - the wrong place for either, however well gated).
-const PATRON_PAYOUT_ADDRESS = process.env.PATRON_PAYOUT_ADDRESS || "";
-const PATRON_SWEEP_THRESHOLD_SATS = Number(process.env.PATRON_SWEEP_THRESHOLD_SATS) || 10_000;
-const PATRON_PROOFS = process.env.PATRON_PROOFS || path.join(__dirname, "glub-proofs.json");
+// Where zaps go: the operator's lightning address, and the nostr key they are zaps
+// OF. The key may be left out when the address is also a nip-05 for it (the usual
+// glub setup, where you@glub.chat is both) - it is looked up at boot.
+const PATRON_ZAP_ADDRESS = (process.env.PATRON_ZAP_ADDRESS || "").trim();
+const PATRON_PUBKEY_RAW = (process.env.PATRON_PUBKEY || "").trim();
+// Where receipts are read from, and where /donate asks the lightning service to
+// publish them. Big public relays, because a zap from another client is published
+// to that client's relays, and these are in nearly everybody's list.
+const PATRON_ZAP_RELAYS = (process.env.PATRON_ZAP_RELAYS || "wss://relay.damus.io,wss://nos.lol,wss://relay.primal.net")
+	.split(",")
+	.map((r) => r.trim())
+	.filter((r) => /^wss:\/\//i.test(r));
 // Admin authorisation. The rotating code is printed on every console line and
 // redeemed in chat with !auth; GLUB_ADMIN_PUBKEYS is the optional permanent list for
 // operators who shouldn't have to redeem anything.
@@ -112,21 +110,6 @@ const admin = createAdmin({
 // installed immediately, so every line from here on carries the code
 attachConsole(admin);
 console.log(`[admin] code is the prefix on every line. !auth <code> in any channel`);
-
-// A cashu mint and LNbits present the same two methods, so picking between them is
-// just which one is configured. The mint wins if both are: it's the one that needs no
-// account anywhere, and running both at once would split donations across two ledgers.
-function chooseBackend() {
-	if (process.env.CASHU_MINT_URL) {
-		return createCashu({
-			mintUrl: process.env.CASHU_MINT_URL,
-			proofsPath: PATRON_PROOFS,
-			payout: PATRON_PAYOUT_ADDRESS,
-			sweepThresholdSats: PATRON_SWEEP_THRESHOLD_SATS,
-		});
-	}
-	return createLightning({ url: process.env.LNBITS_URL, invoiceKey: process.env.LNBITS_INVOICE_KEY });
-}
 
 const store = openStore(DB_PATH);
 
@@ -219,85 +202,79 @@ const aggregator = createAggregator(store, {
 	dropChannel: (geo) => feedMode.isDropped(geo),
 	gate: channelGate,
 });
-// declared after the aggregator and before the bot: the sweep announces a settled
-// donation through the bot, and the bot serves the commands that create one.
-const patronBackend = chooseBackend();
+// declared after the aggregator and before the bot: the bot's !nip05 and its shout
+// allowance both ask it who is a patron.
 const patrons = createPatrons({
 	dbPath: PATRON_DB,
-	backend: patronBackend,
-	amountSats: PATRON_SATS,
-	invoiceTtlSec: PATRON_INVOICE_TTL_SEC,
 	renameCooldownSec: PATRON_RENAME_COOLDOWN_SEC,
 	domain: NIP05_DOMAIN,
 	// The document people actually resolve against - whatever is serving
 	// /.well-known/nostr.json for this domain, which is not necessarily this
 	// process: an operator's hand-added entry, or a static file in front of us,
 	// is invisible to the patrons table but perfectly visible here.
-	//
-	// The default is computed HERE rather than in patrons.mjs, deliberately. That
-	// module defaults it off, so a test constructing createPatrons directly stays
-	// offline; only the real server, which knows its own domain, turns it on. The
-	// comment that used to sit here claimed patrons.mjs defaulted it - it did not,
-	// so the check silently never ran and the buying path offered an invoice to people who
-	// were already listed.
 	nip05Url: process.env.PATRON_NIP05_URL || `https://${NIP05_DOMAIN}/.well-known/nostr.json`,
-	onSettled: (patron, invoice) => bot?.announcePatron(patron, invoice),
 });
 
-if (patrons.configured) {
-	const sweep = async () => {
-		try {
-			const { settled, collected } = await patrons.sweep();
-			if (settled) console.log(`[patrons] ${settled} donation(s) settled`);
-			if (collected) console.log(`[patrons] ${collected} donation(s) collected into the vault`);
-			// Emptying the vault is separate from filling it: a mint that can issue may
-			// still be unable to pay out, and a failed sweep must not roll back a
-			// collection that already succeeded.
-			if (patronBackend.sweepToPayout) {
-				const out = await patronBackend.sweepToPayout();
-				if (out?.status === "sent") console.log(`[patrons] auto-swept ${out.amount} sats to payout`);
-			}
-		} catch (e) {
-			console.error("[patrons] sweep failed:", e.message);
-		}
-	};
-	setInterval(sweep, PATRON_SWEEP_MS).unref();
-	sweep(); // a restart shouldn't leave a donation paid while we were down unnoticed
-
-	// Prove the backend actually works, at BOOT, rather than letting the first
-	// /donate be the thing that discovers it doesn't. The reply for a failed
-	// donation is deliberately generic ("couldn't reach the lightning node") because
-	// a public channel is the wrong place for internals - but that means a missing
-	// dependency, an unreachable mint and a wrong url all look identical to the one
-	// person who can fix them. This is where they stop looking identical.
-	if (patronBackend.ready) {
-		patronBackend
-			.ready()
-			.then(() => console.log(`[patrons] backend ok: ${patronBackend.stats?.().mint || "configured"}`))
-			.catch((e) => {
-				console.error(`[patrons] BACKEND UNUSABLE - /donate will fail: ${e.message}`);
-				if (/Cannot find package|ERR_MODULE_NOT_FOUND/.test(e.message)) {
-					console.error("[patrons] the cashu client isn't installed here. run: npm install");
-				} else {
-					console.error(`[patrons] check CASHU_MINT_URL (${process.env.CASHU_MINT_URL || "unset"}) is reachable from this host`);
-				}
-			});
+function pubkeyHex(value) {
+	const s = String(value || "").trim().toLowerCase();
+	if (/^[0-9a-f]{64}$/.test(s)) return s;
+	if (!s.startsWith("npub1")) return "";
+	try {
+		const { type, data } = nip19.decode(s);
+		return type === "npub" ? String(data).toLowerCase() : "";
+	} catch {
+		return "";
 	}
-	console.log(
-		`patrons: ${PATRON_SATS} sats -> nip-05 on ${NIP05_DOMAIN} (via ${patronBackend.kind || "lnbits"})` +
-			(PATRON_PAYOUT_ADDRESS ? `, auto-sweep over ${PATRON_SWEEP_THRESHOLD_SATS} sats` : ""),
-	);
-	if (patronBackend.kind === "cashu" && !PATRON_PAYOUT_ADDRESS) {
-		console.warn(
-			"[patrons] no PATRON_PAYOUT_ADDRESS: donations will accumulate as ecash on this box. " +
-				`That file is the money - set a payout address or sweep it regularly (${PATRON_PROOFS})`,
-		);
-	}
-} else {
-	console.log("patrons: disabled (set CASHU_MINT_URL, or LNBITS_URL + LNBITS_INVOICE_KEY, to enable)");
 }
 
-// declared before the bot, which now asks it who wrote a pulled nostr note.
+// The patron zap setup, once it is known: { address, pubkey } or null
+let patronZap = null;
+let zapWatch = null;
+
+async function startZapPatrons() {
+	if (!PATRON_ZAP_ADDRESS) {
+		console.log("patrons: zaps off (set PATRON_ZAP_ADDRESS to your lightning address to enable /donate)");
+		return;
+	}
+	let pubkey = pubkeyHex(PATRON_PUBKEY_RAW);
+	if (!pubkey) {
+		// the address as a nip-05: you@glub.chat is usually both
+		const [local, domain] = PATRON_ZAP_ADDRESS.toLowerCase().split("@");
+		try {
+			const res = await fetch(`https://${domain}/.well-known/nostr.json?name=${encodeURIComponent(local)}`, { signal: AbortSignal.timeout(8000) });
+			pubkey = pubkeyHex((await res.json())?.names?.[local]);
+		} catch {}
+		// ...or this instance's own table, before anything is serving it
+		if (!pubkey) pubkey = String(patrons.names(local)[local] || "").toLowerCase();
+	}
+	if (!pubkey) {
+		console.error(`[patrons] zaps off: set PATRON_PUBKEY (your npub) - ${PATRON_ZAP_ADDRESS} is not a nip-05 for any key`);
+		return;
+	}
+	patronZap = { address: PATRON_ZAP_ADDRESS, pubkey };
+	zapWatch = createZapWatch({
+		address: PATRON_ZAP_ADDRESS,
+		recipient: pubkey,
+		relays: PATRON_ZAP_RELAYS,
+		since: () => patrons.zapsSince(),
+		seen: (id) => patrons.receiptSeen(id),
+		remember: (id) => patrons.rememberReceipt(id),
+		onZap: (zap) => {
+			patrons.rememberReceipt(zap.id, { sender: zap.sender, sats: zap.sats, at: zap.at });
+			if (zap.sats < PATRON_SATS) return false;
+			const out = patrons.grant(zap.sender, zap.name, { source: "zap" });
+			if (out.status !== "granted") return false;
+			console.log(`[patrons] ${zap.sats} sats from ${zap.sender.slice(0, 12)}… -> ${out.patron.name}@${NIP05_DOMAIN}`);
+			bot?.announcePatron(out.patron, { geohash: zap.geo });
+			return true;
+		},
+	});
+	zapWatch.start();
+	console.log(`patrons: zaps of ${PATRON_SATS}+ sats to ${PATRON_ZAP_ADDRESS} -> nip-05 on ${NIP05_DOMAIN}`);
+}
+startZapPatrons();
+
+// declared before the bot, which now asks it who wrote a pulled nostr note.// declared before the bot, which now asks it who wrote a pulled nostr note.
 // It has no dependency of its own, so the only thing the old ordering bought was
 // the bot having to grow a second, worse kind-0 fetcher.
 const profiles = createProfiles();
@@ -608,7 +585,7 @@ app.get("/api/health", (req, res) => {
 		bot: bot.stats(),
 		...(meshBridge ? { mesh: meshBridge.stats() } : {}),
 		...(hazards ? { hazards: hazards.stats() } : {}),
-		patrons: patrons.stats(),
+		patrons: { ...patrons.stats(), ...(zapWatch ? { zaps: zapWatch.stats() } : {}) },
 		admin: admin.stats(),
 		translate: translateCacheStats(),
 	});
@@ -652,57 +629,24 @@ app.get("/api/patron", ipBucket({ capacity: 30, refillPerSec: 2 }), (req, res) =
 	res.json({ ok: true, domain: NIP05_DOMAIN, patron: !!patron, name: patron ? patron.name : "" });
 });
 
-// Ask for an invoice. The web client's /donate, and the only door to one.
-//
-// This used to be !donate on the global bot, reachable from any client on the network.
-// That was a quiet way to take somebody's money for nothing: a patron identity is
-// bound to the PUBKEY that paid for it, and native bitchat mints a fresh burner key
-// and throws the old one away - so the identity outlived the only key that could ever
-// prove ownership of it, and the buyer had no nsec to import anywhere. The command was
-// available exactly where it could not safely be used.
-//
-// So it moved to a client that has a key you can keep. Authorised by NIP-98 for the
-// same reason the rename below is: the request proves its own author, and the pubkey
-// that signs it is the one the identity is issued to. That is not just authentication
-// here, it is the correctness condition - an invoice attributed to a key its holder
-// cannot produce a signature for would be the original bug wearing a different hat.
-app.post(
-	"/api/patron/invoice",
-	// Deliberately tighter than the rename bucket. A rename is trial and error against
-	// "taken" and "invalid"; asking for an invoice is not something anybody needs to do
-	// repeatedly, and each one can reach a lightning node.
-	ipBucket({ capacity: 6, refillPerSec: 1 / 10 }),
-	express.json({ limit: "2kb", verify: (req, _res, buf) => (req.rawBody = buf) }),
-	async (req, res) => {
-		res.set("Cache-Control", "no-store");
-		const auth = verifyNip98(req, { body: req.rawBody || Buffer.alloc(0) });
-		if (!auth.ok) {
-			res.status(401).json({ ok: false, status: "unauthorized", error: auth.error });
-			return;
-		}
-		const name = typeof req.body?.name === "string" ? req.body.name.slice(0, 64) : "";
-		const geo = typeof req.body?.geo === "string" ? req.body.geo.slice(0, 32) : "";
-		let out;
-		try {
-			out = await patrons.requestInvoice({ pubkey: auth.pubkey, name, geo });
-		} catch (e) {
-			console.error("[patrons] http invoice failed:", e.message);
-			res.status(503).json({ ok: false, status: "error" });
-			return;
-		}
-		// patrons.requestInvoice's own vocabulary, unchanged, so this door and the
-		// sweep that settles the payment cannot drift apart. "already" and "identified"
-		// are not failures - they are the answer that you have nothing to buy - so they
-		// come back 200 with the status saying which.
-		res.json({
-			ok: out.status === "created" || out.status === "reused",
-			status: out.status,
-			domain: NIP05_DOMAIN,
-			...(out.invoice ? { invoice: { bolt11: out.invoice.bolt11, amount_sats: out.invoice.amount_sats, expires_at: out.invoice.expires_at } } : {}),
-			...(out.patron ? { name: out.patron.name } : out.name ? { name: out.name } : {}),
-		});
-	},
-);
+// What /donate needs to build a zap: where it goes, how much makes a patron, and
+// which relays the receipt must be published to for the watcher to see it. Public
+// on purpose - every field is already public (a lightning address, an npub, relays).
+app.get("/api/patron/donate", ipBucket({ capacity: 20, refillPerSec: 1 }), (req, res) => {
+	res.set("Cache-Control", "no-store");
+	if (!patronZap) {
+		res.json({ ok: false, status: "unconfigured", domain: NIP05_DOMAIN });
+		return;
+	}
+	res.json({
+		ok: true,
+		domain: NIP05_DOMAIN,
+		address: patronZap.address,
+		pubkey: patronZap.pubkey,
+		sats: PATRON_SATS,
+		relays: PATRON_ZAP_RELAYS,
+	});
+});
 
 // The write side. Authorised by NIP-98 rather than by a session, so this endpoint holds
 // no state about who anyone is: the request proves its own author, exactly the way a
@@ -1047,22 +991,6 @@ addWords(readCensorExtra(), { derive: true });
 
 const adminBucket = ipBucket({ capacity: 20, refillPerSec: 0.2 });
 
-function adminCodeOk(req) {
-	const given = String(
-		req.get("x-admin-code") || (req.get("authorization") || "").replace(/^Bearer\s+/i, "") || "",
-	)
-		.trim()
-		.toUpperCase();
-	const want = admin.code;
-	// equal lengths first: timingSafeEqual throws on a mismatch, and the length of a
-	// fixed-format code is not the secret
-	if (given.length !== want.length) return false;
-	return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want));
-}
-
-// The vault, for an operator: balance, sweep, reconcile. Behind the rotating code,
-// which means terminal access, because it is both an answer nobody but the operator
-// should have and a verb that moves money.
 // Add a term to the censor list. Admin only, and additions only.
 //
 // No listing and no removal, on purpose: both are a text editor's job on a file the
@@ -1070,10 +998,9 @@ function adminCodeOk(req) {
 // the filter. Append is the one operation worth having in the moment - somebody is
 // saying something now - and it is the one that cannot do damage if it goes wrong.
 //
-// Authorised by NIP-98 against the admin allow-list rather than by the terminal-only
-// code the vault route uses: this is reached from the web client by a person who is
-// already an admin there, and the signature proves the key without asking them to go
-// and find a code.
+// Authorised by NIP-98 against the admin allow-list: this is reached from the web
+// client by a person who is already an admin there, and the signature proves the key
+// without asking them to go and find a code.
 app.post(
 	"/api/censor",
 	adminBucket,
@@ -1622,60 +1549,54 @@ app.get("/api/admin/whoami", adminBucket, (req, res) => {
 	res.json({ ok: true, pubkey: auth.pubkey, admin: admin.isAdmin(auth.pubkey) });
 });
 
-app.post("/api/admin/vault", adminBucket, express.json({ limit: "8kb" }), async (req, res) => {
-	res.removeHeader("Access-Control-Allow-Origin");
-	res.set("Cache-Control", "no-store");
-	if (!adminCodeOk(req)) {
-		console.log(`[vault] denied vault request from ${req.ip}`);
-		res.status(401).json({ ok: false, error: "admin code required" });
-		return;
-	}
-	if (!patronBackend?.sweepToPayout) {
-		res.status(503).json({ ok: false, error: "no cashu vault on this instance" });
-		return;
-	}
-	const action = String(req.body?.action || "balance").toLowerCase();
-	try {
-		if (action === "balance") {
-			res.json({
-				ok: true,
-				sats: patronBackend.balanceSats?.() ?? 0,
-				proofs: patronBackend.proofCount?.() ?? 0,
-				uncollected: patrons.stats().uncollected,
-				...(patronBackend.stats ? patronBackend.stats() : {}),
-			});
+// Grant or revoke patron status by hand. Admin only, by NIP-98 against the admin
+// allow-list, the way /api/censor and the relay blacklist are: the person typing
+// /patron in the web client is already an admin there, and the signature proves it.
+//
+// A grant needs no zap - that is the point - and an admin may hand out a reserved
+// name or rename somebody past their cooldown. It never takes a name somebody holds.
+app.post(
+	"/api/admin/patron",
+	adminBucket,
+	express.json({ limit: "2kb", verify: (req, _res, buf) => (req.rawBody = buf) }),
+	(req, res) => {
+		res.set("Cache-Control", "no-store");
+		const auth = verifyNip98(req, { body: req.rawBody || Buffer.alloc(0) });
+		if (!auth.ok) {
+			res.status(401).json({ ok: false, status: "unauthorized" });
 			return;
 		}
-		if (action === "reconcile") {
-			res.json({ ok: true, ...(await patronBackend.reconcile()) });
+		if (!admin.isAdmin(auth.pubkey)) {
+			const who = admin.stats();
+			res.status(403).json({ ok: false, status: "forbidden", pubkey: auth.pubkey, authorized: who.authorized + who.permanent });
 			return;
 		}
-		if (action === "sweep") {
-			// checked here rather than left to the melt: resolving a payout for a zero
-			// balance fails deep inside lnurl with "amount must be positive", which is a
-			// true statement about the wrong thing
-			if (!patronBackend.balanceSats()) {
-				res.json({ ok: true, status: "empty" });
-				return;
-			}
-			// a lightning address always contains "@" and a bolt11 never does, so that is
-			// the test. Telling them apart by LENGTH would work until someone pasted a
-			// short invoice, and then it would try to resolve it as a domain.
-			const target = String(req.body?.to || "").trim();
-			const out = !target
-				? await patronBackend.sweepToPayout()
-				: target.includes("@")
-					? await patronBackend.sweepToAddress(target)
-					: await patronBackend.meltTo(target);
-			res.json({ ok: true, ...(out || { status: "failed" }) });
+		const action = String(req.body?.action || "");
+		const pubkey = pubkeyHex(req.body?.pubkey);
+		if (!pubkey) {
+			res.status(400).json({ ok: false, status: "bad-pubkey" });
 			return;
 		}
-		res.status(400).json({ ok: false, error: "action must be balance, sweep or reconcile" });
-	} catch (e) {
-		console.error(`[vault] ${action} failed:`, e.message);
-		res.status(500).json({ ok: false, error: e.message });
-	}
-});
+		const name = typeof req.body?.name === "string" ? req.body.name.slice(0, 64) : "";
+		let out;
+		if (action === "grant") out = patrons.grant(pubkey, name, { source: "admin", force: true });
+		else if (action === "revoke") out = patrons.revoke(pubkey);
+		else {
+			res.status(400).json({ ok: false, status: "bad-action" });
+			return;
+		}
+		if (out.status === "granted" || out.status === "renamed" || out.status === "revoked") {
+			console.log(`[patrons] admin ${auth.pubkey.slice(0, 12)}… ${out.status} ${pubkey.slice(0, 12)}… (${out.patron.name})`);
+		}
+		res.json({
+			ok: out.status !== "taken" && out.status !== "invalid",
+			status: out.status,
+			domain: NIP05_DOMAIN,
+			name: out.patron ? out.patron.name : out.name || "",
+			previous: out.previous || "",
+		});
+	},
+);
 
 // newest-first history, optionally scoped to a geohash and paged with `before`.
 app.get("/api/history", (req, res) => {

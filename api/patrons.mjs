@@ -1,9 +1,9 @@
-// Patronage: a lightning donation buys a NIP-05 identity under glub's domain.
+// Patronage: a NIP-05 identity under glub's domain, for somebody who zapped the
+// operator (zapwatch.mjs decides that) or whom an admin named by hand.
 //
-// The `backend` is either lightning.mjs (LNbits) or cashu.mjs (a mint). Nothing in
-// here knows which: both mint an invoice and answer whether it was paid. A mint also
-// needs a third step - the ecash has to be ISSUED after payment - which it exposes as
-// collect(), and which is deliberately kept OFF the path that grants the identity.
+// There is no money in here any more. It used to mint invoices against LNbits or a
+// cashu mint and hold the proceeds; a zap goes straight from the donor's wallet to
+// the operator's, and all this module ever sees is the verified receipt.
 //
 // This owns its OWN sqlite file, deliberately not the history db. That one is a
 // rolling cache with a prune loop pointed at it, and is safe to delete to reclaim
@@ -73,15 +73,11 @@ export function sanitizeNip05Name(raw) {
 
 export function createPatrons({
 	dbPath,
-	backend,
-	amountSats,
-	invoiceTtlSec,
 	renameCooldownSec,
 	domain = "",
-	// An EXTERNAL nip-05 document to consult before minting. The patrons table is
-	// only one of the ways a pubkey can already have an identity on this domain -
-	// an operator's own entry, or a list that predates this table, is invisible to
-	// it, and selling those people an identity takes money for something they have.
+	// An EXTERNAL nip-05 document to consult too. The patrons table is only one of
+	// the ways a pubkey can already have an identity on this domain - an operator's
+	// own hand-written entry, or a list that predates this table, is invisible to it.
 	//
 	// Off unless set, deliberately. When THIS api serves the document it is just a
 	// view of the table two lines up, so defaulting to the domain would send the
@@ -89,9 +85,8 @@ export function createPatrons({
 	// Point it at a list this api does NOT serve and the check earns its round trip.
 	nip05Url = "",
 	// how long that document is cached. Short by design: an identity added by
-	// hand should start blocking sales within the minute, not after a restart.
+	// hand should be recognised within the minute, not after a restart.
 	publishedTtlMs = 60_000,
-	onSettled = null,
 }) {
 	const db = new DatabaseSync(dbPath);
 	db.exec(`
@@ -109,32 +104,22 @@ export function createPatrons({
 		);
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_patrons_name ON patrons (name);
 
-		CREATE TABLE IF NOT EXISTS invoices (
-			payment_hash TEXT PRIMARY KEY,
-			pubkey       TEXT NOT NULL,
-			name         TEXT NOT NULL,  -- display name captured when it was minted
-			geohash      TEXT NOT NULL,  -- where to announce the thank-you when it settles
-			bolt11       TEXT NOT NULL,
-			amount_sats  INTEGER NOT NULL,
-			created_at   INTEGER NOT NULL,
-			expires_at   INTEGER NOT NULL,
-			settled_at   INTEGER
+		-- every zap receipt already looked at, granted or not, so a relay replaying
+		-- history never grants twice and a restart does not re-read the world
+		CREATE TABLE IF NOT EXISTS zap_receipts (
+			id         TEXT PRIMARY KEY,
+			sender     TEXT,
+			sats       INTEGER,
+			created_at INTEGER NOT NULL
 		);
-		CREATE INDEX IF NOT EXISTS idx_invoices_pubkey ON invoices (pubkey);
-		CREATE INDEX IF NOT EXISTS idx_invoices_open ON invoices (settled_at, expires_at);
+		CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 	`);
+	// An older database also has an invoices table from the paid-invoice days. It is
+	// left where it is: nothing reads it, and it is the record of who paid back then.
 
-	// A cashu backend has to come back and ISSUE the ecash after payment, so a settled
-	// invoice can still have money outstanding at the mint. This column tracks that
-	// second half. Added by migration rather than folded into the CREATE above,
-	// because CREATE TABLE IF NOT EXISTS silently does nothing to a table that already
-	// exists - and this is the one table where "silently did nothing" is expensive.
-	const invoiceCols = new Set(db.prepare(`PRAGMA table_info(invoices)`).all().map((c) => c.name));
-	if (!invoiceCols.has("collected_at")) {
-		db.exec(`ALTER TABLE invoices ADD COLUMN collected_at INTEGER`);
-		// nothing predates this column that could have been collected, so backfilling
-		// settled rows as collected would be a lie; they are left NULL and swept.
-	}
+	// How a patron came to be one: "zap", "admin", or NULL for rows from before.
+	const patronCols = new Set(db.prepare(`PRAGMA table_info(patrons)`).all().map((c) => c.name));
+	if (!patronCols.has("source")) db.exec(`ALTER TABLE patrons ADD COLUMN source TEXT`);
 
 	const q = {
 		patron: db.prepare(`SELECT * FROM patrons WHERE lower(pubkey) = ?`),
@@ -145,36 +130,18 @@ export function createPatrons({
 		oneName: db.prepare(
 			`SELECT name, pubkey FROM patrons WHERE name = ? AND (expires_at IS NULL OR expires_at > ?)`,
 		),
-		insertPatron: db.prepare(`INSERT INTO patrons (pubkey, name, created_at) VALUES (?, ?, ?)`),
 		renamePatron: db.prepare(`UPDATE patrons SET name = ?, renamed_at = ? WHERE lower(pubkey) = ?`),
 		rekeyPatron: db.prepare(`UPDATE patrons SET pubkey = ? WHERE pubkey = ?`),
 		everyKey: db.prepare(`SELECT pubkey, name FROM patrons`),
-		openInvoice: db.prepare(
-			`SELECT * FROM invoices WHERE pubkey = ? AND settled_at IS NULL AND expires_at > ?
-			 ORDER BY created_at DESC LIMIT 1`,
-		),
-		invoiceByHash: db.prepare(`SELECT * FROM invoices WHERE payment_hash = ?`),
-		insertInvoice: db.prepare(
-			`INSERT INTO invoices (payment_hash, pubkey, name, geohash, bolt11, amount_sats, created_at, expires_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		),
-		// The WHERE settled_at IS NULL is the whole concurrency story: two sweeps can
-		// race to settle the same invoice, and only the one whose UPDATE reports a
-		// changed row goes on to create the patron.
-		settleInvoice: db.prepare(`UPDATE invoices SET settled_at = ? WHERE payment_hash = ? AND settled_at IS NULL`),
-		pending: db.prepare(
-			`SELECT * FROM invoices WHERE settled_at IS NULL AND expires_at > ? ORDER BY created_at ASC LIMIT ?`,
-		),
-		dropExpired: db.prepare(`DELETE FROM invoices WHERE settled_at IS NULL AND expires_at <= ?`),
-		// settled, but the ecash was never issued - money sitting at the mint
-		uncollected: db.prepare(
-			`SELECT * FROM invoices WHERE settled_at IS NOT NULL AND collected_at IS NULL ORDER BY settled_at ASC LIMIT ?`,
-		),
-		markCollected: db.prepare(`UPDATE invoices SET collected_at = ? WHERE payment_hash = ?`),
-		countUncollected: db.prepare(`SELECT COUNT(*) AS n FROM invoices WHERE settled_at IS NOT NULL AND collected_at IS NULL`),
+		insertSourced: db.prepare(`INSERT INTO patrons (pubkey, name, created_at, source) VALUES (?, ?, ?, ?)`),
+		setName: db.prepare(`UPDATE patrons SET name = ? WHERE lower(pubkey) = ?`),
+		deletePatron: db.prepare(`DELETE FROM patrons WHERE lower(pubkey) = ?`),
+		receiptSeen: db.prepare(`SELECT 1 FROM zap_receipts WHERE id = ?`),
+		insertReceipt: db.prepare(`INSERT OR IGNORE INTO zap_receipts (id, sender, sats, created_at) VALUES (?, ?, ?, ?)`),
+		getMeta: db.prepare(`SELECT v FROM meta WHERE k = ?`),
+		setMeta: db.prepare(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`),
 		countPatrons: db.prepare(`SELECT COUNT(*) AS n FROM patrons`),
-		countOpen: db.prepare(`SELECT COUNT(*) AS n FROM invoices WHERE settled_at IS NULL AND expires_at > ?`),
-		countSettled: db.prepare(`SELECT COUNT(*) AS n FROM invoices WHERE settled_at IS NOT NULL`),
+		countReceipts: db.prepare(`SELECT COUNT(*) AS n FROM zap_receipts`),
 	};
 
 	const nameFree = (name, forPubkey) => {
@@ -183,9 +150,9 @@ export function createPatrons({
 		return !row || row.pubkey.toLowerCase() === String(forPubkey || "").toLowerCase();
 	};
 
-	// Pick the best available name for someone who just paid. They never chose one -
-	// that's the point of auto-claiming - so this must always succeed, and the ladder
-	// ends somewhere that cannot collide.
+	// Pick the best available name for someone who just became a patron. A zap from
+	// outside glub never chose one, and a chosen one can be taken, so this must always
+	// succeed - and the ladder ends somewhere that cannot collide.
 	function resolveName(desired, pubkey) {
 		const base = sanitizeNip05Name(desired);
 		if (base && nameFree(base, pubkey)) return base;
@@ -261,8 +228,7 @@ export function createPatrons({
 		return row;
 	}
 
-	// the invoice endpoint is rate limited anyway, so this mostly turns a burst of asks into one
-	// request rather than existing for throughput.
+	// a burst of lookups becomes one request; this does not exist for throughput
 	let publishedCache = { at: 0, byPubkey: new Map() };
 
 	async function publishedIdentity(pubkey) {
@@ -287,10 +253,8 @@ export function createPatrons({
 				}
 				publishedCache = { at: Date.now(), byPubkey };
 			} catch (e) {
-				// Fail OPEN. Refusing every donation because our own web server hiccuped is a
-				// worse outcome than occasionally selling a second identity to someone who
-				// already had one - and settleInvoice still won't write a duplicate row.
-				console.error(`[patrons] could not read ${nip05Url}: ${e.message} - selling anyway`);
+				// Fail open: an unreadable document just means "not listed there"
+				console.error(`[patrons] could not read ${nip05Url}: ${e.message}`);
 				publishedCache = { at: Date.now(), byPubkey: publishedCache.byPubkey };
 				return null;
 			}
@@ -299,126 +263,62 @@ export function createPatrons({
 		return found ? { name: found } : null;
 	}
 
-	// --- donating ------------------------------------------------------------
-	// One open invoice per pubkey, reused until it expires. That is the anti-abuse
-	// rule and it needs no counter: a pubkey cannot hold two invoices at once, so
-	// spamming /donate re-reads a row instead of minting anything.
-	async function requestInvoice({ pubkey, name, geo }) {
-		const existing = patronOf(pubkey);
-		if (existing) return { status: "already", patron: existing };
-
-		// ...and the same question asked of the document people actually resolve
-		// against, which can carry names this table never wrote.
-		const published = await publishedIdentity(pubkey);
-		if (published) return { status: "identified", name: published.name };
-
-		const open = q.openInvoice.get(pubkey, now());
-		if (open) return { status: "reused", invoice: open };
-
-		if (!backend.configured) return { status: "unconfigured" };
-
-		const memo = `glub.chat patron${domain ? ` (${domain} nip-05)` : ""}`;
-		const { bolt11, paymentHash, expiresAt } = await backend.createInvoice({
-			amountSats,
-			memo,
-			expirySec: invoiceTtlSec,
-		});
-		const created = now();
-		// A backend that CHOOSES the expiry (a cashu mint does; LNbits takes ours) is
-		// believed over our own ttl. Guessing shorter than the mint deletes the row for
-		// an invoice someone can still pay - their money arrives against a record we
-		// threw away. Guessing longer just leaves a dead row around, so when the two
-		// disagree, take whichever is sooner.
-		const ourExpiry = created + invoiceTtlSec;
-		const expires = Number.isFinite(expiresAt) && expiresAt > created ? Math.min(expiresAt, ourExpiry) : ourExpiry;
-		q.insertInvoice.run(paymentHash, pubkey, String(name || ""), String(geo || ""), bolt11, amountSats, created, expires);
-		return { status: "created", invoice: q.invoiceByHash.get(paymentHash) };
-	}
-
-	// Settle one invoice and mint the patron. Idempotent: the UPDATE claims the row,
-	// and a second caller that finds nothing changed reports the existing patron
-	// rather than trying to insert a duplicate.
-	function settleInvoice(invoice) {
-		const claimed = q.settleInvoice.run(now(), invoice.payment_hash).changes > 0;
-		if (!claimed) return { status: "already", patron: patronOf(invoice.pubkey) };
-
-		const existing = patronOf(invoice.pubkey);
-		if (existing) return { status: "already", patron: existing }; // paid twice; keep the first identity
-
-		const name = resolveName(invoice.name, invoice.pubkey);
-		q.insertPatron.run(invoice.pubkey, name, now());
-		const patron = q.patron.get(invoice.pubkey);
-		try {
-			onSettled?.(patron, invoice);
-		} catch (e) {
-			console.error("[patrons] onSettled failed:", e.message);
-		}
-		return { status: "settled", patron };
-	}
-
-	// --- the background sweep -------------------------------------------------
-	// The only way an invoice ever settles. There used to be a manual !redeem
-	// beside it that did the same check on demand; two paths to the same state
-	// transition is one more than the job needs, and the one nobody has to
-	// remember to run is the one worth keeping.
+	// --- granting ----------------------------------------------------------------
+	// Make `pubkey` a patron. From a verified zap, or from an admin.
 	//
-	// Bounded per run: a backlog of open invoices must not turn into an unbounded
-	// burst of requests at the lightning node every tick.
-	async function sweep(limit = 25) {
-		q.dropExpired.run(now()); // nobody is going to pay an expired invoice
-		if (!backend.configured) return { checked: 0, settled: 0 };
-
-		const open = q.pending.all(now(), limit);
-		let settled = 0;
-		for (const invoice of open) {
-			try {
-				if (!(await backend.isPaid(invoice.payment_hash))) continue;
-				if (settleInvoice(invoice).status === "settled") settled++;
-			} catch (e) {
-				// one unreachable node must not abandon the rest of the sweep
-				console.error(`[patrons] check ${invoice.payment_hash.slice(0, 12)} failed:`, e.message);
-			}
+	// Somebody who already is one keeps the identity they have: a second zap is a
+	// second thank-you, not a rename. An admin who names a name is the exception -
+	// that is a deliberate act by the person who runs the domain, so it may take a
+	// reserved name and skips the rename cooldown, but never takes one somebody holds.
+	function grant(pubkey, desired = "", { source = "zap", force = false } = {}) {
+		const pk = String(pubkey || "").toLowerCase();
+		if (!HEX64.test(pk)) return { status: "invalid" };
+		const existing = patronOf(pk);
+		if (existing && !force) return { status: "already", patron: existing };
+		if (existing) {
+			const name = sanitizeNip05Name(desired);
+			if (!name || name === existing.name) return { status: "already", patron: existing };
+			const holder = q.byName.get(name);
+			if (holder && holder.pubkey.toLowerCase() !== pk) return { status: "taken", name };
+			q.setName.run(name, existing.pubkey.toLowerCase());
+			return { status: "renamed", patron: q.patron.get(existing.pubkey.toLowerCase()), previous: existing.name };
 		}
-		const collected = await collectSettled(limit);
-		return { checked: open.length, settled, ...collected };
+		let name;
+		if (force && sanitizeNip05Name(desired)) {
+			name = sanitizeNip05Name(desired);
+			if (q.byName.get(name)) return { status: "taken", name };
+		} else {
+			name = resolveName(desired, pk);
+		}
+		q.insertSourced.run(pk, name, now(), source);
+		return { status: "granted", patron: q.patron.get(pk) };
 	}
 
-	// Claim the ecash for invoices that are already paid. Deliberately NOT part of
-	// settleInvoice: the identity is owed the moment the payment confirms, and hanging
-	// it on our ability to issue proofs would mean a mint having a bad minute leaves
-	// someone who paid with nothing. So the patron row is written first and the money
-	// is fetched afterwards, retried here until it lands.
-	//
-	// A backend with no collect step (LNbits) marks the row collected on sight - there
-	// is nothing outstanding, and leaving it NULL would grow a queue that never drains.
-	async function collectSettled(limit = 25) {
-		const rows = q.uncollected.all(limit);
-		if (!rows.length) return { collected: 0 };
-		if (typeof backend.collect !== "function") {
-			for (const r of rows) q.markCollected.run(now(), r.payment_hash);
-			return { collected: 0 };
-		}
-		let collected = 0;
-		for (const r of rows) {
-			try {
-				const out = await backend.collect(r.payment_hash, r.amount_sats);
-				// "pending" means paid but the mint isn't ready to issue - leave the row
-				// alone and try again next tick. "lost" is unrecoverable and retrying it
-				// forever would block the queue behind it, so it gets closed out.
-				if (out?.status === "collected") {
-					q.markCollected.run(now(), r.payment_hash);
-					collected++;
-				} else if (out?.status === "lost" || out?.status === "unconfigured") {
-					q.markCollected.run(now(), r.payment_hash);
-				}
-			} catch (e) {
-				console.error(`[patrons] collect ${r.payment_hash.slice(0, 12)} failed:`, e.message);
-			}
-		}
-		return { collected };
+	function revoke(pubkey) {
+		const patron = patronOf(pubkey);
+		if (!patron) return { status: "absent" };
+		q.deletePatron.run(patron.pubkey.toLowerCase());
+		return { status: "revoked", patron };
 	}
 
-	// --- renaming --------------------------------------------------------------
+	// the zap watcher's memory: which receipts it has looked at, and how far it got
+	const receiptSeen = (id) => !!q.receiptSeen.get(String(id));
+	function rememberReceipt(id, { sender = "", sats = 0, at = now() } = {}) {
+		q.insertReceipt.run(String(id), sender, sats, at);
+		const last = Number(q.getMeta.get("zaps_since")?.v || 0);
+		if (at > last) q.setMeta.run("zaps_since", String(at));
+	}
+	// where to start reading receipts. First run: now - money that arrived before
+	// patronage-by-zap existed was not offered anything, and should not be surprised.
+	function zapsSince() {
+		const v = Number(q.getMeta.get("zaps_since")?.v || 0);
+		if (v) return v;
+		const t = now();
+		q.setMeta.run("zaps_since", String(t));
+		return t;
+	}
+
+	// --- renaming ---	// --- renaming --------------------------------------------------------------
 	// Async for the same reason requestInvoice is: "are you a patron" is a question
 	// about the published document as much as about this table, and the two must
 	// answer it the same way. They did not - !nip05 asked only the table and said
@@ -467,27 +367,17 @@ export function createPatrons({
 	}
 
 	return {
-		requestInvoice,
 		publishedIdentity,
-		sweep,
-		collectSettled,
+		grant,
+		revoke,
+		receiptSeen,
+		rememberReceipt,
+		zapsSince,
 		rename,
 		names,
 		patronOf,
-		amountSats,
-		get configured() {
-			return backend.configured;
-		},
 		stats() {
-			return {
-				patrons: q.countPatrons.get().n,
-				openInvoices: q.countOpen.get(now()).n,
-				settled: q.countSettled.get().n,
-				uncollected: q.countUncollected.get().n,
-				configured: backend.configured,
-				backend: backend.kind || "lightning",
-				...(backend.stats ? { vault: backend.stats() } : {}),
-			};
+			return { patrons: q.countPatrons.get().n, receipts: q.countReceipts.get().n };
 		},
 		close: () => db.close(),
 	};

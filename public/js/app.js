@@ -8113,6 +8113,38 @@ function patronReplyFor(out, asked) {
 	}
 }
 
+// The rename request itself, shared by the settings row and /nip05.
+async function postPatronRename(asked) {
+	// The body is signed over, not just the url, so a proof captured for one rename
+	// cannot be replayed to ask for a different name. It has to be the EXACT bytes
+	// the request sends - hashing a re-serialised copy would hash something else.
+	const body = new TextEncoder().encode(JSON.stringify({ name: asked }));
+	const url = new URL(`${API_BASE}/api/patron/nip05`, location.href).toString();
+	const authorization = await nip98Header({ url, method: "POST", bytes: body, sk: identity.sk });
+	const res = await fetch(url, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", Authorization: authorization },
+		body,
+	});
+	const out = await res.json().catch(() => ({ status: "failed" }));
+	// A 429 comes from the ip bucket in front of the endpoint, not from
+	// patrons.rename, so it carries no status of its own and would otherwise fall
+	// through to "couldn't change that right now" - which reads as a fault and sends
+	// someone retrying immediately, which is the one thing that cannot help.
+	if (res.status === 429) out.status = "throttled";
+	return out;
+}
+
+// what the api says this key is: { patron, name, domain } or null when it can't say
+async function fetchPatronOf(pk) {
+	try {
+		const res = await fetch(`${API_BASE}/api/patron?pubkey=${pk}`, { cache: "no-store" });
+		return res.ok ? await res.json() : null;
+	} catch {
+		return null;
+	}
+}
+
 async function renamePatronNip05() {
 	if (patronBusy || !patronState) return;
 	const asked = cleanNip05Name(patronName.value);
@@ -8125,23 +8157,7 @@ async function renamePatronNip05() {
 	patronName.disabled = true;
 	setPatronStatus(t("settings.patron_working"));
 	try {
-		// The body is signed over, not just the url, so a proof captured for one rename
-		// cannot be replayed to ask for a different name. It has to be the EXACT bytes
-		// the request sends - hashing a re-serialised copy would hash something else.
-		const body = new TextEncoder().encode(JSON.stringify({ name: asked }));
-		const url = new URL(`${API_BASE}/api/patron/nip05`, location.href).toString();
-		const authorization = await nip98Header({ url, method: "POST", bytes: body, sk: identity.sk });
-		const res = await fetch(url, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", Authorization: authorization },
-			body,
-		});
-		const out = await res.json().catch(() => ({ status: "failed" }));
-		// A 429 comes from the ip bucket in front of the endpoint, not from
-		// patrons.rename, so it carries no status of its own and would otherwise fall
-		// through to "couldn't change that right now" - which reads as a fault and sends
-		// someone retrying immediately, which is the one thing that cannot help.
-		if (res.status === 429) out.status = "throttled";
+		const out = await postPatronRename(asked);
 		const said = patronReplyFor(out, asked);
 		setPatronStatus(said.text, said.kind);
 		if (out.ok) {
@@ -27070,21 +27086,24 @@ const COMMANDS = [
 		},
 	},
 	{
-		// Buy a nip-05 identity. LOCAL on purpose, and that is the whole feature.
+		// A nip-05 identity for a zap. LOCAL on purpose, and that is the whole feature.
 		//
 		// This was !donate on the global bot, reachable from any client on the network.
-		// A patron identity is bound to the pubkey that pays for it, and native bitchat
+		// A patron identity is bound to the pubkey that asks for it, and native bitchat
 		// mints a burner key, discards the old one, and offers no way to export an
-		// nsec - so somebody buying from there got an identity attached to a key that
-		// was gone by the time it settled, and nothing to import anywhere. No warning
-		// makes that safe; the command simply had to stop existing where the key does
-		// not survive. Here, the buyer has a key they can keep and export.
+		// nsec - so the identity outlived the only key that could ever use it. Here, the
+		// key is one you can keep and export.
 		//
-		// The OUTPUT still goes to the channel as their ".bot", which keeps the part
-		// that was right about the old arrangement: the invoice is public, so anyone
-		// present can see what is happening and settle it - a donation can be a gift.
+		// It is a ZAP of the operator now, not an invoice from our own server. The zap
+		// request is signed by your key and carries the name you want; the operator's
+		// lightning service publishes a receipt once it is paid, and the api, watching
+		// for those, makes you a patron. The money never passes through glub.
+		//
+		// The invoice still goes to the channel as your ".bot", so anyone present can
+		// pay it: a donation can be a gift, and the identity still goes to the key that
+		// signed the request.
 		name: "donate",
-		async run() {
+		async run(arg) {
 			if (!focusedGeo) {
 				appendSystem(t("system.needs_channel"));
 				return;
@@ -27094,51 +27113,114 @@ const COMMANDS = [
 				return;
 			}
 			appendSystem(t("system.donate_asking"));
-			let out;
+			let cfg = null;
 			try {
-				// Signed over the body, not just the url, the way the rename is: the
-				// pubkey that signs is the pubkey the identity gets issued to, so this
-				// is the correctness condition and not merely authentication.
-				const body = new TextEncoder().encode(JSON.stringify({ name: name || "", geo: focusedGeo }));
-				const url = new URL(`${API_BASE}/api/patron/invoice`, location.href).toString();
-				const authorization = await nip98Header({ url, method: "POST", bytes: body, sk: identity.sk });
-				const res = await fetch(url, {
-					method: "POST",
-					headers: { "Content-Type": "application/json", Authorization: authorization },
-					body,
-				});
-				out = await res.json().catch(() => ({ status: "failed" }));
-				// a 429 is the bucket in front of the endpoint, which carries no status
-				// of its own and would otherwise read as a fault
-				if (res.status === 429) out.status = "throttled";
-			} catch {
-				out = { status: "failed" };
-			}
-			const domain = out.domain || "glub.chat";
-			if (out.status === "already" || out.status === "identified") {
-				appendSystem(t("system.donate_have", { id: `${out.name}@${domain}` }));
-				return;
-			}
-			if (out.status === "unconfigured") {
-				appendSystem(t("system.donate_off"));
-				return;
-			}
-			if (out.status === "throttled") {
+				const res = await fetch(`${API_BASE}/api/patron/donate`, { cache: "no-store" });
+				cfg = res.status === 429 ? { status: "throttled" } : await res.json();
+			} catch {}
+			if (cfg?.status === "throttled") {
 				appendSystem(t("system.donate_throttled"));
 				return;
 			}
-			if (!out.invoice?.bolt11) {
+			if (!cfg?.ok) {
+				appendSystem(t(cfg?.status === "unconfigured" ? "system.donate_off" : "system.donate_failed"));
+				return;
+			}
+			const domain = cfg.domain || "glub.chat";
+			const pk = String(identity.pk || "").toLowerCase();
+			const was = await fetchPatronOf(pk);
+			// the name asked for: what was typed after /donate, or your chat name
+			const wanted = cleanNip05Name(String(arg || "").trim() || name || "");
+			const tags = [];
+			if (wanted) tags.push(["nip05", wanted]);
+			// where to say thank you; a named channel is not a place, and stays out of it
+			if (/^[0-9b-hjkmnp-z]{1,12}$/.test(focusedGeo)) tags.push(["g", focusedGeo]);
+			let r;
+			try {
+				r = await zapInvoice({
+					address: cfg.address,
+					sats: Number(cfg.sats),
+					pubkey: cfg.pubkey,
+					relays: cfg.relays || [],
+					comment: `${domain} patron`,
+					sign: (ev) => signNostrEvent(ev, identity.sk),
+					extraTags: tags,
+				});
+			} catch {
 				appendSystem(t("system.donate_failed"));
 				return;
 			}
-			const mins = Math.max(1, Math.round((out.invoice.expires_at - Math.floor(Date.now() / 1000)) / 60));
-			const lead =
-				out.status === "reused"
-					? t("system.donate_open", { mins })
-					: t("system.donate_new", { sats: out.invoice.amount_sats, domain, mins });
+			// an address that takes payments but not zaps would be paid and publish no
+			// receipt - money for nothing, which is exactly what this must never ask for
+			if (!r.zap) {
+				appendSystem(t("system.donate_off"));
+				return;
+			}
+			const lead = was?.patron
+				? t("system.donate_thanks", { sats: cfg.sats, id: `${was.name}@${domain}` })
+				: t("system.donate_new", { sats: cfg.sats, domain });
 			// the bolt11 alone on its own line: glub renders a bare invoice as a
 			// tappable pay chip, and anything else gets something clean to copy
-			transmit(`${lead}:\n\n${out.invoice.bolt11}\n\n${t("system.donate_tail")}`, focusedGeo, botName());
+			transmit(`${lead}:\n\n${r.invoice}\n\n${t("system.donate_tail")}`, focusedGeo, botName());
+			if (!was?.patron) watchForPatron(pk, domain);
+		},
+	},
+	{
+		// Your nip-05 on this instance: blank says what it is, a name renames it. The
+		// same rename as the settings row and the bot's !nip05 - one implementation on
+		// the server, three doors onto it.
+		name: "nip05",
+		async run(arg) {
+			if (!apiAvailable) {
+				appendSystem(t("system.donate_no_api"));
+				return;
+			}
+			const pk = String(identity.pk || "").toLowerCase();
+			const asked = cleanNip05Name(arg);
+			if (!String(arg || "").trim()) {
+				const now = await fetchPatronOf(pk);
+				if (now?.patron) appendSystem(t("system.nip05_is", { id: `${now.name}@${now.domain}` }));
+				else appendSystem(t("system.nip05_none"));
+				return;
+			}
+			if (!asked) {
+				appendSystem(t("settings.patron_invalid"));
+				return;
+			}
+			let out;
+			try {
+				out = await postPatronRename(asked);
+			} catch {
+				out = { status: "failed" };
+			}
+			appendSystem(patronReplyFor(out, asked).text);
+			if (out.ok) syncPatronRow();
+		},
+	},
+	{
+		// Make somebody a patron without a zap, or take it away. Admin only; the api
+		// decides, the "*" in /help is only a hint (see the censor command below).
+		name: "patron",
+		admin: true,
+		async run(arg) {
+			const [who, wanted = ""] = String(arg || "").trim().split(/\s+/);
+			if (!who) {
+				appendSystem(t("system.patron_usage"));
+				return;
+			}
+			await postAdminPatron("grant", who, cleanNip05Name(wanted));
+		},
+	},
+	{
+		name: "unpatron",
+		admin: true,
+		async run(arg) {
+			const who = String(arg || "").trim();
+			if (!who) {
+				appendSystem(t("system.unpatron_usage"));
+				return;
+			}
+			await postAdminPatron("revoke", who, "");
 		},
 	},
 	{
@@ -28102,6 +28184,81 @@ const COMMANDS = [
 // those are identical: 401 and 403 are different problems wearing the same shape, and
 // the last time two commands each owned a copy of that handling one of them drifted.
 // See the /censor path, whose wording these reuse - nothing in them is about censoring.
+// After /donate: the zap lands whenever somebody pays it, and the api grants the
+// name the moment it sees the receipt. Asked every few seconds for a while, so the
+// person who typed /donate is told without having to ask; quietly given up after
+// that, because an invoice nobody pays is not an error.
+let patronWatch = 0;
+function watchForPatron(pk, domain) {
+	const run = ++patronWatch;
+	const until = Date.now() + 20 * 60_000;
+	const tick = async () => {
+		if (run !== patronWatch || pk !== String(identity.pk || "").toLowerCase() || Date.now() > until) return;
+		const now = await fetchPatronOf(pk);
+		if (run !== patronWatch) return;
+		if (now?.patron) {
+			appendSystem(t("system.donate_done", { id: `${now.name}@${now.domain || domain}` }), SYSTEM_TTL_LONG_MS);
+			syncPatronRow();
+			return;
+		}
+		setTimeout(tick, 6000);
+	};
+	setTimeout(tick, 6000);
+}
+
+async function postAdminPatron(action, who, wanted) {
+	if (!apiAvailable) {
+		appendSystem(t("system.censor_no_api"));
+		return;
+	}
+	// an npub, an nprofile, hex, or @name for somebody on screen (see resolvePerson)
+	const found = resolvePerson(who);
+	const pubkey = typeof found === "string" && /^[0-9a-f]{64}$/.test(found) ? found : "";
+	if (!pubkey) {
+		appendSystem(t("system.patron_bad_key"));
+		return;
+	}
+	let out;
+	try {
+		const body = new TextEncoder().encode(JSON.stringify({ action, pubkey, name: wanted }));
+		const url = new URL(`${API_BASE}/api/admin/patron`, location.href).toString();
+		const authorization = await nip98Header({ url, method: "POST", bytes: body, sk: identity.sk });
+		const res = await fetch(url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", Authorization: authorization },
+			body,
+		});
+		out = await res.json().catch(() => ({ status: "failed" }));
+		if (res.status === 401) out.status = "unverified";
+		else if (res.status === 403) out.status = "forbidden";
+	} catch {
+		out = { status: "failed" };
+	}
+	const id = `${out.name}@${out.domain || "glub.chat"}`;
+	switch (out.status) {
+		case "unverified":
+			return appendSystem(t("system.censor_unverified"));
+		case "forbidden":
+			return appendSystem(t("system.censor_forbidden"));
+		case "bad-pubkey":
+			return appendSystem(t("system.patron_bad_key"));
+		case "granted":
+			return appendSystem(t("system.patron_granted", { id }));
+		case "renamed":
+			return appendSystem(t("system.patron_renamed", { id, previous: out.previous }));
+		case "already":
+			return appendSystem(t("system.patron_already", { id }));
+		case "taken":
+			return appendSystem(t("system.patron_taken", { name: out.name || wanted }));
+		case "revoked":
+			return appendSystem(t("system.patron_revoked", { id }));
+		case "absent":
+			return appendSystem(t("system.patron_absent"));
+		default:
+			return appendSystem(t("system.patron_failed"));
+	}
+}
+
 async function postRelayBlacklist(action, relay) {
 	if (!apiAvailable) {
 		appendSystem(t("system.censor_no_api"));

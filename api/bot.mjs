@@ -1189,13 +1189,13 @@ export function createBot({
 		pruneShouts();
 	}
 
-	// called by the patron sweep when an invoice settles. The thank-you goes back to
-	// the channel the donation was asked for in, which is also the channel that
-	// watched them decide to do it.
-	function announcePatron(patron, invoice) {
-		if (!patron || !invoice?.geohash) return;
-		const who = invoice.name ? ` @${invoice.name}` : "";
-		announce(`thank you${who}. you're a patron: ${nip05Of(patron.name)}. !nip05 <name> to change it`, invoice.geohash);
+	// called by the zap watcher when a zap makes somebody a patron. The thank-you goes
+	// to the channel /donate was typed in (the zap request's g tag), which is also the
+	// channel that watched them decide to do it. A zap from another client has no
+	// channel, and gets no announcement.
+	function announcePatron(patron, zap) {
+		if (!patron || !zap?.geohash) return;
+		announce(`thank you. you're a patron: ${nip05Of(patron.name)}. !nip05 <name> to change it`, zap.geohash);
 	}
 
 	// --- commands ------------------------------------------------------------
@@ -2709,15 +2709,13 @@ export function createBot({
 		// anywhere. There is no message that makes that safe: the command was offered
 		// exactly where it could not be used.
 		//
-		// So buying moved to /donate on the web client, where there is a key you can
-		// keep and export, over a NIP-98 endpoint that proves the buyer holds it. The
-		// output still goes to the channel as the buyer's ".bot", so the invoice is
-		// still public and anyone present can still settle it for somebody else -
-		// which was the good part of having it here.
+		// So it moved to /donate on the web client, where there is a key you can keep
+		// and export. It is a zap now: the zap request is signed by that key, and the
+		// receipt names it, so the identity goes to the key that asked.
 		//
 		// !nip05 stays. Renaming an identity you already hold is safe from anywhere:
 		// it needs a signature from a key that, by definition, already bought one.
-		...(patrons?.configured
+		...(patrons
 			? [
 					{
 						name: "nip05",
