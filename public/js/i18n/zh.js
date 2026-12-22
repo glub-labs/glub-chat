@@ -121,6 +121,8 @@ export default {
 		profiles_label: "nostr 资料",
 		retro_label: "复古终端",
 		theme_sound_label: "主题音效",
+		desktop_label: "桌面布局",
+		desktop_description: "在宽屏上并排显示地图、聊天和其他内容的面板。关闭后任何尺寸都使用手机布局。",
 		splash_label: "启动画面",
 		splash_description: "应用启动时短暂显示的 glub 图片。关闭后直接进入聊天。下次打开 glub 时生效。",
 		theme_label: "主题",

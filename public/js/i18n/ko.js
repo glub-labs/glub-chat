@@ -126,6 +126,8 @@ export default {
 		profiles_label: "nostr 프로필",
 		retro_label: "레트로 터미널",
 		theme_sound_label: "테마 사운드",
+		desktop_label: "데스크톱 레이아웃",
+		desktop_description: "넓은 화면에서 지도, 채팅, 그 밖의 패널을 나란히 열어 둬요. 끄면 모든 크기에서 휴대폰 레이아웃을 써요.",
 		splash_label: "시작 화면",
 		splash_description: "앱이 시작될 때 잠깐 보이는 glub 그림. 끄면 바로 채팅으로 들어가요. 다음에 glub을 열 때부터 적용돼요.",
 		theme_label: "테마",

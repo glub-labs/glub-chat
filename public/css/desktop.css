@@ -1,0 +1,215 @@
+/* THE DESKTOP - glub as tiles, on screens with room (see js/ui/desktop.js).
+
+   Loaded with a media query, and every rule sits under html.desk, so a phone is never
+   touched by any of it. The chat column is not restyled here: it is the same column,
+   given side padding, and the panels are pinned into what that leaves.
+
+   FOR THEMES. Set these tokens on html[data-theme="..."] in the theme's own file and
+   the whole desktop follows; nothing below names a colour. The defaults derive from
+   the palette every theme already supplies, so an unstyled theme still looks right. */
+html.desk {
+	/* the look */
+	--desk-bg: transparent; /* behind the tiles; clear, so a theme's scenery shows */
+	--desk-win-bg: transparent; /* the chat's tile */
+	--desk-pane-bg: var(--bg); /* the panels' tiles */
+	--desk-edge: var(--chrome-border-strong);
+	--desk-edge-focus: var(--accent); /* the tile you are typing in */
+	--desk-radius: 0px;
+	--desk-shadow: none;
+	--desk-bar-bg: var(--chrome-bg);
+	--desk-bar-fg: var(--accent);
+	--desk-task-on: color-mix(in srgb, var(--accent) 16%, transparent);
+	/* the measurements */
+	--desk-gap: 8px;
+	--desk-bar-h: 40px;
+	--desk-map-w: clamp(300px, 27vw, 560px);
+	--desk-side-w: clamp(360px, 29vw, 540px);
+
+	/* worked out from those: how far the chat stands in from each side */
+	--desk-l: var(--desk-gap);
+	--desk-r: var(--desk-gap);
+	--desk-b: calc(var(--desk-bar-h) + var(--desk-gap));
+}
+html.desk.deskMap {
+	--desk-l: calc(var(--desk-map-w) + 2 * var(--desk-gap));
+}
+html.desk.deskSide {
+	--desk-r: calc(var(--desk-side-w) + 2 * var(--desk-gap));
+}
+
+/* the default theme: a faint grid under black tiles, so the gaps read as a desktop */
+html.desk[data-theme="cyberpunk-2077"] {
+	--desk-bg:
+		linear-gradient(color-mix(in srgb, var(--accent) 7%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
+		linear-gradient(90deg, color-mix(in srgb, var(--accent) 7%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
+		color-mix(in srgb, var(--accent) 5%, #050308);
+	--desk-win-bg: var(--bg);
+}
+
+html.desk #app {
+	box-sizing: border-box;
+	padding: var(--desk-gap) var(--desk-r) var(--desk-b) var(--desk-l);
+	background: var(--desk-bg);
+	isolation: isolate; /* so the frame can sit behind the chat but above this */
+}
+
+/* the chat's tile: drawn behind the column rather than around it, so not one element
+   of the chat has to know it is in a window */
+html.desk .deskFrame {
+	display: block;
+	position: absolute;
+	inset: var(--desk-gap) var(--desk-r) var(--desk-b) var(--desk-l);
+	z-index: -1;
+	background: var(--desk-win-bg);
+	outline: 1px solid var(--desk-edge);
+	border-radius: var(--desk-radius);
+	box-shadow: var(--desk-shadow);
+	pointer-events: none;
+}
+html.desk #app:has(> #composerWrap:focus-within) > .deskFrame {
+	outline-color: var(--desk-edge-focus);
+}
+
+/* --- the panels' tiles -----------------------------------------------------------
+   `#app >` is there to outrank the panels' own id rules, which place each of them
+   over the whole screen. */
+html.desk #app > #mapGate,
+html.desk #app > .gate.deskPane {
+	position: absolute;
+	inset: var(--desk-gap) auto var(--desk-b) auto;
+	width: auto;
+	height: auto;
+	padding: 0 14px;
+	background: var(--desk-pane-bg);
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	outline: 1px solid var(--desk-edge);
+	border-radius: var(--desk-radius);
+	box-shadow: var(--desk-shadow);
+	overflow: hidden;
+	animation: none;
+}
+html.desk #app > #mapGate {
+	left: var(--desk-gap);
+	width: var(--desk-map-w);
+	box-sizing: border-box;
+	z-index: 10;
+}
+html.desk #app > .gate.deskPane {
+	right: var(--desk-gap);
+	width: var(--desk-side-w);
+	box-sizing: border-box;
+	z-index: 100; /* raised in the order they open, from js; popups stay above at 1000 */
+}
+html.desk #app > .gate.deskPane:focus-within,
+html.desk #app > #mapGate:focus-within {
+	outline-color: var(--desk-edge-focus);
+}
+/* the panels rise into place on a phone; a tile that is already there just changes */
+html.desk .deskPane.show :is(.gateCard, .gateCardWrap, .usersPanel, .notesPanel, .settingsPanel) {
+	animation: none;
+}
+
+/* one title bar for every tile, the height and voice of the chat's own topbar */
+html.desk :is(#mapGate, .deskPane) .usersHeader {
+	margin: 0 -14px;
+	padding: 10px 12px;
+	min-height: 17px;
+	border-bottom: 1px solid var(--chrome-border);
+	font-size: calc(13px * var(--font-scale, 1));
+	letter-spacing: 0.08em;
+	text-shadow: var(--glow);
+}
+html.desk .deskPane :is(.usersPanel, .notesPanel, .settingsPanel, .dmPanel) {
+	max-width: none;
+}
+
+html.desk #mapGate .mapPanel {
+	max-width: none;
+	width: 100%;
+	height: 100%;
+	padding: 0 0 10px;
+	border: 0;
+	background: none;
+}
+
+/* --- things placed against the whole window, brought in to the chat's tile ------- */
+html.desk .pillStack {
+	right: calc(var(--desk-r) + 12px);
+	z-index: 20;
+}
+html.desk .channelsView {
+	inset: var(--desk-gap) var(--desk-r) var(--desk-b) var(--desk-l);
+	z-index: 20;
+}
+html.desk #historyHint {
+	left: var(--desk-l);
+	right: var(--desk-r);
+}
+
+/* --- the bar --------------------------------------------------------------------- */
+html.desk .deskBar {
+	position: absolute;
+	inset: auto 0 0 0;
+	height: var(--desk-bar-h);
+	box-sizing: border-box;
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 0 12px 0 var(--desk-gap);
+	background: var(--desk-bar-bg);
+	border-top: 1px solid var(--desk-edge);
+	color: var(--desk-bar-fg);
+	font-size: calc(12px * var(--font-scale, 1));
+	letter-spacing: 0.06em;
+	white-space: nowrap;
+}
+.deskTasks {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	gap: 6px;
+	overflow: hidden;
+}
+.deskTask {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 26px;
+	padding: 0 11px;
+	border: 1px solid var(--chrome-border);
+	border-radius: var(--desk-radius);
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	letter-spacing: inherit;
+	cursor: pointer;
+}
+.deskTask:hover {
+	color: var(--desk-bar-fg);
+	border-color: var(--desk-edge);
+}
+.deskTask.open {
+	color: var(--desk-bar-fg);
+	border-color: var(--desk-edge);
+}
+.deskTask.front {
+	background: var(--desk-task-on);
+}
+.deskTask:focus-visible {
+	outline: 1px solid var(--desk-edge-focus);
+	outline-offset: 1px;
+}
+.deskBadge {
+	color: var(--geo);
+	font-weight: var(--font-bold-weight);
+}
+.deskReadout {
+	color: var(--muted);
+}
+.deskClock {
+	font-weight: var(--font-bold-weight);
+	font-variant-numeric: tabular-nums;
+	text-shadow: var(--glow);
+}

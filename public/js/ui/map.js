@@ -174,6 +174,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	let pings = []; // { lon, lat, born } expanding ripples where a message just landed
 	const PING_MS = 1700; // a ping's ripple lives this long, then it's pruned
 	let raf = null, running = false;
+	let idleFps = 0; // 0 = every frame
 	let lastInteract = 0;
 	let hoverGeo = null; // cell under the pointer (for the label/pick affordance)
 	// THE CROSSHAIR. The selection is always the cell under the middle of the view,
@@ -1815,7 +1816,14 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	function frame() {
 		if (!running) return;
 		const now = performance.now();
-		const dt = lastFrameAt ? Math.min(1 / 30, Math.max(0, (now - lastFrameAt) / 1000)) : 0;
+		// left alone in a desktop tile, the globe only idles: draw it less often, and go
+		// back to every frame the moment it is touched or has somewhere to go
+		const idle = idleFps > 0 && !motion && !drag && pointers.size === 0 && now - lastInteract > 2500;
+		if (idle && now - lastFrameAt < 1000 / idleFps - 4) {
+			raf = requestAnimationFrame(frame);
+			return;
+		}
+		const dt = lastFrameAt ? Math.min(idle ? 1 / 10 : 1 / 30, Math.max(0, (now - lastFrameAt) / 1000)) : 0;
 		lastFrameAt = now;
 		// the view moving on its own counts as being handled: the idle spin waits until
 		// a tap's ease, a fling or a level step has finished and the globe sits still
@@ -1940,6 +1948,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		if (o.spin !== undefined) optSpin = !!o.spin;
 		if (o.crosshair !== undefined) optCrosshair = !!o.crosshair;
 		if (o.labels !== undefined) optLabels = !!o.labels;
+		if (o.idleFps !== undefined) idleFps = Number(o.idleFps) || 0;
 		if (Number.isFinite(o.spinSpeed)) spinDegPerSec = Math.max(-90, Math.min(90, o.spinSpeed));
 	}
 

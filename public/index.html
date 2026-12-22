@@ -168,6 +168,8 @@
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
 		<link rel="stylesheet" href="/css/style.css?v=155" />
+		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
+		<link rel="stylesheet" href="/css/desktop.css?v=1" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
 		     motion). Written by the parser, straight after style.css, so it is
 		     render-blocking exactly as style.css is and the first frame is already
@@ -250,6 +252,11 @@
 				if (mapOnly && q.has("transparent")) document.documentElement.classList.add("mapTransparent");
 				if (mapOnly || localStorage.getItem("glub_splash") === "false") document.documentElement.classList.add("noSplash");
 				else document.documentElement.classList.add("splashing");
+				// the tiled desktop (js/ui/desktop.js): claimed here so the chat is laid out
+				// as a tile from the first frame. A wide screen with a real pointer - a
+				// tablet, however wide, keeps the touch layout.
+				window.GLUB_DESK_QUERY = "(min-width: 1100px) and (min-height: 560px) and (hover: hover) and (pointer: fine)";
+				if (!mapOnly && localStorage.getItem("glub_desktop") !== "false" && matchMedia(window.GLUB_DESK_QUERY).matches) document.documentElement.classList.add("desk");
 			} catch (e) {}
 		</script>
 		<div id="splash" aria-hidden="true"><img src="/splash.webp" alt="" decoding="async" fetchpriority="high" /></div>
@@ -586,6 +593,13 @@
 						<label class="settingRow" data-desc="settings.wotlabels_description" for="wotLabelsToggle">
 							<span data-i18n="settings.wotlabels_label">wot labels</span>
 							<input id="wotLabelsToggle" type="checkbox" class="assistCheck" />
+							<span class="toggleVisual" aria-hidden="true"></span>
+						</label>
+
+						<!-- the tiled desktop layout. Only offered where it could apply. -->
+						<label id="desktopRow" class="settingRow" data-desc="settings.desktop_description" for="desktopToggle" hidden>
+							<span data-i18n="settings.desktop_label">desktop layout</span>
+							<input id="desktopToggle" type="checkbox" class="assistCheck" />
 							<span class="toggleVisual" aria-hidden="true"></span>
 						</label>
 
@@ -1932,6 +1946,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=263"></script>
+		<script type="module" src="/js/app.js?v=264"></script>
 	</body>
 </html>

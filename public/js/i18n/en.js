@@ -116,6 +116,8 @@ export default {
 		profiles_label: "nostr profiles",
 		retro_label: "retro terminal",
 		theme_sound_label: "theme sounds",
+		desktop_label: "desktop layout",
+		desktop_description: "on a wide screen, keep the map, the chat and a panel for everything else open side by side. off uses the phone layout at every size.",
 		splash_label: "splash screen",
 		splash_description: "the glub art shown for a moment while the app starts. off goes straight to the chat. takes effect the next time you open glub.",
 		wotlabels_label: "whitelist labels",

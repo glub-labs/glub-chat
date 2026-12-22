@@ -120,6 +120,8 @@ export default {
 		profiles_label: "nostr प्रोफ़ाइल",
 		retro_label: "रेट्रो टर्मिनल",
 		theme_sound_label: "थीम ध्वनियाँ",
+		desktop_label: "डेस्कटॉप लेआउट",
+		desktop_description: "चौड़ी स्क्रीन पर नक्शा, चैट और बाकी सबके लिए एक पैनल साथ-साथ खुले रहते हैं। बंद करने पर हर आकार में फ़ोन वाला लेआउट रहेगा।",
 		splash_label: "स्प्लैश स्क्रीन",
 		splash_description: "ऐप शुरू होते समय पल भर दिखने वाली glub तस्वीर। बंद करने पर सीधे चैट खुलती है। अगली बार glub खोलने पर लागू होगा।",
 		theme_label: "थीम",

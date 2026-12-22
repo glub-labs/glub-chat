@@ -60,6 +60,7 @@ import { normalizeReaction as normalizeNoteReaction, reactionTarget as noteReact
 import { findRefs } from "./nostr/refs.js";
 import { verifyNip05, verifyLightningAddress } from "./nostr/verify.js";
 import { zapInvoice, addressUrl } from "./nostr/zap.js";
+import { createDesktop } from "./ui/desktop.js";
 import { fetchAuthorPage, describe as describeHistory, HISTORY_PAGE } from "./nostr/history.js";
 import { parseZapReceipt, fetchZapReceipts, noteZapFilters, compactSats, ZAP_RECEIPT_KIND } from "./nostr/zapReceipts.js";
 import { claimOwner, claimNameOf, loadCachedClaims, refreshClaims, flushClaims, REFRESH_MS as CLAIMS_REFRESH_MS } from "./nostr/nameclaim.js";
@@ -1225,6 +1226,8 @@ const themeSoundRow = document.getElementById("themeSoundRow");
 const themeSoundToggle = document.getElementById("themeSoundToggle");
 const wotLabelsToggle = document.getElementById("wotLabelsToggle");
 const splashToggle = document.getElementById("splashToggle");
+const desktopRow = document.getElementById("desktopRow");
+const desktopToggle = document.getElementById("desktopToggle");
 const fontSelect = document.getElementById("fontSelect");
 const localTranslateToggle = document.getElementById("localTranslateToggle");
 const autoTranslateToggle = document.getElementById("autoTranslateToggle");
@@ -2441,6 +2444,37 @@ function setSplashEnabled(on) {
 	} catch {}
 }
 
+// The tiled desktop layout (js/ui/desktop.js). On by default where the screen has room;
+// the key is also read by the inline script in index.html, before first paint.
+const STORAGE_DESKTOP_KEY = "glub_desktop";
+function getDesktopEnabled() {
+	try {
+		return localStorage.getItem(STORAGE_DESKTOP_KEY) !== "false";
+	} catch {
+		return true;
+	}
+}
+function setDesktopEnabled(on) {
+	try {
+		localStorage.setItem(STORAGE_DESKTOP_KEY, on ? "true" : "false");
+	} catch {}
+}
+let desk = null; // created once the panels it arranges are wired (see THE DESKTOP)
+const DESK_MAP_FPS = 20; // the globe's idle spin, when it is a tile that is always open
+
+// Going to a channel from somewhere else. On a phone everything in front of the chat
+// has to go; on a desktop nothing is in front of it, so the map and the feed stay.
+function clearForChat() {
+	closeChannelNotes();
+	closeUsers();
+	if (!desk?.on) closeMap();
+}
+// the notes sheet, unless it is showing a feed or a person beside the chat
+function closeChannelNotes() {
+	if (desk?.on && authorNotesView) return;
+	closeNotes();
+}
+
 const STORAGE_RETRO_KEY = "glub_retro";
 
 // off by default: the CRT layer is a preference, not the house style, and the plain
@@ -2481,6 +2515,9 @@ function retroActive() {
 // every gate rather than naming the notes one, because the same is true of the
 // geotag window, a profile card opened from a note, and whatever gets built next.
 function mapIsFront() {
+	// a tile beside the chat is not the front of anything, and the CRT layer covers the
+	// whole window
+	if (document.documentElement.classList.contains("desk")) return false;
 	if (!mapGate.classList.contains("show")) return false;
 	for (const g of document.querySelectorAll(".gate.show")) if (g !== mapGate) return false;
 	return true;
@@ -7830,6 +7867,8 @@ function openSettings() {
 	syncThemeSoundRow();
 	wotLabelsToggle.checked = getWotLabelsEnabled();
 	splashToggle.checked = getSplashEnabled();
+	desktopToggle.checked = getDesktopEnabled();
+	desktopRow.hidden = !desk?.possible(); // a phone is never shown a switch that does nothing
 	localTranslateToggle.checked = getLocalTranslateEnabled();
 	// (setting row commented out while auto-translate is switched off - see getAutoTranslate)
 	// autoTranslateToggle.checked = getAutoTranslate();
@@ -10043,8 +10082,7 @@ function openMap({ mode = null, geo = null } = {}) {
 			canvas: mapCanvas,
 			colors: mapColors,
 			onPick: (gh) => {
-				closeMap();
-				closeUsers();
+				clearForChat();
 				focusChannel(gh);
 			},
 			// notes mode: any tap means "show me the notes here" - the sheet opens
@@ -10061,7 +10099,7 @@ function openMap({ mode = null, geo = null } = {}) {
 			// the cell under the crosshair changed: the bar follows it
 			onSelect: (gh) => renderMapSel(gh),
 		});
-		mapInstance.setOptions(mapConfig);
+		mapInstance.setOptions({ ...mapConfig, idleFps: desk?.on ? DESK_MAP_FPS : 0 });
 		if (MAP_ONLY) mapInstance.setOptions({ labels: MAP_ONLY_OPTS.labels, spinSpeed: MAP_ONLY_OPTS.spin || 4.8 });
 	}
 	closeUsers();
@@ -10970,7 +11008,7 @@ function focusGuild(g) {
 	// a fresh room means a fresh scrollback: whatever we'd paged (or run out of) in
 	// the last one says nothing about this one.
 	resetGuildHistory();
-	closeNotes();
+	closeChannelNotes();
 	closeUsers();
 	closeGuildGate();
 	closeNameGate(); // the gate you most likely came in through
@@ -11293,6 +11331,7 @@ function openNotesForGeo(geo) {
 	// size from (see autoGrowComposer)
 	autoGrowComposer(notesInput);
 	notesClient.open(geo);
+	desk?.raise(notesGate); // already up as the feed, perhaps under another panel
 }
 
 function closeNotes() {
@@ -20069,9 +20108,7 @@ actionJoinGeo.addEventListener("click", () => {
 	const geo = actionContext && actionContext.geo;
 	closeActionPopup();
 	if (!geo || !/^[0-9a-z]{1,12}$/.test(geo)) return;
-	closeNotes();
-	closeUsers();
-	closeMap();
+	clearForChat();
 	focusChannel(geo);
 });
 actionNavigate.addEventListener("click", () => {
@@ -20775,6 +20812,10 @@ localTranslateToggle.addEventListener("change", () => {
 
 // takes effect at the next launch: the splash has long gone by the time settings is open
 splashToggle.addEventListener("change", () => setSplashEnabled(splashToggle.checked));
+desktopToggle.addEventListener("change", () => {
+	setDesktopEnabled(desktopToggle.checked);
+	desk?.apply();
+});
 
 wotLabelsToggle.addEventListener("change", () => {
 	// Nothing to repaint: the label is not on screen (settings is), and the next tap of
@@ -21122,6 +21163,56 @@ menuList.addEventListener("click", (e) => {
 });
 nameGateClose.addEventListener("click", closeNameGate);
 
+// --- THE DESKTOP ------------------------------------------------------------------
+// The same panels as tiles beside the chat (js/ui/desktop.js, css/desktop.css). This is
+// only the list of what there is: a new panel is an entry here, a phone needs nothing.
+if (!MAP_ONLY) {
+	const deskTask = (key, gates, close, extra = {}) => ({
+		key,
+		label: () => t(`menu.${key}`),
+		gates,
+		open: () => {
+			MENU_ACTIONS[key].open();
+			navReset(); // from the bar you did not come from anywhere
+			menuReturn = null;
+		},
+		close,
+		...extra,
+	});
+	const feedTask = deskTask("feed", [notesGate], exitNotes, { open: () => (navReset(), openMenuFeed({ push: false })) });
+	const mapTask = deskTask("map", [mapGate], closeMap);
+	desk = createDesktop({
+		app: document.getElementById("app"),
+		enabled: getDesktopEnabled,
+		map: { gate: mapGate, open: mapTask.open, close: closeMap },
+		feed: { gate: notesGate, open: feedTask.open },
+		// everything that is a page. What is left (the message popup, confirmations, the
+		// reaction picker) asks one question and still opens over the whole window.
+		panes: [nameGate, settingsGate, guildGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
+		tasks: [
+			mapTask,
+			feedTask,
+			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread }),
+			deskTask("guilds", [guildGate], closeGuildGate),
+			deskTask("live", [liveGate], closeLive),
+			deskTask("wallet", [walletGate], closeWallet),
+			deskTask("settings", [settingsGate], closeSettings),
+		],
+		clear: () => {
+			addedGate.classList.remove("show");
+			if (profileGate.classList.contains("show")) closeProfileCard();
+			closeUsers();
+			closeNameGate();
+		},
+		readout: () => {
+			const r = liveSource === "assist" ? apiHealth?.relays : null;
+			return `${t("topbar.relays")} ${(r ? r.connected : pool.connectedCount) || "--"}/${(r ? r.monitored : pool.total) || "--"}`.toLowerCase();
+		},
+		onEnter: () => mapInstance?.setOptions({ idleFps: DESK_MAP_FPS }),
+		onLeave: () => mapInstance?.setOptions({ idleFps: 0 }),
+	});
+}
+
 usersClose.addEventListener("click", closeUsers);
 usersGate.addEventListener("click", (e) => {
 	if (e.target === usersGate) closeUsers();
@@ -21222,8 +21313,10 @@ function openMapFromNotesTitle(e) {
 	const el = e.target.closest?.("[data-map-geo]");
 	if (!el) return false;
 	const geo = el.dataset.mapGeo;
-	navReset();
-	closeNotes();
+	if (!desk?.on) {
+		navReset();
+		closeNotes();
+	}
 	openMap({ mode: "notes", geo });
 	return true;
 }
@@ -23978,6 +24071,7 @@ function hideSplash() {
 		openHome();
 		openGuildGate({ name: guildInvite });
 	} else if (!openFromUrl()) openHome();
+	desk?.start();
 	hideSplash();
 	// The watch is for the teleport tag and only runs for a reader who turned location
 	// services on. Started here rather than at module evaluation so that even if it did
@@ -24061,6 +24155,8 @@ function focusChannel(geo) {
 	updateNotesButton();
 	renderTopbar();
 	rerenderTerminal(); // assist mode: focus is just an instant local filter of the buffer
+	// the map beside the chat turns to the room you walked into
+	if (desk?.on && mapGate.classList.contains("show") && /^[0-9b-hjkmnp-z]{1,12}$/.test(geo)) mapInstance?.focusGeohash(geo);
 
 	// assist mode has no client relay READ sockets, so focus is purely a local filter;
 	// pure mode re-subscribes to the channel's nearest relays.
@@ -24084,7 +24180,7 @@ function exitFocus() {
 	// put those mentions back on screen - so there is nothing left to be notified of.
 	clearAllPings();
 	suggest.hide();
-	closeNotes(); // notes are channel-scoped; leaving the channel closes them
+	closeChannelNotes(); // notes are channel-scoped; leaving the channel closes them
 	updatePlaceholder();
 	updateFocusedUserCount();
 	updateNotesButton();
