@@ -225,6 +225,7 @@ import {
 	wlFilterGlobal,
 	wlPillEnabled,
 } from "./core/prefs.js";
+import { FMT_MAX, FORMAT_EXAMPLES, formatTagHtml, getFormatTemplate, renderFormatLine, sanitizeFormatTemplate, setFormatTemplate } from "./core/line-format.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -2206,75 +2207,6 @@ function syncFlairFx() {
 	document.documentElement.classList.toggle("fxOff", !getFlairFxEnabled());
 }
 syncFlairFx(); // before first paint, alongside the theme and the retro class
-
-// --- chat line format template (/format) -------------------------------------
-// Your personal line template: "&"-coded decoration around {name}/{tag}/{msg}
-// placeholders, e.g. "&b[cool]&f<{name}&7{tag}&f> &b» &g{msg}". It rides outbound
-// chat as the `fmt` field of the `glub` tag, so other glub clients render your line
-// while native bitchat keeps the clean plaintext `content`. Persisted, so your
-// look survives reloads.
-const STORAGE_FORMAT_KEY = "glub_format";
-const FMT_MAX = 200; // cap: a template is decoration, not a payload
-
-// Normalize a template from ANY source (yours or a peer's). Newlines collapse to
-// spaces so a template can't spam vertically, and an oversized one is rejected
-// outright rather than truncated (a cut mid-code would render as literal junk).
-function sanitizeFormatTemplate(raw) {
-	const s = String(raw || "").replace(/[\r\n\t]+/g, " ").trim();
-	return s && s.length <= FMT_MAX ? s : "";
-}
-
-function getFormatTemplate() {
-	try {
-		return sanitizeFormatTemplate(localStorage.getItem(STORAGE_FORMAT_KEY) || "");
-	} catch {
-		return "";
-	}
-}
-
-function setFormatTemplate(tpl) {
-	try {
-		if (tpl) localStorage.setItem(STORAGE_FORMAT_KEY, tpl);
-		else localStorage.removeItem(STORAGE_FORMAT_KEY);
-	} catch {}
-}
-
-// a template without an explicit {msg} still has to show the message - append it
-// so "/format &l6ix" reads as "<bold 6ix> the message".
-function normalizeFormatTemplate(tpl) {
-	return tpl.includes("{msg}") ? tpl : `${tpl} {msg}`;
-}
-
-// render a template to html. The template itself goes through renderFormat (so
-// its "&" codes style it and every literal run is escaped), THEN the placeholder
-// tokens are swapped for pre-built safe html. Order matters: substituting first
-// would let renderFormat escape the html we're inserting. The replacement pass is
-// single-shot, so a message that itself contains "{name}" is never re-substituted.
-// shown by a bare "/format", each rendered live so the codes are self-teaching:
-// a decorated full line, a bold-name classic, and the bare-name shorthand (no
-// {msg}, so it gets one appended).
-const FORMAT_EXAMPLES = [
-	"&b[cool]&f<{name}&7{tag}&f> &b» &g{msg}",
-	"&b&l<{name}> &r{msg}",
-	"&l{name}&7{tag}&f: {msg}",
-];
-
-function renderFormatLine(tpl, parts) {
-	// spareEmoji:false - a template is a standing style you chose deliberately, so an
-	// emoji you put IN it is meant to take the color and read as a silhouette. That's
-	// the opposite call from a message, where the codes sit alongside what you're
-	// saying and the emoji should stay itself. See renderFormat.
-	const html = renderFormat(normalizeFormatTemplate(tpl), (s) => escapeHtml(s), { spareEmoji: false });
-	return html.replace(/\{(name|tag|msg)\}/g, (m, key) => (parts[key] != null ? parts[key] : m));
-}
-
-// {tag} keeps its identity-anchor styling inside a template: .tag dims by opacity
-// (not a fixed color), so the key suffix inherits whatever color is active at that
-// point in the template and renders as a dimmer shade of it - the same hierarchy
-// the default <@name#tag> layout has, without overriding the author's color choice.
-function formatTagHtml(tag) {
-	return `<span class="tag">#${escapeHtml(tag)}</span>`;
-}
 
 // --- guilds (password-gated encrypted group chat) ----------------------------
 // A guild is a frequency derived from (name, password) - see nostr/guild.js for the
