@@ -25,16 +25,20 @@ html.desk {
 	--desk-map-w: clamp(300px, 27vw, 560px);
 	--desk-side-w: clamp(360px, 29vw, 540px);
 
+	/* a width the reader dragged to (set from js) wins over the theme's own */
+	--desk-map-fit: var(--desk-map-now, var(--desk-map-w));
+	--desk-side-fit: var(--desk-side-now, var(--desk-side-w));
+
 	/* worked out from those: how far the chat stands in from each side */
 	--desk-l: var(--desk-gap);
 	--desk-r: var(--desk-gap);
 	--desk-b: calc(var(--desk-bar-h) + var(--desk-gap));
 }
 html.desk.deskMap {
-	--desk-l: calc(var(--desk-map-w) + 2 * var(--desk-gap));
+	--desk-l: calc(var(--desk-map-fit) + 2 * var(--desk-gap));
 }
 html.desk.deskSide {
-	--desk-r: calc(var(--desk-side-w) + 2 * var(--desk-gap));
+	--desk-r: calc(var(--desk-side-fit) + 2 * var(--desk-gap));
 }
 
 /* the default theme: a faint grid under black tiles, so the gaps read as a desktop */
@@ -91,13 +95,13 @@ html.desk #app > .gate.deskPane {
 }
 html.desk #app > #mapGate {
 	left: var(--desk-gap);
-	width: var(--desk-map-w);
+	width: var(--desk-map-fit);
 	box-sizing: border-box;
 	z-index: 10;
 }
 html.desk #app > .gate.deskPane {
 	right: var(--desk-gap);
-	width: var(--desk-side-w);
+	width: var(--desk-side-fit);
 	box-sizing: border-box;
 	z-index: 100; /* raised in the order they open, from js; popups stay above at 1000 */
 }
@@ -145,6 +149,56 @@ html.desk .channelsView {
 html.desk #historyHint {
 	left: var(--desk-l);
 	right: var(--desk-r);
+}
+
+/* --- the edges you drag ----------------------------------------------------------
+   Each fills the gap beside the chat, and a little past it, so it is easy to catch.
+   The line down the middle is what shows. */
+html.desk .deskSplit {
+	display: none;
+	position: absolute;
+	top: var(--desk-gap);
+	bottom: var(--desk-b);
+	width: calc(var(--desk-gap) + 6px);
+	z-index: 25;
+	cursor: col-resize;
+	touch-action: none;
+	outline: none;
+}
+html.desk.deskMap .deskSplit[data-side="map"] {
+	display: block;
+	left: calc(var(--desk-gap) + var(--desk-map-fit) - 3px);
+}
+html.desk.deskSide .deskSplit[data-side="side"] {
+	display: block;
+	right: calc(var(--desk-gap) + var(--desk-side-fit) - 3px);
+}
+html.desk .deskSplit::after {
+	content: "";
+	position: absolute;
+	inset: 0 calc(50% - 1px);
+	background: var(--desk-edge-focus);
+	opacity: 0;
+	transition: opacity 0.12s ease;
+}
+html.desk .deskSplit:is(:hover, :focus-visible, .dragging)::after {
+	opacity: 1;
+}
+/* nothing under the pointer reacts, or selects, until the edge is let go */
+html.deskSizing {
+	cursor: col-resize;
+	user-select: none;
+	-webkit-user-select: none;
+}
+html.deskSizing :is(.gate, #terminal, iframe) {
+	pointer-events: none;
+}
+/* measured by js to learn what the theme's own widths come to in pixels */
+html.desk .deskProbe {
+	position: absolute;
+	height: 0;
+	visibility: hidden;
+	pointer-events: none;
 }
 
 /* --- the bar --------------------------------------------------------------------- */

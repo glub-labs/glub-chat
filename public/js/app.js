@@ -2460,6 +2460,7 @@ function setDesktopEnabled(on) {
 	} catch {}
 }
 let desk = null; // created once the panels it arranges are wired (see THE DESKTOP)
+let deskPlace = "chat"; // "chat" | "dm" | "live": the conversation last touched (desktop only)
 const DESK_MAP_FPS = 20; // the globe's idle spin, when it is a tile that is always open
 
 // Going to a channel from somewhere else. On a phone everything in front of the chat
@@ -15263,7 +15264,7 @@ function onSide(type, fn) {
 // message came FROM rather than wherever the reader has since wandered.
 function sideTarget(to) {
 	if (to && (to.geo || to.guild || to.dm || to.live)) return to;
-	if (activeDmPubkey && dmGate.classList.contains("show")) return { dm: activeDmPubkey };
+	if (dmHasTheFloor()) return { dm: activeDmPubkey };
 	if (focusedGuild) return { guild: focusedGuild.freq };
 	if (focusedGeo) return { geo: focusedGeo };
 	return null;
@@ -21200,6 +21201,8 @@ if (!MAP_ONLY) {
 		],
 		clear: () => {
 			addedGate.classList.remove("show");
+			closeGallery();
+			closeGames();
 			if (profileGate.classList.contains("show")) closeProfileCard();
 			closeUsers();
 			closeNameGate();
@@ -21208,9 +21211,21 @@ if (!MAP_ONLY) {
 			const r = liveSource === "assist" ? apiHealth?.relays : null;
 			return `${t("topbar.relays")} ${(r ? r.connected : pool.connectedCount) || "--"}/${(r ? r.monitored : pool.total) || "--"}`.toLowerCase();
 		},
+		focusChat: () => chatInput.focus(),
 		onEnter: () => mapInstance?.setOptions({ idleFps: DESK_MAP_FPS }),
 		onLeave: () => mapInstance?.setOptions({ idleFps: 0 }),
 	});
+	// Which conversation the reader is in: the last one they clicked or typed in. Popups
+	// and pickers opened from it change nothing, so they act on the place they came from.
+	const notePlace = (e) => {
+		const el = e.target;
+		if (!(el instanceof Element)) return;
+		if (dmGate.contains(el)) deskPlace = "dm";
+		else if (liveGate.contains(el)) deskPlace = "live";
+		else if (el.closest("#terminal, #composerWrap, #topbar")) deskPlace = "chat";
+	};
+	document.addEventListener("pointerdown", notePlace, true);
+	document.addEventListener("focusin", notePlace, true);
 }
 
 usersClose.addEventListener("click", closeUsers);
@@ -24482,6 +24497,12 @@ function mountMediaUi(inDm, inLive = false) {
 function inDmThread() {
 	return !!(activeDmPubkey && dmGate.classList.contains("show"));
 }
+// Is an open thread where things sent now belong? On a phone it covers the room, so it
+// always is. On a desktop the room is right beside it with a composer of its own, and
+// guessing wrong would post something private in public - so it is the one last touched.
+function dmHasTheFloor() {
+	return inDmThread() && (!desk?.on || deskPlace === "dm");
+}
 
 // the "+" shows wherever you have a destination - a channel, a guild, or a DM
 // thread. Each composer owns its own button; whichever is showing is the one that
@@ -24493,7 +24514,7 @@ function inDmThread() {
 // upload exactly as well as one on assist. The gate outlived the reason for it.
 function syncMediaBtn() {
 	const dm = inDmThread();
-	mediaBtn.hidden = dm || !(focusedGeo || focusedGuild);
+	mediaBtn.hidden = (dm && !desk?.on) || !(focusedGeo || focusedGuild);
 	dmMediaBtn.hidden = !dm;
 	// don't leave the "+" menu orphaned when the button it belongs to goes away
 	if (mediaBtn.hidden && dmMediaBtn.hidden) toggleMediaMenu(false);
@@ -24535,10 +24556,10 @@ function currentSendTarget() {
 	// the DM panel OVERLAYS whatever channel or guild you were in - focusedGeo and
 	// focusedGuild are both still set underneath it - so it has to be tested first or
 	// an upload started from a DM would land in the room behind it.
-	if (activeDmPubkey && dmGate.classList.contains("show")) return { dm: activeDmPubkey };
+	if (dmHasTheFloor()) return { dm: activeDmPubkey };
 	// a stream's room, while its chat is what you are looking at: the live page sits over
 	// the feed the same way, so it is tested before the channel underneath it too
-	if (liveGate.classList.contains("show") && liveRoomAddress && liveTab === "chat") return { live: liveRoomAddress };
+	if (liveGate.classList.contains("show") && liveRoomAddress && liveTab === "chat" && (!desk?.on || deskPlace === "live")) return { live: liveRoomAddress };
 	if (focusedGuild) return { guildFreq: focusedGuild.freq, name: focusedGuild.name };
 	if (focusedGeo) return { geo: focusedGeo };
 	return null;
@@ -24869,13 +24890,13 @@ async function startVoiceRecording({ toNotes = false } = {}) {
 		appendSystem(t("system.voice_unsupported"));
 		return;
 	}
+	recTarget = currentSendTarget(); // bind destination before the permission prompt (see uploadAndQueue)
 	try {
 		recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
 	} catch {
 		appendSystem(t("system.voice_denied"));
 		return;
 	}
-	recTarget = currentSendTarget(); // bind destination at start (see uploadAndQueue)
 	recToNotes = toNotes;
 	if (toNotes) {
 		const row = document.querySelector(".notesInputRow");
@@ -26416,7 +26437,12 @@ async function curatedSet() {
 	return [...new Set([...(mine || []), ...(curated || [])])].filter((pk) => !isBlocked(pk)).slice(0, CURATED_MAX);
 }
 
+// Opened from a thread or a stream's room, a pick belongs there, even if the reader has
+// since clicked in the chat beside it (a desktop shows both).
+let galleryTarget = null;
 function openGallery() {
+	const from = currentSendTarget();
+	galleryTarget = desk?.on && (from?.dm || from?.live) ? from : null;
 	// shown BEFORE the fit pass: a hidden gate measures every cell as zero-width, and
 	// a scale computed from that comes out as 1 for everything - which looks exactly
 	// like a tile that didn't need scaling.
@@ -26516,24 +26542,27 @@ function galleryPick(key) {
 	// reproduces the colors rather than a flattened copy. transmit() re-splits it
 	// into stripped content + rich tag on the way out, exactly as if it were typed.
 	const text = item.kind === "text" && item.rich ? item.rich : item.text;
-	deliverToTarget(currentSendTarget(), item.kind === "image" ? `[image] ${item.url}` : text);
+	deliverToTarget(galleryTarget || currentSendTarget(), item.kind === "image" ? `[image] ${item.url}` : text);
 }
 
 // each composer's "+" mounts the shared menu next to itself before opening it
+function openMediaMenuAt(...where) {
+	const from = mediaMenu.parentNode;
+	mountMediaUi(...where);
+	// open at one composer and asked for at another: it moves there, still open
+	toggleMediaMenu(mediaMenu.parentNode !== from ? true : undefined);
+}
 mediaBtn.addEventListener("click", (e) => {
 	e.stopPropagation(); // don't let the document handler immediately re-close it
-	mountMediaUi(false);
-	toggleMediaMenu();
+	openMediaMenuAt(false);
 });
 dmMediaBtn.addEventListener("click", (e) => {
 	e.stopPropagation();
-	mountMediaUi(true);
-	toggleMediaMenu();
+	openMediaMenuAt(true);
 });
 liveMediaBtn.addEventListener("click", (e) => {
 	e.stopPropagation();
-	mountMediaUi(false, true);
-	toggleMediaMenu();
+	openMediaMenuAt(false, true);
 });
 mediaMenu.addEventListener("click", (e) => {
 	const btn = e.target.closest("[data-media]");

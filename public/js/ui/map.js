@@ -2029,7 +2029,10 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// landscape pixel size while the css box turned portrait - stretching the
 	// globe. observe the canvas box directly so we re-measure exactly when it
 	// actually changes size, whatever triggered it.
-	const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
+	const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+		resize();
+		if (running) draw(); // sizing a canvas blanks it: repaint now, not next frame, or dragging a tile's edge flickers
+	}) : null;
 	ro?.observe(canvas);
 
 	// read-only view snapshot: zoom axis, blend factor, which projection + grid
