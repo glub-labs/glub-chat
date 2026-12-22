@@ -101,7 +101,7 @@ import { FLAIRS, flairName, flairIsGated, flairClass, flairLimit, flairVars, fla
 import { nip98Header } from "./nostr/nip98.js";
 import { CURATED_MAX, chunkAuthors } from "./curated.js";
 import { waitFor, withTimeout, createRetry } from "./retry.js";
-import { verdictFor, requestScan, onVerdict, scannerEnabled, setScannerEnabled, scannerCrashed } from "./imagescan.js";
+import { saveVerdicts, verdictFor, requestScan, onVerdict, scannerEnabled, setScannerEnabled, scannerCrashed } from "./imagescan.js";
 import { createNoiseMeter, createChannelActivity, createSpreadFilter, createChurnMeter, cleanRow, FLOOD_DROP_USERS, isListableChannel } from "./feedmode.js";
 import {
 	ACK_LATENCY_TTL_MS,
@@ -278,6 +278,7 @@ import { scanOverlayText, syncScanForStream } from "./ui/scan-watch.js";
 import { noteVideoPoster, posterByVideo, renderAudioPreviews, setHtmlKeepingMedia, videoPlayerHtml } from "./ui/media-html.js";
 import { payChipHtml, paymentTokens } from "./core/payment-text.js";
 import { acceptedDms, deletedDms, saveAcceptedDms, saveDeletedDms } from "./core/dm-lists.js";
+import { allowOnDisk, ephemeralName, isEphemeralDm, keepOffDisk, onEphemeralChange, readIds, rememberName, rememberRead, setEphemeralDm, wasRead } from "./core/dm-ephemeral.js";
 import { allowDmNotify, allowRequestNotify } from "./core/dm-notify.js";
 import { goneNotes, markNoteGone } from "./core/gone-notes.js";
 import { asAudioFile, cleanEncodeImage, namedUploadFile } from "./core/upload-files.js";
@@ -10243,7 +10244,7 @@ function scheduleSaveDms() {
 function saveDmHistory() {
 	try {
 		const convos = [...conversations.values()]
-			.filter((c) => c.messages.length)
+			.filter((c) => c.messages.length && !isEphemeralDm(c.pubkey))
 			.sort((a, b) => lastTs(b) - lastTs(a))
 			.slice(0, DMS_MAX_CONVOS)
 			.map((c) => ({
@@ -10270,6 +10271,7 @@ function loadDmHistory() {
 	if (!stored || stored.owner !== identity.pk.toLowerCase() || !Array.isArray(stored.convos)) return;
 	for (const c of stored.convos) {
 		if (!c || typeof c.pubkey !== "string" || !Array.isArray(c.messages)) continue;
+		if (isEphemeralDm(c.pubkey)) continue; // saved before it was made ephemeral
 		conversations.set(c.pubkey, {
 			pubkey: c.pubkey,
 			name: typeof c.name === "string" ? c.name : "anon",
@@ -10317,7 +10319,8 @@ function ensureConversation(pubkey) {
 	const pk = pubkey.toLowerCase();
 	let conv = conversations.get(pk);
 	if (!conv) {
-		conv = { pubkey: pk, name: displayNameForPubkey(pk), messages: [], unread: 0, readSent: new Set() };
+		const known = displayNameForPubkey(pk);
+		conv = { pubkey: pk, name: known === "anon" ? ephemeralName(pk) || known : known, messages: [], unread: 0, readSent: new Set() };
 		conversations.set(pk, conv);
 	}
 	return conv;
@@ -10815,6 +10818,8 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 	const sideEnv = decodeSide(content);
 	if (sideEnv) {
 		if (isBlocked(senderPubkey)) return;
+		// a reaction names a message, and an ephemeral chat's messages leave no trace
+		if (isEphemeralDm(senderPubkey)) for (const v of Object.values(sideEnv.d || {})) if (typeof v === "string") keepOffDisk({ id: v });
 		dispatchSide(sideEnv, {
 			pubkey: senderPubkey, id: messageID, createdAt: timestamp,
 			scope: { dm: senderPubkey }, mine: false, target: "",
@@ -10837,6 +10842,7 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 	// not a claim about time: replay or live, backdated or not, a message you already
 	// threw away does not come back.
 	if (dismissedDms.has(messageID)) return;
+	if (wasRead(senderPubkey, messageID)) return; // an ephemeral chat: read once, gone
 	// Everything up to the moment you cleared your requests is dismissed - but only
 	// on REPLAY. Relays hand back a day of gift wraps on every reconnect, so without
 	// this "clear" lasted until the next reload and no longer. Live messages are never
@@ -10851,8 +10857,11 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 	if (historical && timestamp <= (deletedDms.get(String(senderPubkey || "").toLowerCase()) || 0)) return;
 	const conv = ensureConversation(senderPubkey);
 	conv.name = displayNameForPubkey(senderPubkey); // refresh in case we now know them
+	rememberName(senderPubkey, conv.name);
 	if (conv.messages.some((m) => m.id === messageID)) return; // dedup
 	conv.messages.push({ id: messageID, mine: false, content, ts: timestamp, status: "recv" });
+	const ephemeral = isEphemeralDm(senderPubkey);
+	if (ephemeral) keepOffDisk({ id: messageID, content });
 	claimWireReactions({ geo: `dm:${String(senderPubkey).toLowerCase()}`, id: messageID }); // bitchat reactions that beat it here
 	// Acked HERE, past the dedup, because this is where "new" is actually known.
 	//
@@ -10897,6 +10906,8 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 			// the feed.
 			appendSystem(t("dm.received", { name: conv.name }), SYSTEM_TTL_LONG_MS);
 		}
+	} else if (ephemeral) {
+		conv.unread += 1; // nothing saved the count, and only unread ones come back
 	}
 	updateDmPill();
 	if (dmListGate.classList.contains("show")) renderDmList();
@@ -12679,6 +12690,67 @@ function renderDmThread({ pin = false } = {}) {
 // merely opening an unsolicited thread shouldn't signal "seen" to a stranger:
 // read receipts are an engagement signal, and spam that gets read-confirmed
 // invites more spam. (delivered acks still flow - that's protocol plumbing.)
+// --- permanent or ephemeral, per chat (core/dm-ephemeral.js) ---------------------
+const dmHistoryBtn = document.getElementById("dmHistory");
+const dmHistoryLabel = document.getElementById("dmHistoryLabel");
+const dmHistoryNote = document.getElementById("dmHistoryNote");
+
+function paintDmHistory() {
+	const on = isEphemeralDm(activeDmPubkey);
+	dmHistoryBtn.classList.toggle("danger", on);
+	dmHistoryBtn.setAttribute("aria-pressed", on ? "true" : "false");
+	dmHistoryLabel.textContent = t(on ? "dm.history_ephemeral" : "dm.history_permanent");
+	dmHistoryNote.textContent = t(on ? "dm.history_ephemeral_note" : "dm.history_permanent_note");
+}
+
+// Having replied is what makes somebody a correspondent rather than a request, and an
+// ephemeral chat forgets the reply. So that much is written down.
+function keepKnown(conv) {
+	if (acceptedDms.has(conv.pubkey) || !conv.messages.some((m) => m.mine)) return;
+	acceptedDms.add(conv.pubkey);
+	saveAcceptedDms();
+}
+
+// Seen, so it does not come back on the next load. Not while the page is in the
+// background: a thread left open there is not being read.
+function noteEphemeralRead(conv) {
+	if (document.hidden || !isEphemeralDm(conv.pubkey)) return;
+	rememberRead(conv.pubkey, conv.messages.filter((m) => !m.mine).map((m) => m.id));
+}
+document.addEventListener("visibilitychange", () => {
+	const conv = conversations.get(activeDmPubkey);
+	if (conv && dmGate.classList.contains("show")) noteEphemeralRead(conv);
+});
+
+// Either way the thread on screen stays as it is: what changes is whether it is on disk.
+// So a slip is undone by tapping again.
+dmHistoryBtn.addEventListener("click", () => {
+	const conv = conversations.get(activeDmPubkey);
+	if (!conv) return;
+	if (isEphemeralDm(conv.pubkey)) {
+		// what was read and lost before now stays lost, rather than half of it returning
+		const here = new Set(conv.messages.map((m) => m.id));
+		dismissConversations([{ messages: readIds(conv.pubkey).filter((id) => !here.has(id)).map((id) => ({ id })) }]);
+		setEphemeralDm(conv.pubkey, false);
+		allowOnDisk(...conv.messages);
+	} else {
+		setEphemeralDm(conv.pubkey, true);
+		rememberName(conv.pubkey, conv.name);
+		keepOffDisk(...conv.messages);
+		keepKnown(conv);
+		noteEphemeralRead(conv);
+	}
+	saveDmHistory();
+	scheduleSaveReactions();
+	saveVerdicts();
+	paintDmHistory();
+});
+onEphemeralChange(() => {
+	for (const conv of conversations.values()) if (isEphemeralDm(conv.pubkey)) keepOffDisk(...conv.messages);
+	saveDmHistory();
+	paintDmHistory();
+});
+
 function markConversationRead(conv) {
 	notices?.dismiss(`dm:${conv.pubkey}`);
 	if (conv.unread || conv.announced) {
@@ -12693,6 +12765,7 @@ function markConversationRead(conv) {
 			dmClient.sendRead(m.id, conv.pubkey);
 		}
 	}
+	noteEphemeralRead(conv);
 	scheduleSaveDms();
 }
 
@@ -12724,6 +12797,7 @@ function openDmConversation(pubkey) {
 	activeDmPubkey = pk;
 	swapDmDraft(pk);
 	dmPeerName.innerHTML = handleHtml(conv.name, pk);
+	paintDmHistory();
 	closeActionPopup();
 	dmListGate.classList.remove("show");
 	// ...and the users list: "direct message" on a card opened from it would otherwise
@@ -12795,6 +12869,10 @@ function sendDmText(pubkey, text, { side = false, reaction = false, outboxTag = 
 	}
 	const conv = ensureConversation(pubkey);
 	conv.messages.push({ id: messageID, mine: true, content: text, ts: Math.floor(Date.now() / 1000), status: "sent" });
+	if (isEphemeralDm(pubkey)) {
+		keepOffDisk({ id: messageID, content: text });
+		keepKnown(conv);
+	}
 	// pinned: sending is the one case that always takes you to the bottom, because you
 	// just wrote the thing down there. Everything else that re-renders - a message
 	// arriving, a receipt, a translation - leaves a reader who has scrolled up alone.
@@ -12893,6 +12971,7 @@ async function deleteConversation(pubkey) {
 	if (!now) return;
 	deletedDms.set(pk, Math.max(deletedDms.get(pk) || 0, lastTs(now)));
 	saveDeletedDms();
+	setEphemeralDm(pk, false); // deleting a chat deletes its setting with it, like native
 	dismissConversations([now]); // ...and by id, for what the waterline can be talked out of
 	conversations.delete(pk);
 	dmDrafts.delete(pk);
@@ -16539,6 +16618,7 @@ onLocaleChange(() => {
 	updatePlaceholder();
 	updateNewMessagesBar();
 	renderSettingHelp(); // open help text is set imperatively, not via data-i18n
+	paintDmHistory();
 	rerenderTerminal();
 	// the clock's formatters are built per zone AND per locale, so a language change
 	// has to throw them away or the globe keeps telling the time in the old one

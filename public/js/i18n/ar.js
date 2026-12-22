@@ -405,6 +405,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "السجل: دائم",
+		history_permanent_note: "محفوظ على هذا الجهاز",
+		history_ephemeral: "السجل: مؤقت",
+		history_ephemeral_note: "يختفي عند الإغلاق أو التحديث",
 		inbox_title: "الرسائل",
 		placeholder: "رسالة مشفّرة...",
 		empty: "لا رسائل بعد",

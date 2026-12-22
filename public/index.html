@@ -169,9 +169,9 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=159" />
+		<link rel="stylesheet" href="/css/style.css?v=160" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
-		<link rel="stylesheet" href="/css/desktop.css?v=6" media="(min-width: 1100px)" />
+		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
 		     motion). Written by the parser, straight after style.css, so it is
 		     render-blocking exactly as style.css is and the first frame is already
@@ -1792,6 +1792,8 @@
 						<button id="dmPeerName" class="dmPeerName" type="button"></button>
 						<strong id="dmClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
 					</div>
+					<!-- permanent or ephemeral, for this chat only. Text set in js. -->
+					<button id="dmHistory" class="liveModeBtn dmHistory" type="button" aria-pressed="false"><span id="dmHistoryLabel"></span> <span id="dmHistoryNote" class="dmHistoryNote"></span></button>
 					<div id="dmThread" class="dmThread"></div>
 					<!-- the thread's own reply banner. No mention switch on this one: a dm
 					     already reaches the one person it is addressed to, so there is
@@ -1961,6 +1963,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=277"></script>
+		<script type="module" src="/js/app.js?v=278"></script>
 	</body>
 </html>

@@ -404,6 +404,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "history: permanent",
+		history_permanent_note: "saved on this device",
+		history_ephemeral: "history: ephemeral",
+		history_ephemeral_note: "gone on close or refresh",
 		inbox_title: "messages",
 		placeholder: "encrypted message...",
 		empty: "no messages yet",

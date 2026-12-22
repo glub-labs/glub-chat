@@ -403,6 +403,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "기록: 영구",
+		history_permanent_note: "이 기기에 저장됨",
+		history_ephemeral: "기록: 임시",
+		history_ephemeral_note: "닫거나 새로고침하면 사라짐",
 		inbox_title: "메시지",
 		placeholder: "암호화된 메시지...",
 		empty: "아직 메시지가 없습니다",

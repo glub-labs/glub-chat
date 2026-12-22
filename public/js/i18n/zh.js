@@ -398,6 +398,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "记录：永久",
+		history_permanent_note: "保存在此设备上",
+		history_ephemeral: "记录：临时",
+		history_ephemeral_note: "关闭或刷新后消失",
 		inbox_title: "消息",
 		placeholder: "加密消息...",
 		empty: "还没有消息",

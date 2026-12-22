@@ -397,6 +397,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "история: постоянная",
+		history_permanent_note: "хранится на этом устройстве",
+		history_ephemeral: "история: временная",
+		history_ephemeral_note: "до закрытия или обновления",
 		inbox_title: "сообщения",
 		placeholder: "зашифрованное сообщение...",
 		empty: "пока нет сообщений",

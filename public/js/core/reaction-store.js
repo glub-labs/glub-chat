@@ -2,6 +2,7 @@
 
 import { createReactionStore } from "../reactions.js";
 import { isBlocked } from "./blocks.js";
+import { isOffDisk } from "./dm-ephemeral.js";
 
 // --- reactions ------------------------------------------------------------------
 //
@@ -127,7 +128,9 @@ export function scheduleSaveReactions() {
 	clearTimeout(reactionSaveTimer);
 	reactionSaveTimer = setTimeout(() => {
 		try {
-			localStorage.setItem(STORAGE_REACTIONS_KEY, JSON.stringify(reactions.snapshot()));
+			const snap = reactions.snapshot();
+			for (const id of Object.keys(snap.m)) if (isOffDisk(id)) delete snap.m[id]; // an ephemeral chat's
+			localStorage.setItem(STORAGE_REACTIONS_KEY, JSON.stringify(snap));
 		} catch {} // quota / private mode: the in-memory state still works this session
 	}, 800);
 }

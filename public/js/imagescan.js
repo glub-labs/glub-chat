@@ -9,6 +9,8 @@
 // asked of it; if it cannot run here at all, every request answers "unknown" and the
 // page keeps today's tap-to-reveal.
 
+import { isOffDisk } from "./core/dm-ephemeral.js";
+
 const STORE_KEY = "glub_imagescan_v1";
 const ENABLED_KEY = "glub_imagescan"; // "false" = off on this device (settings, or the crash guard)
 const INFLIGHT_KEY = "glub_imagescan_inflight";
@@ -77,11 +79,11 @@ try {
 	if (Array.isArray(raw)) for (const [u, v] of raw) if (typeof u === "string" && (v === "safe" || v === "flagged")) verdicts.set(u, v);
 } catch {}
 
-function save() {
+export function saveVerdicts() {
 	clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => {
 		// only the two real answers are kept: "unknown" may change (a host adds CORS)
-		const keep = [...verdicts].filter(([, v]) => v === "safe" || v === "flagged").slice(-STORE_MAX);
+		const keep = [...verdicts].filter(([u, v]) => (v === "safe" || v === "flagged") && !isOffDisk(u)).slice(-STORE_MAX);
 		try {
 			localStorage.setItem(STORE_KEY, JSON.stringify(keep));
 		} catch {}
@@ -98,7 +100,7 @@ function settle(url, verdict, { keep = true } = {}) {
 	if (keep) {
 		verdicts.delete(url); // re-inserted at the end: the store keeps the newest
 		verdicts.set(url, verdict);
-		save();
+		saveVerdicts();
 	}
 	for (const fn of listeners) {
 		try {

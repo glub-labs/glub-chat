@@ -397,6 +397,10 @@ export default {
 	},
 
 	dm: {
+		history_permanent: "इतिहास: स्थायी",
+		history_permanent_note: "इस डिवाइस पर सहेजा गया",
+		history_ephemeral: "इतिहास: अस्थायी",
+		history_ephemeral_note: "बंद या रीफ़्रेश पर मिट जाएगा",
 		inbox_title: "संदेश",
 		placeholder: "एन्क्रिप्टेड संदेश...",
 		empty: "अभी कोई संदेश नहीं",

@@ -10940,6 +10940,17 @@ b {
 	margin-bottom: 12px;
 }
 
+/* the header above already leaves its own gap */
+.dmHistory {
+	margin: 0 0 10px;
+	text-align: start;
+}
+
+.dmHistoryNote {
+	margin-inline-start: 0.6em;
+	color: var(--muted);
+}
+
 .dmThread {
 	flex: 1;
 	min-height: 0;
