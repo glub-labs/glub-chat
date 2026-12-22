@@ -298,6 +298,7 @@ import {
 	toggleReactPin,
 } from "./core/reaction-store.js";
 import { WIRE_PENDING_MAX, WIRE_REACT_MAX, WIRE_REACT_RE, parseWireReaction, wireMatches, wireOn, wirePending, wireToggles } from "./core/wire-reactions.js";
+import { profileChanged, profileFromApi, profileFromRelays } from "./core/profile-fetch.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -2134,80 +2135,6 @@ function revalidateProfile(pubkey, { force = false } = {}) {
 	})();
 	profileInflight.set(pubkey, promise);
 	return promise;
-}
-
-// `undefined` means "couldn't tell" and `null` means "looked, nobody home" -
-// they are different answers and only the second is worth caching as a result.
-async function profileFromApi(pubkey, force) {
-	const url = `${API_BASE}/api/profile?pubkey=${pubkey}${force ? "&force=1" : ""}`;
-	const res = await fetch(url, { cache: "no-store" });
-	if (!res.ok) return undefined;
-	const data = await res.json();
-	return data.profile || null;
-}
-
-// The same kind-0 the api would have fetched, read from the profile relays directly.
-// Shaped to match the api's response so nothing downstream can tell which path it came
-// from - plus `picture` and `banner`, which the api's shape does not carry because it
-// serves those through its own proxy instead.
-//
-// PICTURES ON THE PURE-CLIENT PATH, and the trade is worth stating because it used to
-// be declined. /api/avatar existed so the reader's browser never connected to whatever
-// host somebody put in their profile; with no api there is no proxy, so loading a
-// picture means this browser making a request to a stranger's cdn, which hands that
-// cdn an ip and lets a per-viewer url act as a read receipt.
-//
-// That is real and it is not fixable client-side. What IS done about it:
-//
-//   http(s) only        a profile field is attacker-controlled text and it ends up in
-//                       an <img src>. safeProfileUrl refuses everything else.
-//   no referrer         referrerpolicy on every one of these images, so the host
-//                       learns an ip but not which channel is being read.
-//   lazy               the request happens when the picture is drawn, so a name in the
-//                       feed does not fetch a face nobody looked at.
-//   one switch          "nostr profiles" off means no fetch and no <img> at all.
-//
-// A kind-0 is an ordinary signed event and the text half always worked here; pictures
-// were the one piece held back, and holding them back is what made off-assist profiles
-// feel broken rather than private.
-function safeProfileUrl(raw, max = 512) {
-	const v = typeof raw === "string" ? raw.trim().slice(0, max) : "";
-	if (!/^https?:\/\//i.test(v)) return "";
-	try {
-		return new URL(v).toString();
-	} catch {
-		return "";
-	}
-}
-
-async function profileFromRelays(pubkey) {
-	const { content, updated } = await fetchProfileMetadata(pubkey);
-	const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
-	const name = str(content.display_name || content.displayName || content.name, 64);
-	const about = str(content.about, 2000);
-	const nip05 = str(content.nip05, 128);
-	const website = str(content.website, 256);
-	const lud16 = str(content.lud16, 128);
-	const picture = safeProfileUrl(content.picture);
-	const banner = safeProfileUrl(content.banner);
-	// nothing at all came back: either they have no profile or no relay answered.
-	// Reported as "no profile", which is what the card already renders as nothing.
-	if (!updated && !name && !about && !nip05 && !website && !lud16 && !picture && !banner) return null;
-	// hasAvatar/hasBanner stay the flags every consumer already reads (the users list
-	// reserves its avatar column from them, the card decides its layout from them), so
-	// they are derived here rather than adding a second way to ask the same question.
-	return { name, about, nip05, website, lud16, picture, banner, hasAvatar: !!picture, hasBanner: !!banner, updated };
-}
-
-// did a background refresh actually change what we'd render? `prev === undefined`
-// means this is the first load (callers handle that render themselves), so it's
-// not a "change". otherwise the profile's revision token (kind-0 created_at) is
-// the canonical signal - it bumps on every edit - plus any null<->profile flip.
-function profileChanged(prev, next) {
-	if (prev === undefined) return false;
-	if (!prev !== !next) return true; // gained or lost a profile entirely
-	if (!prev && !next) return false;
-	return (prev.updated || 0) !== (next.updated || 0);
 }
 
 // a profile changed under us (via background revalidation) - repaint the surfaces
