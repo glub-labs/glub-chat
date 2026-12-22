@@ -5997,6 +5997,53 @@ if (videoFrameObserver && typeof MutationObserver === "function") {
 	}).observe(document.body, { childList: true, subtree: true });
 }
 
+// --- keeping media alive across a rebuild ------------------------------------------
+//
+// The lists here redraw by replacing their html, and a feed redraws often: every
+// name, reaction, zap count or reply that lands repaints it - measured on a busy
+// hashtag feed, every row's pictures were thrown away and rebuilt about every three
+// seconds. A new <img> blinks while it decodes, and a new <video> comes up black and
+// reloads its first frame (and one that was PLAYING stops). That was the flicker.
+//
+// So the old players are carried over: before the html is replaced, the media
+// elements are set aside by what they are (row, kind, url, and which copy of that url
+// in the row), and each one the new html draws again is swapped back in for its fresh
+// twin - same bytes on screen, same playback position, no reload. A picture whose
+// state changed (revealed, hidden again - its class says which) is drawn new, which
+// is exactly the case where the old one would be wrong.
+const KEEP_MEDIA_SEL = "img.chatImagePreview, video.chatVideoPreview, audio";
+
+function keptMediaKey(el, seen) {
+	const row = el.closest("[data-note-id]")?.dataset.noteId || "";
+	const src = el.getAttribute("src") || "";
+	// a video's url may carry the first-frame hint (#t=0.1) in one copy and not another
+	const base = `${row}|${el.tagName}|${el.tagName === "VIDEO" ? src.replace(/#t=[\d.]+$/, "") : src}`;
+	const n = seen.get(base) || 0;
+	seen.set(base, n + 1);
+	return `${base}|${n}`;
+}
+
+function setHtmlKeepingMedia(container, html) {
+	const kept = new Map();
+	const before = new Map();
+	for (const el of container.querySelectorAll(KEEP_MEDIA_SEL)) {
+		kept.set(keptMediaKey(el, before), { el, cls: el.className, playing: el.tagName !== "IMG" && !el.paused });
+	}
+	container.innerHTML = html;
+	if (!kept.size) return;
+	const after = new Map();
+	for (const el of [...container.querySelectorAll(KEEP_MEDIA_SEL)]) {
+		const key = keptMediaKey(el, after);
+		const old = kept.get(key);
+		if (!old) continue;
+		kept.delete(key);
+		if (el.tagName === "IMG" && el.className !== old.cls) continue; // its state changed: draw it new
+		el.replaceWith(old.el);
+		// taking a playing element out of the page pauses it; it carries on from where it was
+		if (old.playing) old.el.play?.().catch(() => {});
+	}
+}
+
 function renderVideoPreviews(entry) {
 	if (!entry.video || !entry.video.length) return "";
 	return entry.video
@@ -12243,7 +12290,7 @@ function renderNotes(snapshot) {
 			? replies.map((r) => noteRowHtml(r, { thread: rootId })).join("")
 			: `<div class="notesStatus">${escapeHtml(t("notes.thread_empty"))}</div>`;
 		captureNotesAnchor();
-		notesList.innerHTML = html;
+		setHtmlKeepingMedia(notesList, html);
 		restoreNotesAnchor();
 		return;
 	}
@@ -12315,7 +12362,7 @@ function renderNotes(snapshot) {
 	// correction below - because no browser can anchor across an innerHTML that
 	// destroys the node it was anchored to.
 	captureNotesAnchor();
-	notesList.innerHTML = html;
+	setHtmlKeepingMedia(notesList, html);
 	restoreNotesAnchor();
 	scheduleNoteZaps(snap.notes || []);
 }
@@ -21654,7 +21701,7 @@ function applyFlairClass(el, entry) {
 function rerenderEntryEl(entry) {
 	if (entry.el) {
 		applyFlairClass(entry.el, entry);
-		entry.el.innerHTML = messageHtml(entry);
+		setHtmlKeepingMedia(entry.el, messageHtml(entry)); // a reaction must not reload the picture above it
 	}
 	paintMention(entry);
 }
