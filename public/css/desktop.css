@@ -26,6 +26,8 @@ html.desk {
 	--desk-bar-h: 40px;
 	--desk-map-w: clamp(300px, 27vw, 560px);
 	--desk-side-w: clamp(360px, 29vw, 540px);
+	--desk-mon-w: 270px; /* the monitor's HEIGHT, under the map */
+	--desk-low-w: 0px; /* the lower right tile: a share of the column, set from js */
 
 	/* a width the reader dragged to (set from js) wins over the theme's own */
 	--desk-map-fit: var(--desk-map-now, var(--desk-map-w));
@@ -36,7 +38,7 @@ html.desk {
 	--desk-r: var(--desk-gap);
 	--desk-b: calc(var(--desk-bar-h) + var(--desk-gap));
 }
-html.desk.deskMap {
+html.desk.deskLeft {
 	--desk-l: calc(var(--desk-map-fit) + 2 * var(--desk-gap));
 }
 html.desk.deskSide {
@@ -80,6 +82,7 @@ html.desk #app:has(> #composerWrap:focus-within) > .deskFrame {
    `#app >` is there to outrank the panels' own id rules, which place each of them
    over the whole screen. */
 html.desk #app > #mapGate,
+html.desk #app > #deskMonitor,
 html.desk #app > .gate.deskPane {
 	position: absolute;
 	inset: var(--desk-gap) auto var(--desk-b) auto;
@@ -95,7 +98,8 @@ html.desk #app > .gate.deskPane {
 	overflow: hidden;
 	animation: none;
 }
-html.desk #app > #mapGate {
+html.desk #app > #mapGate,
+html.desk #app > #deskMonitor {
 	left: var(--desk-gap);
 	width: var(--desk-map-fit);
 	box-sizing: border-box;
@@ -107,6 +111,21 @@ html.desk #app > .gate.deskPane {
 	box-sizing: border-box;
 	z-index: 100; /* raised in the order they open, from js; popups stay above at 1000 */
 }
+/* two to a column: the lower tile has a height, and the upper one ends above it */
+html.desk.deskMon #app > #mapGate {
+	bottom: calc(var(--desk-b) + var(--desk-mon-now, 0px) + var(--desk-gap));
+}
+html.desk.deskMon #app > #deskMonitor {
+	top: auto;
+	height: var(--desk-mon-now);
+}
+html.desk.deskStack #app > #notesGate {
+	bottom: calc(var(--desk-b) + var(--desk-low-now, 0px) + var(--desk-gap));
+}
+html.desk.deskStack #app > .gate.deskLow {
+	top: auto;
+	height: var(--desk-low-now);
+}
 html.desk #app > .gate.deskPane:focus-within,
 html.desk #app > #mapGate:focus-within {
 	outline-color: var(--desk-edge-focus);
@@ -117,7 +136,7 @@ html.desk .deskPane.show :is(.gateCard, .gateCardWrap, .usersPanel, .notesPanel,
 }
 
 /* one title bar for every tile, the height and voice of the chat's own topbar */
-html.desk :is(#mapGate, .deskPane) .usersHeader {
+html.desk :is(#mapGate, #deskMonitor, .deskPane) .usersHeader {
 	margin: 0 -14px;
 	padding: 10px 12px;
 	min-height: 17px;
@@ -167,13 +186,33 @@ html.desk .deskSplit {
 	touch-action: none;
 	outline: none;
 }
-html.desk.deskMap .deskSplit[data-side="map"] {
+html.desk.deskLeft .deskSplit[data-side="map"] {
 	display: block;
 	left: calc(var(--desk-gap) + var(--desk-map-fit) - 3px);
 }
 html.desk.deskSide .deskSplit[data-side="side"] {
 	display: block;
 	right: calc(var(--desk-gap) + var(--desk-side-fit) - 3px);
+}
+html.desk .deskSplit:is([data-side="mon"], [data-side="low"]) {
+	top: auto;
+	height: calc(var(--desk-gap) + 6px);
+	cursor: row-resize;
+}
+html.desk.deskMon .deskSplit[data-side="mon"] {
+	display: block;
+	left: var(--desk-gap);
+	width: var(--desk-map-fit);
+	bottom: calc(var(--desk-b) + var(--desk-mon-now, 0px) - 3px);
+}
+html.desk.deskStack .deskSplit[data-side="low"] {
+	display: block;
+	right: var(--desk-gap);
+	width: var(--desk-side-fit);
+	bottom: calc(var(--desk-b) + var(--desk-low-now, 0px) - 3px);
+}
+html.desk .deskSplit:is([data-side="mon"], [data-side="low"])::after {
+	inset: calc(50% - 1px) 0;
 }
 html.desk .deskSplit::after {
 	content: "";
@@ -188,7 +227,6 @@ html.desk .deskSplit:is(:hover, :focus-visible, .dragging)::after {
 }
 /* nothing under the pointer reacts, or selects, until the edge is let go */
 html.deskSizing {
-	cursor: col-resize;
 	user-select: none;
 	-webkit-user-select: none;
 }
@@ -197,10 +235,122 @@ html.deskSizing :is(.gate, #terminal, iframe) {
 }
 /* measured by js to learn what the theme's own widths come to in pixels */
 html.desk .deskProbe {
+	display: block;
 	position: absolute;
 	height: 0;
 	visibility: hidden;
 	pointer-events: none;
+}
+
+/* --- the monitor (js/ui/monitor.js) ----------------------------------------------- */
+.deskMonitor {
+	display: none;
+}
+html.desk #app > #deskMonitor.show {
+	display: flex;
+	flex-direction: column;
+}
+#deskMonitor button {
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+#deskMonitor .monExit {
+	padding: 0;
+	color: var(--accent);
+	font-weight: var(--font-bold-weight);
+}
+.monTitle {
+	font-weight: inherit;
+	color: var(--accent);
+}
+.monBody {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 0;
+	font-size: calc(12px * var(--font-scale, 1));
+}
+.monHead {
+	display: flex;
+	justify-content: space-between;
+	color: var(--muted);
+}
+.monHead b {
+	color: var(--geo);
+	font-variant-numeric: tabular-nums;
+}
+.monSpark {
+	flex: 0 1 44px;
+	min-height: 18px;
+	width: 100%;
+	color: var(--accent);
+	fill: currentColor;
+	border-bottom: 1px solid var(--chrome-border);
+	margin-bottom: 4px;
+}
+.monSpark .none {
+	opacity: 0.3;
+}
+.monList {
+	flex: 1;
+	min-height: 0;
+	margin: 0 -14px;
+	padding: 0 14px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	color: var(--muted);
+}
+#deskMonitor .monRow {
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+	width: calc(100% + 28px);
+	margin: 0 -14px;
+	padding: 3px 14px;
+	white-space: nowrap;
+}
+.monRow:hover {
+	background: var(--desk-task-on);
+}
+.monRow.loud {
+	opacity: 0.55;
+}
+.monGeo {
+	color: var(--geo);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+#deskMonitor .monRelays {
+	padding: 0;
+}
+.monDots {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 3px;
+	margin-top: 6px;
+}
+.monDot {
+	width: 6px;
+	height: 6px;
+	background: var(--chrome-border-strong);
+	border-radius: min(var(--desk-radius), 3px);
+}
+.monDot.on {
+	background: var(--geo);
+}
+.monDots.bar {
+	height: 4px;
+	background: var(--chrome-border);
+}
+.monDots.bar i {
+	background: var(--geo);
 }
 
 /* --- notices (js/ui/notices.js) ---------------------------------------------------

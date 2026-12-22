@@ -38,6 +38,10 @@ export default {
 		live_hint: "लाइव स्ट्रीम और उनकी चैट",
 		wallet: "वॉलेट",
 		wallet_hint: "cashu ई-कैश",
+		monitor: "मॉनिटर",
+		monitor_rate: "प्रति मिनट संदेश",
+		monitor_busiest: "सबसे सक्रिय चैनल",
+		monitor_relays: "रिले",
 	},
 
 	settings: {

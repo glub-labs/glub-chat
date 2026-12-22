@@ -43,6 +43,10 @@ export default {
 		live_hint: "라이브 방송과 채팅",
 		wallet: "지갑",
 		wallet_hint: "cashu 이캐시",
+		monitor: "모니터",
+		monitor_rate: "분당 메시지",
+		monitor_busiest: "가장 활발한 채널",
+		monitor_relays: "릴레이",
 	},
 
 	settings: {

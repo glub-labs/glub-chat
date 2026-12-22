@@ -33,6 +33,10 @@ export default {
 		live_hint: "live streams and their chat",
 		wallet: "wallet",
 		wallet_hint: "cashu ecash",
+		monitor: "monitor",
+		monitor_rate: "messages a minute",
+		monitor_busiest: "busiest channels",
+		monitor_relays: "relays",
 	},
 
 	settings: {

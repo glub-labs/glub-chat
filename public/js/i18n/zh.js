@@ -40,6 +40,10 @@ export default {
 		live_hint: "直播和直播聊天",
 		wallet: "钱包",
 		wallet_hint: "cashu 电子现金",
+		monitor: "监视器",
+		monitor_rate: "每分钟消息数",
+		monitor_busiest: "最活跃的频道",
+		monitor_relays: "中继",
 	},
 
 	settings: {

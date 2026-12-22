@@ -1,8 +1,10 @@
 // THE DESKTOP: glub laid out as tiles on a screen with room for them.
 //
 //   +--------+------------------+----------+
-//   |  map   |       chat       |   pane   |
-//   |        |                  | (feed, DMs, settings, ...)
+//   |  map   |       chat       |   feed   |
+//   |        |                  +----------+   settings, wallet and the rest take the
+//   +--------+                  |  a DM or |   whole right-hand column while they are up
+//   | monitor|                  | a stream |
 //   +--------+------------------+----------+
 //   | [map] [view feed] [messages] ...  clock |
 //   +---------------------------------------+
@@ -12,8 +14,8 @@
 // css/desktop.css into the space that padding leaves. This file decides only WHICH
 // tiles are up and which panel is on top in the right-hand one, and draws the bar.
 //
-// The two gaps beside the chat drag to resize; a double click puts a width back.
-// alt+1..7 (ctrl on a mac) press the bar's buttons, and alt+0 goes to the chat box.
+// Every gap between tiles drags to resize; a double click puts it back.
+// alt+1..8 (ctrl on a mac) press the bar's buttons, and alt+0 goes to the chat box.
 //
 // Tiles, not floating windows: nothing overlaps, nothing is lost off the edge, and
 // there is no drag or stacking code running while you read.
@@ -24,37 +26,53 @@
 // Hooks for themes (see the tokens at the top of css/desktop.css): .deskFrame,
 // .deskPane, .deskSplit, .deskBar, .deskTask, .deskReadout, .deskClock.
 
-const STORAGE_PANELS = "glub_desk_panels"; // { map: bool, feed: bool } - what to reopen
-const STORAGE_WIDTHS = "glub_desk_widths"; // { map?: px, side?: px } - only what was dragged
-const MIN = { map: 280, side: 320, chat: 380 }; // the narrowest each still works at
+const STORAGE_PANELS = "glub_desk_panels"; // { map, feed, monitor: bool } - what to reopen
+const STORAGE_SIZES = "glub_desk_widths"; // { map?, side?, mon?, low?: px } - only what was dragged
+const EDGES = ["map", "side", "mon", "low"]; // two widths, then two heights
+const isRow = (k) => k === "mon" || k === "low";
+// the smallest each still works at; `over` is whatever sits above a lower tile
+const MIN = { map: 280, side: 320, chat: 380, mon: 130, low: 200, over: 200 };
 const MAC = /Mac/.test(navigator.platform || "");
 const FEED_BY_DEFAULT_MIN = 1360; // narrower than this, a first visit gets map and chat
+const MONITOR_BY_DEFAULT_MIN = 800; // shorter than this, the map keeps its column
 
-function readWidths() {
+function readSizes() {
 	const out = {};
 	try {
-		const v = JSON.parse(localStorage.getItem(STORAGE_WIDTHS) || "null") || {};
-		for (const k of ["map", "side"]) if (Number.isFinite(v[k]) && v[k] > 0) out[k] = v[k];
+		const v = JSON.parse(localStorage.getItem(STORAGE_SIZES) || "null") || {};
+		for (const k of EDGES) if (Number.isFinite(v[k]) && v[k] > 0) out[k] = v[k];
 	} catch {}
 	return out;
 }
 
 function readPanels() {
+	const tall = window.innerHeight >= MONITOR_BY_DEFAULT_MIN;
 	try {
 		const v = JSON.parse(localStorage.getItem(STORAGE_PANELS) || "null");
-		if (v && typeof v === "object") return { map: v.map !== false, feed: v.feed !== false };
+		if (v && typeof v === "object") {
+			// somebody who arranged this before the monitor existed, and shut the map, meant
+			// for that column to be gone
+			return { map: v.map !== false, feed: v.feed !== false, monitor: v.monitor ?? (v.map !== false && tall) };
+		}
 	} catch {}
-	return { map: true, feed: window.innerWidth >= FEED_BY_DEFAULT_MIN };
+	return { map: true, feed: window.innerWidth >= FEED_BY_DEFAULT_MIN, monitor: tall };
 }
 
-// `map` and `feed` are { gate, open, close }; `tasks` are the bar's buttons in order:
-// { key, label(), gates: [elements], open(), close(), badge?() }. `panes` is every gate
+// `map`, `feed` and `monitor` are { gate, open, close }; `tasks` are the bar's buttons in order:
+// { key, label(), gates: [elements], open(), close(), badge?(), low? } - `low` for a
+// conversation, which opens under the feed instead of over it. `panes` is every gate
 // that lives in the right-hand tile, whether or not it has a button; `clear` closes the
 // ones that have none (a card, the user list) and were only passing through.
-export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, readout, focusChat, onEnter, onLeave }) {
+export function createDesktop({ app, map, monitor, feed, panes, tasks, clear, enabled, readout, focusChat, onEnter, onLeave }) {
 	const root = document.documentElement;
 	const query = window.matchMedia(window.GLUB_DESK_QUERY || "not all");
 	const shown = (g) => g.classList.contains("show");
+	// the left-hand column: the map and the monitor. Everything else is the right's.
+	const left = [map.gate, monitor.gate];
+	const leftUp = () => left.some(shown);
+	const isLeft = (task) => left.includes(task.gates[0]);
+	const lows = tasks.filter((task) => task.low).flatMap((task) => task.gates);
+	const stacked = () => shown(feed.gate) && lows.some(shown);
 	let started = false;
 	let on = false;
 	let order = 0; // counts up as panes open: the last one opened is the one on top
@@ -73,7 +91,8 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 	bar.append(list, status, clock);
 	// hidden by attribute, not by desktop.css: a phone never loads that sheet
 	frame.hidden = bar.hidden = true;
-	app.append(frame, bar);
+	app.append(frame, bar, monitor.gate);
+	for (const g of lows) g.classList.add("deskLow");
 
 	const buttons = tasks.map((task, i) => {
 		const b = document.createElement("button");
@@ -99,16 +118,19 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 	}
 	map.gate.addEventListener("click", (e) => on && e.target === map.gate && e.stopImmediatePropagation(), true);
 
-	// --- widths ---------------------------------------------------------------------
+	// --- sizes ----------------------------------------------------------------------
+	//
+	// Four edges drag: the two columns beside the chat, and inside each the line between
+	// its upper tile and its lower one (map over monitor, feed over a conversation).
 	//
 	// `wanted` is what the reader dragged to, and is never changed by anything else. What
 	// is applied is that, fitted to the window as it is now: the chat keeps a usable
 	// column, so a width chosen on a big monitor gives way on a small one and comes back.
-	const wanted = readWidths();
+	const wanted = readSizes();
 	const probes = {};
 	const splits = {};
 	const applied = {};
-	for (const k of ["map", "side"]) {
+	for (const k of EDGES) {
 		probes[k] = document.createElement("i");
 		probes[k].className = "deskProbe";
 		probes[k].style.width = `var(--desk-${k}-w)`;
@@ -117,17 +139,31 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		s.dataset.side = k;
 		s.tabIndex = 0;
 		s.setAttribute("role", "separator");
-		s.setAttribute("aria-orientation", "vertical");
+		s.setAttribute("aria-orientation", isRow(k) ? "horizontal" : "vertical");
 		wireSplit(s, k);
+		probes[k].hidden = s.hidden = true;
 		app.append(probes[k], s);
 	}
 
+	const gapPx = () => parseFloat(getComputedStyle(bar).paddingLeft) || 8; // the bar is inset by --desk-gap
+	// how much there is to share out: across, what the chat can spare; down, a column
+	const roomAcross = () =>
+		// the window's width, not #app's: tiles too wide for it stretch #app itself
+		root.clientWidth - MIN.chat - gapPx() * (2 + (leftUp() ? 1 : 0) + (panes.some(shown) ? 1 : 0));
+	// (the window's height for the same reason: #app is sized after this runs)
+	const roomDown = () => root.clientHeight - bar.offsetHeight - 3 * gapPx();
+	const maxOf = (k) => {
+		if (k === "mon") return roomDown() - MIN.over;
+		if (k === "low") return roomDown() - MIN.over;
+		const other = k === "map" ? "side" : "map";
+		const otherUp = other === "map" ? leftUp() : panes.some(shown);
+		return roomAcross() - (otherUp ? applied[other] : 0);
+	};
+
 	function fit() {
 		if (!on) return;
-		const up = { map: shown(map.gate), side: panes.some(shown) };
-		const gap = parseFloat(getComputedStyle(bar).paddingLeft) || 8; // the bar is inset by --desk-gap
-		// the window's width, not #app's: tiles too wide for it stretch #app itself
-		const room = root.clientWidth - MIN.chat - gap * (2 + (up.map ? 1 : 0) + (up.side ? 1 : 0));
+		const up = { map: leftUp(), side: panes.some(shown) };
+		const room = roomAcross();
 		const w = {};
 		for (const k of ["map", "side"]) w[k] = Math.max(MIN[k], Math.round(wanted[k] ?? probes[k].offsetWidth));
 		// too much for this window: the wider side gives first, never past its minimum
@@ -142,76 +178,76 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		} else {
 			for (const k of ["map", "side"]) if (up[k]) w[k] = Math.max(MIN[k], Math.min(w[k], room));
 		}
-		for (const k of ["map", "side"]) {
+		const half = { mon: probes.mon.offsetWidth, low: Math.round(roomDown() * 0.55) };
+		for (const k of ["mon", "low"]) w[k] = Math.max(MIN[k], Math.min(Math.round(wanted[k] ?? half[k]), maxOf(k)));
+		for (const k of EDGES) {
 			if (applied[k] === w[k]) continue;
 			applied[k] = w[k];
 			root.style.setProperty(`--desk-${k}-now`, `${w[k]}px`);
 			splits[k].setAttribute("aria-valuenow", String(w[k]));
 		}
-		return { up, room };
 	}
 
-	// The edge being moved stops where the chat would get too narrow, rather than pushing
-	// the tile on the far side: only the thing under your hand moves.
-	function setWidth(k, px) {
-		const other = k === "map" ? "side" : "map";
-		const { up, room } = fit();
-		const max = room - (up[other] ? applied[other] : 0);
-		wanted[k] = Math.round(Math.max(MIN[k], Math.min(px, max)));
+	// The edge being moved stops where a neighbour would get too small, rather than
+	// pushing the tile beyond it: only the thing under your hand moves.
+	function setSize(k, px) {
+		fit();
+		wanted[k] = Math.round(Math.max(MIN[k], Math.min(px, maxOf(k))));
 		fit();
 	}
 	// the chat's own column changed width without the window doing so
 	const settle = () => window.dispatchEvent(new Event("resize"));
-	function saveWidths() {
+	function saveSizes() {
 		try {
-			localStorage.setItem(STORAGE_WIDTHS, JSON.stringify(wanted));
+			localStorage.setItem(STORAGE_SIZES, JSON.stringify(wanted));
 		} catch {}
 		settle();
 	}
 
 	function wireSplit(s, k) {
-		const dir = k === "map" ? 1 : -1; // the right-hand tile grows leftwards
+		const dir = k === "map" ? 1 : -1; // every other tile grows left, or up
+		const at = (e) => (isRow(k) ? e.clientY : e.clientX);
 		let drag = null;
 		let raf = 0;
 		const move = () => {
 			raf = 0;
-			if (drag) setWidth(k, drag.w + (drag.x - drag.from) * dir);
+			if (drag) setSize(k, drag.size + (drag.now - drag.from) * dir);
 		};
 		s.addEventListener("pointerdown", (e) => {
 			if (e.button !== 0) return;
 			e.preventDefault(); // keeps the text box you were in focused, too
 			s.setPointerCapture(e.pointerId);
-			drag = { from: e.clientX, x: e.clientX, w: applied[k], before: wanted[k] };
+			drag = { from: at(e), now: at(e), size: applied[k] };
 			s.classList.add("dragging");
 			root.classList.add("deskSizing");
 		});
 		s.addEventListener("pointermove", (e) => {
 			if (!drag) return;
-			drag.x = e.clientX;
+			drag.now = at(e);
 			raf ||= requestAnimationFrame(move); // one layout a frame, however fast the mouse reports
 		});
 		s.addEventListener("lostpointercapture", () => {
 			if (!drag) return;
 			cancelAnimationFrame(raf);
-			const moved = drag.x !== drag.from;
+			const moved = drag.now !== drag.from;
 			if (moved) move();
 			raf = 0;
 			drag = null;
 			s.classList.remove("dragging");
 			root.classList.remove("deskSizing");
-			if (moved) saveWidths();
+			if (moved) saveSizes();
 		});
 		s.addEventListener("dblclick", () => {
 			delete wanted[k];
 			fit();
-			saveWidths();
+			saveSizes();
 		});
 		s.addEventListener("keydown", (e) => {
-			const step = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+			const step = (isRow(k) ? { ArrowUp: -16, ArrowDown: 16 } : { ArrowLeft: -16, ArrowRight: 16 })[e.key];
 			if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
 			e.preventDefault();
-			setWidth(k, applied[k] + step * dir);
-			saveWidths();
+			setSize(k, applied[k] + step * dir);
+			saveSizes();
 		});
 	}
 	window.addEventListener("resize", fit);
@@ -237,49 +273,62 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		if (on && shown(g)) g.style.zIndex = String(100 + ++order);
 	};
 
+	// what the reader can actually see in the right-hand column: the top pane, or the feed
+	// and the conversation under it
+	const inView = () => {
+		const t = top();
+		if (!stacked() || (t !== feed.gate && !lows.includes(t))) return [t];
+		return [feed.gate, ...lows.filter(shown)];
+	};
+
 	// A button brings its panel up, or puts it away if it is already the one you see.
 	// The feed is the resting layer of that tile: other panels open over it and closing
 	// them comes back to it, while two of the others never pile up on each other.
 	function press(task) {
 		const up = task.gates.filter(shown);
-		if (up.length && (task.gates.includes(map.gate) || up.includes(top()))) {
+		if (up.length && (isLeft(task) || up.some((g) => inView().includes(g)))) {
 			task.close();
 			return;
 		}
-		if (!task.gates.includes(map.gate)) makeRoom(task);
+		if (!isLeft(task)) makeRoom(task);
 		if (up.length) for (const g of up) raise(g);
 		else task.open();
 		sync();
 	}
 
-	// put away whatever else is in the side tile, bar the feed underneath
+	// put away whatever else is in the side tile, bar the feed, which stays underneath -
+	// or a conversation, when it is the feed that is coming: those two share the column
 	function makeRoom(task) {
 		clear();
 		for (const other of tasks) {
-			if (other !== task && !other.gates.includes(map.gate) && !other.gates.includes(feed.gate) && other.gates.some(shown)) other.close();
+			if (other === task || isLeft(other) || other.gates.includes(feed.gate)) continue;
+			if (other.low && task.gates.includes(feed.gate)) continue;
+			if (other.gates.some(shown)) other.close();
 		}
 	}
 
 	function sync() {
 		const was = root.className;
-		root.classList.toggle("deskMap", on && shown(map.gate));
+		root.classList.toggle("deskLeft", on && leftUp());
+		root.classList.toggle("deskMon", on && left.every(shown));
+		root.classList.toggle("deskStack", on && stacked());
 		root.classList.toggle("deskSide", on && panes.some(shown));
 		if (!on) return;
 		if (root.className !== was) {
 			fit();
 			settle();
 		}
-		const front = top();
-		if (!front) order = 0;
+		if (!top()) order = 0;
+		const view = inView();
 		for (const { task, b } of buttons) {
 			const open = task.gates.some(shown);
 			b.classList.toggle("open", open);
-			b.classList.toggle("front", open && (task.gates.includes(map.gate) || task.gates.includes(front)));
+			b.classList.toggle("front", open && (isLeft(task) || task.gates.some((g) => view.includes(g))));
 			b.setAttribute("aria-pressed", String(open));
 		}
 		if (started) {
 			try {
-				localStorage.setItem(STORAGE_PANELS, JSON.stringify({ map: shown(map.gate), feed: shown(feed.gate) }));
+				localStorage.setItem(STORAGE_PANELS, JSON.stringify({ map: shown(map.gate), feed: shown(feed.gate), monitor: shown(monitor.gate) }));
 			} catch {}
 		}
 	}
@@ -290,12 +339,12 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		for (const r of records) {
 			const g = r.target;
 			const was = ` ${r.oldValue || ""} `.includes(" show ");
-			if (g !== map.gate && shown(g) && !was) raise(g);
+			if (!left.includes(g) && shown(g) && !was) raise(g);
 			else if (!shown(g)) g.style.zIndex = "";
 		}
 		sync();
 	});
-	for (const g of [map.gate, ...panes]) watcher.observe(g, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+	for (const g of [...left, ...panes]) watcher.observe(g, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
 
 	const put = (el, text) => {
 		if (el.textContent !== text) el.textContent = text;
@@ -317,6 +366,7 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 	function open() {
 		const want = readPanels();
 		if (want.map && !shown(map.gate)) map.open();
+		if (want.monitor) monitor.open();
 		if (want.feed && !panes.some(shown)) feed.open();
 	}
 
@@ -325,6 +375,7 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		const next = enabled() && query.matches;
 		root.classList.toggle("desk", next);
 		frame.hidden = bar.hidden = !next;
+		for (const k of EDGES) probes[k].hidden = splits[k].hidden = !next;
 		if (next === on) return;
 		const wasStarted = started;
 		started = false; // what follows is us moving things, not the reader choosing
@@ -336,6 +387,7 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		} else {
 			// the tiles would become full-screen panels stacked over the chat
 			map.close();
+			monitor.close();
 			for (const task of tasks) if (task.gates.some(shown)) task.close();
 			for (const g of panes) g.style.zIndex = "";
 			onLeave();

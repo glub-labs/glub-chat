@@ -19,6 +19,7 @@ export function createNotices({ host, closeLabel }) {
 	const box = document.createElement("div");
 	box.className = "deskNotes";
 	box.setAttribute("role", "status");
+	box.hidden = true;
 	host.append(box);
 	let hover = false;
 
@@ -54,7 +55,10 @@ export function createNotices({ host, closeLabel }) {
 		notes.delete(key);
 		n.el.remove();
 		// a card taken from under the pointer never reports it leaving
-		if (!notes.size) hover = false;
+		if (!notes.size) {
+			hover = false;
+			box.hidden = true;
+		}
 	}
 
 	// `from` is html the caller has already escaped (a name in its colours); `text` is
@@ -75,6 +79,7 @@ export function createNotices({ host, closeLabel }) {
 			});
 			el.querySelector(".deskNoteX").addEventListener("click", () => dismiss(key));
 			notes.set(key, n);
+			box.hidden = false;
 			box.append(el);
 			if (notes.size > MAX) dismiss(notes.keys().next().value);
 		}

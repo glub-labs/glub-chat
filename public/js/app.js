@@ -62,6 +62,7 @@ import { verifyNip05, verifyLightningAddress } from "./nostr/verify.js";
 import { zapInvoice, addressUrl } from "./nostr/zap.js";
 import { createDesktop } from "./ui/desktop.js";
 import { createNotices } from "./ui/notices.js";
+import { createMonitor } from "./ui/monitor.js";
 import { fetchAuthorPage, describe as describeHistory, HISTORY_PAGE } from "./nostr/history.js";
 import { parseZapReceipt, fetchZapReceipts, noteZapFilters, compactSats, ZAP_RECEIPT_KIND } from "./nostr/zapReceipts.js";
 import { claimOwner, claimNameOf, loadCachedClaims, refreshClaims, flushClaims, REFRESH_MS as CLAIMS_REFRESH_MS } from "./nostr/nameclaim.js";
@@ -21234,6 +21235,37 @@ menuList.addEventListener("click", (e) => {
 });
 nameGateClose.addEventListener("click", closeNameGate);
 
+// What the desktop's monitor tile shows (js/ui/monitor.js): the last half hour of the
+// buffer, by minute, plus the channels page's own list and the sockets already open.
+const MONITOR_MINUTES = 30;
+function readMonitor() {
+	const now = Date.now() / 1000;
+	const thisMinute = Math.floor(now / 60);
+	const minutes = new Array(MONITOR_MINUTES).fill(0);
+	let rate = 0;
+	for (const e of entries) {
+		if (e.system || !e.geo || isBlocked(e.pubkey)) continue;
+		const ago = thisMinute - Math.floor(e.ts / 60);
+		if (ago >= 0 && ago < MONITOR_MINUTES) minutes[MONITOR_MINUTES - 1 - ago]++;
+		if (now - e.ts < 60) rate++;
+	}
+	const channels = busyChannels(12).map((r) => ({
+		geo: r.geo,
+		label: channelLabel(r.geo, 14),
+		detail: `${t("channels.users", { count: r.people })} - ${t("channels.per_min", { count: r.perMin })}`,
+		loud: !!r.loud,
+	}));
+	const api = liveSource === "assist" ? apiHealth?.relays : null;
+	const relays = api
+		? { up: api.connected || 0, total: api.monitored || 0 }
+		: {
+				up: pool.connectedCount,
+				total: pool.total,
+				list: [...pool.sockets].map(([url, ws]) => ({ name: url.replace(/^wss?:\/\//, ""), on: ws.readyState === 1 })),
+			};
+	return { minutes, rate, channels, relays };
+}
+
 // --- THE DESKTOP ------------------------------------------------------------------
 // The same panels as tiles beside the chat (js/ui/desktop.js, css/desktop.css). This is
 // only the list of what there is: a new panel is an entry here, a phone needs nothing.
@@ -21252,22 +21284,36 @@ if (!MAP_ONLY) {
 	});
 	const feedTask = deskTask("feed", [notesGate], exitNotes, { open: () => (navReset(), openMenuFeed({ push: false })) });
 	const mapTask = deskTask("map", [mapGate], closeMap);
+	const monitor = createMonitor({
+		read: readMonitor,
+		text: (k) =>
+			t({ title: "menu.monitor", exit: "users.exit", rate: "menu.monitor_rate", busiest: "menu.monitor_busiest", empty: "channels.empty", relays: "menu.monitor_relays" }[k]),
+		onChannel: (geo) => {
+			clearForChat();
+			focusChannel(geo);
+		},
+		onRelays: openAssistPopup,
+		onClose: () => monitor.close(),
+	});
+	const monitorTask = deskTask("monitor", [monitor.el], monitor.close, { open: monitor.open });
 	desk = createDesktop({
 		app: document.getElementById("app"),
 		enabled: getDesktopEnabled,
 		map: { gate: mapGate, open: mapTask.open, close: closeMap },
 		feed: { gate: notesGate, open: feedTask.open },
+		monitor: { gate: monitor.el, open: monitor.open, close: monitor.close },
 		// everything that is a page. What is left (the message popup, confirmations, the
 		// reaction picker) asks one question and still opens over the whole window.
 		panes: [nameGate, settingsGate, guildGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
 		tasks: [
 			mapTask,
 			feedTask,
-			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread }),
+			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread, low: true }),
 			deskTask("guilds", [guildGate], closeGuildGate),
-			deskTask("live", [liveGate], closeLive),
+			deskTask("live", [liveGate], closeLive, { low: true }),
 			deskTask("wallet", [walletGate], closeWallet),
 			deskTask("settings", [settingsGate], closeSettings),
+			monitorTask, // last: the ones before it keep the shortcut numbers people know
 		],
 		clear: () => {
 			addedGate.classList.remove("show");

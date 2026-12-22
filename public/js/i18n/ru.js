@@ -38,6 +38,10 @@ export default {
 		live_hint: "прямые трансляции и их чат",
 		wallet: "кошелёк",
 		wallet_hint: "экэш cashu",
+		monitor: "монитор",
+		monitor_rate: "сообщений в минуту",
+		monitor_busiest: "самые активные каналы",
+		monitor_relays: "релеи",
 	},
 
 	settings: {

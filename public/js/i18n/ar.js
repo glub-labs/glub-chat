@@ -45,6 +45,10 @@ export default {
 		live_hint: "البث المباشر ودردشته",
 		wallet: "المحفظة",
 		wallet_hint: "نقد cashu الإلكتروني",
+		monitor: "المراقبة",
+		monitor_rate: "رسائل في الدقيقة",
+		monitor_busiest: "القنوات الأكثر نشاطًا",
+		monitor_relays: "المرحّلات",
 	},
 
 	settings: {
