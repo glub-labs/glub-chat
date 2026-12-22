@@ -41,7 +41,6 @@ import {
 } from "./nostr/protocol.js";
 import { navigationFor, openNavigation } from "./ui/navigate.js";
 import { mineNonceTag, POW_DIFFICULTY, idDifficulty, committedDifficulty, validatedDifficulty } from "./nostr/pow.js";
-import { createMessageRateLimiter, createPresenceRateLimiter } from "./ratelimit.js";
 import { translateOnDevice, detectForeign, forgetOnDeviceModels } from "./localtranslate.js";
 import {
 	t,
@@ -331,6 +330,7 @@ import { MAP_ONLY, MAP_ONLY_OPTS, mapConfig, mapLent, mapMenu, mapMenuBtn, rende
 import { CLAIM_CROSS, CLAIM_TICK, markBad, markOk, markUnknown, renderSite, setClaimState } from "./ui/profile-claims.js";
 import { keepFieldInView, measuredInsets } from "./ui/viewport.js";
 import { seen } from "./core/seen.js";
+import { chatLimiter, presenceLimiter, spamStats } from "./core/send-limits.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -19146,15 +19146,6 @@ function localPresence(geo) {
 	out.sort((a, b) => b.createdAt - a.createdAt);
 	return out;
 }
-
-// inbound anti-spam (see ratelimit.js): iOS bitchat's dual token buckets on
-// chat, a looser sender-only bucket on presence. our own events always pass -
-// filtering must never eat the echo that confirms a send. stats surface via
-// the glubSpamStats() console helper.
-const chatLimiter = createMessageRateLimiter();
-const presenceLimiter = createPresenceRateLimiter();
-const spamStats = { mined: 0, presenceDrops: 0, powDrops: 0, blockedRelay: 0, geoDrops: 0 };
-window.glubSpamStats = () => ({ ...chatLimiter.stats, ...spamStats });
 // DUPLICATE ROWS, and which KIND of duplicate they are - which is the one fact that
 // splits the problem in half and cannot be read off the screen.
 //
