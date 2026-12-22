@@ -130,6 +130,7 @@ import {
 	SPAM_SPRAY_MIN_SIG,
 	SPAM_SPRAY_TOTAL,
 } from "./core/limits.js";
+import { mapGate, terminal } from "./ui/dom.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -1298,7 +1299,6 @@ const guildWarn = document.getElementById("guildWarn");
 const guildListEl = document.getElementById("guildList");
 const guildClose = document.getElementById("guildClose");
 const usersClose = document.getElementById("usersClose");
-const mapGate = document.getElementById("mapGate");
 const mapClose = document.getElementById("mapClose");
 const mapCanvas = document.getElementById("mapCanvas");
 const mapFeed = document.getElementById("mapFeed");
@@ -1378,7 +1378,6 @@ const profileNpubKey = document.getElementById("profileNpubKey");
 const profileNpubHint = document.getElementById("profileNpubHint");
 const profileClose = document.getElementById("profileClose");
 const profileBack = document.getElementById("profileBack");
-const terminal = document.getElementById("terminal");
 const channelsView = document.getElementById("channelsView");
 const channelsList = document.getElementById("channelsList");
 const channelsMenuBtn = document.getElementById("channelsMenuBtn");
