@@ -48,6 +48,7 @@ export const DEFAULT_THEME = "cyberpunk-2077";
 
 const STORAGE_THEME_KEY = "glub_theme";
 
+// The picker and /theme list them in this order: the default first, the rest a to z.
 export const THEMES = [
 	{
 		// cyberpunk 2077: cyan data readouts and hot-pink chrome on a near-black
@@ -80,6 +81,34 @@ export const THEMES = [
 		self: "#fcee0a",
 	},
 	{
+		// art deco: a 1950s main street at night - one of three street photographs, picked
+		// at random each launch, under gold-leaf chrome and a frosted feed (see css/themes/art-deco.css).
+		name: "art-deco",
+		// the neon of the street: the hotel's pink, through the bulbs' amber, to the
+		// gold of the marquee - 330..60, warm and lit
+		band: { hue: 15, spread: 90, sat: 62, bri: 97 },
+		// you are the diner's teal tube, the one cool light on the street
+		self: "#5fe3d3",
+		module: true, // picks the street photo behind the feed (js/themes/art-deco.js)
+	},
+	{
+		// bioluma: glub's glass - frosted panels over a drifting teal-to-violet
+		// backdrop, around a terminal's monospace soul. Its widgets are restyled element
+		// by element in css/themes/bioluma.css; anything not yet restyled keeps its
+		// ordinary look.
+		//
+		// The one theme that follows the SYSTEM appearance, as ios itself does: dark on a
+		// dark phone, light on a light one. So it carries two identities - `light` below
+		// is merged over this one while the system is in light mode (see activeTheme).
+		name: "bioluma",
+		band: null, // dark: bitchat's full-wheel hashing, which is tuned for dark
+		self: "#ffb35c", // warm amber: the one warm thing in a teal-violet room (dark)
+		// light: the whole wheel still, but darker - full-wheel colours at dark-mode
+		// brightness are unreadable on white
+		light: { band: { hue: 180, spread: 360, sat: 78, bri: 52, briJitter: 18 }, self: "#b85400" },
+		module: true, // the backdrop that moves with the room, drag-down sheets (js/themes/bioluma.js)
+	},
+	{
 		// native bitchat: black phosphor green, blue channels, orange you. The shared
 		// stylesheet's :root already IS this palette, so its theme file holds only its
 		// light touches (a block cursor, a pulsing dot, bracketed captions).
@@ -97,6 +126,25 @@ export const THEMES = [
 		self: "#ffa04d",
 	},
 	{
+		// fallout: a 50s retro-future wasteland terminal - one green phosphor on a tube
+		// that has been on since before the bombs (see "FALLOUT" in style.css).
+		name: "fallout",
+		// SHADES OF ONE GREEN, on purpose: a phosphor screen has one colour, so people
+		// are told apart by how hot their beam burns rather than by hue. 112..148
+		// keeps every name unmistakably the same green; the wide brightness jitter
+		// (dim ember to full bloom) is what does the distinguishing.
+		band: { hue: 130, spread: 36, sat: 78, bri: 82, briJitter: 36 },
+		// you are the second phosphor - amber, the colour the terminal flags with
+		self: "#ffb43c",
+		// a phosphor theme without the tube is half a theme: picking it switches the
+		// retro terminal setting on (see the theme picker in app.js). Only at the
+		// moment it is picked - turn it off afterwards and it stays off.
+		retro: true,
+		voice: "terminal", // system lines as a mainframe prints them (system.*_terminal)
+		sound: true, // key clicks and the geiger crackle on a mention
+		module: true, // the tube's power-on, the rad meter and the sound (js/themes/fallout.js)
+	},
+	{
 		// dune part two, giedi prime: the black sun's infrared monochrome - a
 		// world with no color at all. everyone is a shade of gray; you burn white.
 		name: "giedi-prime",
@@ -109,6 +157,37 @@ export const THEMES = [
 		self: "#ffffff",
 		voice: "ceremonial", // cold, formal system lines (system.*_ceremonial)
 		module: true, // the black sun and its corona (js/themes/giedi-prime.js)
+	},
+	{
+		// her: theodore's coral-and-cream world; you answer in samantha's calm
+		// dusty blue. (light theme)
+		name: "her-light",
+		// 332..56: theodore's red shirt at the bottom, the coral of the whole film in
+		// the middle, and the warm ochre of the LA smog at the top. Saturation up and
+		// lightness varying downward, for the reason spelled out on lumon below -
+		// this is dark text on cream and only one of the two directions is safe.
+		band: { hue: 14, spread: 84, sat: 68, bri: 54, briJitter: 26 },
+		self: "#6f8fa6",
+		voice: "tender", // warm, unhurried system lines (system.*_tender)
+		module: true, // the sunlit paper, its dust and the growing sprig (js/themes/her-light.js)
+	},
+	{
+		// severance: lumon's milky office light and MDR terminal teal; you are
+		// kier's burnt orange. (light theme)
+		name: "lumon-light",
+		// 163..237: the MDR terminal's teal at one end and the severed floor's cold
+		// blue at the other.
+		//
+		// Hue alone was not enough here, and the reason is worth writing down: at
+		// sat 45 the colours are close to grey, and two greys of different hue are
+		// still two greys. So the saturation comes up and the lightness varies
+		// DOWNWARD - a name may be darker than the band's centre, never lighter,
+		// because lighter is the direction that stops being readable on Lumon's
+		// milky white.
+		band: { hue: 200, spread: 74, sat: 60, bri: 48, briJitter: 26 },
+		self: "#b3552e",
+		voice: "corporate", // polite, procedural system lines (system.*_corporate)
+		module: true, // the number field and the sorting bins (js/themes/lumon-light.js)
 	},
 	{
 		// the matrix: code-rain green on true black; the One reads as white light.
@@ -150,84 +229,6 @@ export const THEMES = [
 		voice: "program", // a program coming up on a network (system.*_program)
 		module: true, // the grid floor, light trails, panel traces (js/themes/tron-legacy.js)
 	},
-	{
-		// severance: lumon's milky office light and MDR terminal teal; you are
-		// kier's burnt orange. (light theme)
-		name: "lumon-light",
-		// 163..237: the MDR terminal's teal at one end and the severed floor's cold
-		// blue at the other.
-		//
-		// Hue alone was not enough here, and the reason is worth writing down: at
-		// sat 45 the colours are close to grey, and two greys of different hue are
-		// still two greys. So the saturation comes up and the lightness varies
-		// DOWNWARD - a name may be darker than the band's centre, never lighter,
-		// because lighter is the direction that stops being readable on Lumon's
-		// milky white.
-		band: { hue: 200, spread: 74, sat: 60, bri: 48, briJitter: 26 },
-		self: "#b3552e",
-		voice: "corporate", // polite, procedural system lines (system.*_corporate)
-		module: true, // the number field and the sorting bins (js/themes/lumon-light.js)
-	},
-	{
-		// her: theodore's coral-and-cream world; you answer in samantha's calm
-		// dusty blue. (light theme)
-		name: "her-light",
-		// 332..56: theodore's red shirt at the bottom, the coral of the whole film in
-		// the middle, and the warm ochre of the LA smog at the top. Saturation up and
-		// lightness varying downward, for the reason spelled out on lumon above -
-		// this is dark text on cream and only one of the two directions is safe.
-		band: { hue: 14, spread: 84, sat: 68, bri: 54, briJitter: 26 },
-		self: "#6f8fa6",
-		voice: "tender", // warm, unhurried system lines (system.*_tender)
-		module: true, // the sunlit paper, its dust and the growing sprig (js/themes/her-light.js)
-	},
-	{
-		// fallout: a 50s retro-future wasteland terminal - one green phosphor on a tube
-		// that has been on since before the bombs (see "FALLOUT" in style.css).
-		name: "fallout",
-		// SHADES OF ONE GREEN, on purpose: a phosphor screen has one colour, so people
-		// are told apart by how hot their beam burns rather than by hue. 112..148
-		// keeps every name unmistakably the same green; the wide brightness jitter
-		// (dim ember to full bloom) is what does the distinguishing.
-		band: { hue: 130, spread: 36, sat: 78, bri: 82, briJitter: 36 },
-		// you are the second phosphor - amber, the colour the terminal flags with
-		self: "#ffb43c",
-		// a phosphor theme without the tube is half a theme: picking it switches the
-		// retro terminal setting on (see the theme picker in app.js). Only at the
-		// moment it is picked - turn it off afterwards and it stays off.
-		retro: true,
-		voice: "terminal", // system lines as a mainframe prints them (system.*_terminal)
-		sound: true, // key clicks and the geiger crackle on a mention
-		module: true, // the tube's power-on, the rad meter and the sound (js/themes/fallout.js)
-	},
-	{
-		// art deco: a 1950s main street at night - one of three street photographs, picked
-		// at random each launch, under gold-leaf chrome and a frosted feed (see css/themes/art-deco.css).
-		name: "art-deco",
-		// the neon of the street: the hotel's pink, through the bulbs' amber, to the
-		// gold of the marquee - 330..60, warm and lit
-		band: { hue: 15, spread: 90, sat: 62, bri: 97 },
-		// you are the diner's teal tube, the one cool light on the street
-		self: "#5fe3d3",
-		module: true, // picks the street photo behind the feed (js/themes/art-deco.js)
-	},
-	{
-		// liquid glass: glub's glass - frosted panels over a drifting teal-to-violet
-		// backdrop, around a terminal's monospace soul. Its widgets are restyled element
-		// by element in css/themes/liquid-glass.css; anything not yet restyled keeps its
-		// ordinary look.
-		//
-		// The one theme that follows the SYSTEM appearance, as ios itself does: dark on a
-		// dark phone, light on a light one. So it carries two identities - `light` below
-		// is merged over this one while the system is in light mode (see activeTheme).
-		name: "liquid-glass",
-		band: null, // dark: bitchat's full-wheel hashing, which is tuned for dark
-		self: "#ffb35c", // warm amber: the one warm thing in a teal-violet room (dark)
-		// light: the whole wheel still, but darker - full-wheel colours at dark-mode
-		// brightness are unreadable on white
-		light: { band: { hue: 180, spread: 360, sat: 78, bri: 52, briJitter: 18 }, self: "#b85400" },
-		module: true, // the backdrop that moves with the room, drag-down sheets (js/themes/liquid-glass.js)
-	},
 ];
 
 let active = THEMES.find((t) => t.name === DEFAULT_THEME) || THEMES[0];
@@ -237,7 +238,7 @@ export function themeNames() {
 }
 
 // The active theme's identity - with its `light` variant merged in while the system is
-// in light mode, for the one theme (liquid-glass) whose palette follows the system.
+// in light mode, for the one theme (bioluma) whose palette follows the system.
 const prefersLight = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: light)") : null;
 export function activeTheme() {
 	if (active && active.light && prefersLight && prefersLight.matches) return { ...active, ...active.light };

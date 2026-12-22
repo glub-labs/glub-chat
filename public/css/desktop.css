@@ -132,6 +132,9 @@ html.desk.deskMon #app > #deskMonitor {
 	top: auto;
 	height: var(--desk-mon-now);
 }
+html.desk .deskPane[data-covered] {
+	visibility: hidden;
+}
 html.desk.deskStack #app > #notesGate {
 	bottom: calc(var(--desk-b) + var(--desk-low-now, 0px) + var(--desk-gap));
 }

@@ -7784,8 +7784,8 @@ function renderLangSelect() {
 
 // Every theme, the current one selected. The options are the themes' OWN names -
 // "bitchat", "tron-legacy" - and are deliberately not translated: they are the
-// themes' own identifiers. Left in the order themes.js declares them, which puts the
-// default first and the two light ones last.
+// themes' own identifiers. Left in the order themes.js declares them: the default
+// first, then a to z.
 function renderThemeSelect() {
 	const current = activeTheme().name;
 	themeSelect.innerHTML = themeNames()
@@ -7805,7 +7805,7 @@ themeSelect.addEventListener("change", () => {
 	persistTheme(name);
 	// Picking a theme sets the CRT layer to that theme's default: on for the themes
 	// built around a tube (fallout, matrix-neo - `retro` in js/themes.js), off for every
-	// other, so scanlines picked up under fallout do not follow you onto liquid glass.
+	// other, so scanlines picked up under fallout do not follow you onto bioluma.
 	// Only at the moment of picking: the toggle below is still yours afterwards, and
 	// nothing changes it behind you.
 	const wantRetro = !!activeTheme().retro;

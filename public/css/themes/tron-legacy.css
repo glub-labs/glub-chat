@@ -25,7 +25,7 @@ html[data-theme="tron-legacy"] {
    perspective pulls its lines together into the horizon. The lines are two repeating
    gradients at --tr-cell, the same spacing the script lays the light on.
 
-   <body> is see-through here, as under liquid glass and matrix-neo: a z-index:-1 layer
+   <body> is see-through here, as under bioluma and matrix-neo: a z-index:-1 layer
    sits above the root's background but below every in-flow box's, so a body with a
    background of its own would paint straight over the floor. */
 html[data-theme="tron-legacy"] {

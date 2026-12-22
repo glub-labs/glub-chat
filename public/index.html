@@ -121,6 +121,8 @@
 				// themes.js (DEFAULT_THEME) for the same reason the other two keys here
 				// are: this script runs before any module has been fetched, and pulling
 				// one in to read one string would cost far more than it saves.
+				// a renamed theme takes its readers with it
+				if (localStorage.getItem("glub_theme") === "liquid-glass") localStorage.setItem("glub_theme", "bioluma");
 				root.setAttribute("data-theme", localStorage.getItem("glub_theme") || "cyberpunk-2077");
 				// a link to a channel is not the global feed, so the busy page the server
 				// may have asked for must not flash up over it before app.js knows better
@@ -169,7 +171,7 @@
 		     against a sheet that has no blocks for it and silently lose its theme. -->
 		<link rel="stylesheet" href="/css/style.css?v=156" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
-		<link rel="stylesheet" href="/css/desktop.css?v=5" media="(min-width: 1100px)" />
+		<link rel="stylesheet" href="/css/desktop.css?v=6" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
 		     motion). Written by the parser, straight after style.css, so it is
 		     render-blocking exactly as style.css is and the first frame is already
@@ -179,7 +181,7 @@
 		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
 		     bump it with style.css's ?v= whenever one of them changes. -->
 		<script>
-			window.GLUB_THEME_CSS_V = "33";
+			window.GLUB_THEME_CSS_V = "34";
 			try {
 				var themeName = document.documentElement.getAttribute("data-theme");
 				if (/^[a-z0-9-]+$/.test(themeName || "")) {
@@ -1947,6 +1949,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=270"></script>
+		<script type="module" src="/js/app.js?v=271"></script>
 	</body>
 </html>

@@ -11,7 +11,7 @@
 /* --- FALLOUT ----------------------------------------------------------------------
 
    A 50s retro-future wasteland terminal: one phosphor colour on a tube that has been
-   on since before the bombs. Built the way liquid glass is - a palette here first,
+   on since before the bombs. Built the way bioluma is - a palette here first,
    then its own widgets and motion layered on under the same attribute, one piece at a
    time. The mood only, none of the franchise's marks: no logos, mascots, company names,
    or the games' own type and art.
@@ -196,7 +196,7 @@ html[data-theme="fallout"].retro body::after {
 
    Brackets are eight thin gradients laid over the frame (two per corner), so they
    need no extra elements and follow every card's size. Placed at the end of the
-   sheet for the same reason as the liquid glass blocks: the chamfer is declared
+   sheet for the same reason as the bioluma blocks: the chamfer is declared
    late. */
 html[data-theme="fallout"] {
 	--fo-frame: color-mix(in srgb, var(--accent) 24%, transparent);

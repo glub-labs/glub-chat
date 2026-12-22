@@ -270,7 +270,9 @@ export function createDesktop({ app, map, monitor, feed, panes, tasks, clear, en
 
 	const top = () => panes.filter(shown).sort((a, b) => (Number(b.style.zIndex) || 0) - (Number(a.style.zIndex) || 0))[0] || null;
 	const raise = (g) => {
-		if (on && shown(g)) g.style.zIndex = String(100 + ++order);
+		if (!on || !shown(g)) return;
+		g.style.zIndex = String(100 + ++order);
+		hideCovered();
 	};
 
 	// what the reader can actually see in the right-hand column: the top pane, or the feed
@@ -280,6 +282,15 @@ export function createDesktop({ app, map, monitor, feed, panes, tasks, clear, en
 		if (!stacked() || (t !== feed.gate && !lows.includes(t))) return [t];
 		return [feed.gate, ...lows.filter(shown)];
 	};
+
+	// A pane with another right on top of it is not drawn at all: tiles are glass in some
+	// themes, and what is behind one would show through the words on it. It stays open,
+	// scrolled where it was.
+	function hideCovered() {
+		const view = inView();
+		const low = lows.filter((g) => view.includes(g)).sort((a, b) => b.style.zIndex - a.style.zIndex)[0];
+		for (const g of panes) g.toggleAttribute("data-covered", on && shown(g) && !(view.includes(g) && (!lows.includes(g) || g === low)));
+	}
 
 	// A button brings its panel up, or puts it away if it is already the one you see.
 	// The feed is the resting layer of that tile: other panels open over it and closing
@@ -313,6 +324,7 @@ export function createDesktop({ app, map, monitor, feed, panes, tasks, clear, en
 		root.classList.toggle("deskMon", on && left.every(shown));
 		root.classList.toggle("deskStack", on && stacked());
 		root.classList.toggle("deskSide", on && panes.some(shown));
+		hideCovered();
 		if (!on) return;
 		if (root.className !== was) {
 			fit();

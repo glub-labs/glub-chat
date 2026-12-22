@@ -1,8 +1,8 @@
-// liquid glass - behaviour (see the theme module contract at the top of js/themes.js):
+// bioluma - behaviour (see the theme module contract at the top of js/themes.js):
 // the backdrop that moves with the room, and sheets that drag down to close.
 //
 // SHEETS THAT DRAG DOWN TO CLOSE. Location notes, the inbox, a dm thread and the gallery
-// are drawn as sheets in this theme (css/themes/liquid-glass.css, "sheets"); this is the
+// are drawn as sheets in this theme (css/themes/bioluma.css, "sheets"); this is the
 // gesture that goes with the shape. Press on the grab handle or the header, pull down,
 // and the sheet follows the finger; let go far enough down - or flick - and it closes,
 // otherwise it springs back.
