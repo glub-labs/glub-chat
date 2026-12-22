@@ -252,7 +252,7 @@ let walletModPromise = null;
 export let walletModLoaded = null; // the module once it has arrived, for the synchronous panic path
 export function walletMod() {
 	if (!walletModPromise)
-		walletModPromise = import("./cashu/wallet.js").then((m) => {
+		walletModPromise = import("../cashu/wallet.js").then((m) => {
 			walletModLoaded = m;
 			return m;
 		});
@@ -456,7 +456,7 @@ async function inspectToken(raw) {
 	let state = "unknown";
 	try {
 		// loaded on first use: the curve code is only needed once somebody opens a token
-		const { tokenState } = await import("./cashu/mint.js");
+		const { tokenState } = await import("../cashu/mint.js");
 		state = await tokenState(tok);
 	} catch {
 		state = "unknown";
