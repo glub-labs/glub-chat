@@ -339,6 +339,7 @@ import {
 	setLiveSource,
 	setName,
 } from "./core/session.js";
+import { autoScroll, iAmAdmin, setAutoScroll, setIAmAdmin } from "./core/view.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -899,8 +900,6 @@ let allRelays = []; // [{ url, lat, lon }], populated after the CSV fetch resolv
 // reversible: unblocking has to be able to put a relay back, and the filtered list no
 // longer knows it existed. See applyRelayBlocks.
 let allRelaysFull = [];
-
-let autoScroll = true; // stick to the bottom; false once the user scrolls up to read history
 let unreadCount = 0; // messages arrived while scrolled up, shown in the banner
 
 const nameGate = document.getElementById("nameGate");
@@ -4508,7 +4507,7 @@ function clearUnread() {
 }
 
 function jumpToBottom() {
-	autoScroll = true;
+	setAutoScroll(true);
 	clearUnread();
 	scrollToBottom();
 }
@@ -4567,7 +4566,7 @@ function restoreFilterAnchor(anchor) {
 	terminal.scrollTop = Math.max(0, terminal.scrollTop + (el.getBoundingClientRect().top - top) - anchor.delta);
 	// They were reading history before and still are. jumpToBottom is the only thing
 	// that sets this true, and not calling it is what leaves it alone.
-	autoScroll = false;
+	setAutoScroll(false);
 }
 
 // rebuilds the visible terminal from `entries` under the current filter -
@@ -18598,7 +18597,7 @@ profileNpub.addEventListener("click", async () => {
 // bottom on every new message; resume only when they scroll back down.
 terminal.addEventListener("scroll", () => {
 	// not while a pin is pending - see scheduleStick
-	if (!stickRaf) autoScroll = isNearBottom();
+	if (!stickRaf) setAutoScroll(isNearBottom());
 	if (autoScroll) clearUnread();
 	// A scroll we performed ourselves is neither a reason to re-read the anchor nor
 	// evidence the reader is moving. Counting our own corrections as a gesture was
@@ -19375,7 +19374,6 @@ async function checkApiHealth() {
 // session is the normal case; the interval only matters for a tab left open across an
 // authorisation being granted or revoked.
 const ADMIN_PROBE_MS = 30 * 60_000;
-let iAmAdmin = false;
 let adminProbeAt = 0;
 let adminProbeInFlight = false;
 
@@ -19394,7 +19392,7 @@ async function refreshAdminStatus({ force = false } = {}) {
 		// would make the list flicker for the one reader it is customised for.
 		if (res.ok && body && body.ok === true) {
 			const was = iAmAdmin;
-			iAmAdmin = !!body.admin;
+			setIAmAdmin(!!body.admin);
 			adminProbeAt = Date.now();
 			// The suggest menu is built from the same list /help is (see visibleCommands),
 			// so a change here changes what is on offer while the composer sits open.
