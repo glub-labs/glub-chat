@@ -246,15 +246,18 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 			task.close();
 			return;
 		}
-		if (!task.gates.includes(map.gate)) {
-			clear();
-			for (const other of tasks) {
-				if (other !== task && !other.gates.includes(map.gate) && !other.gates.includes(feed.gate) && other.gates.some(shown)) other.close();
-			}
-		}
+		if (!task.gates.includes(map.gate)) makeRoom(task);
 		if (up.length) for (const g of up) raise(g);
 		else task.open();
 		sync();
+	}
+
+	// put away whatever else is in the side tile, bar the feed underneath
+	function makeRoom(task) {
+		clear();
+		for (const other of tasks) {
+			if (other !== task && !other.gates.includes(map.gate) && !other.gates.includes(feed.gate) && other.gates.some(shown)) other.close();
+		}
 	}
 
 	function sync() {
@@ -352,6 +355,8 @@ export function createDesktop({ app, map, feed, panes, tasks, clear, enabled, re
 		possible: () => query.matches,
 		apply,
 		raise,
+		// about to open something in the side tile that belongs to this button
+		makeRoom: (key) => makeRoom(tasks.find((task) => task.key === key)),
 		// called once the app has finished opening whatever the url asked for
 		start() {
 			if (on) open();

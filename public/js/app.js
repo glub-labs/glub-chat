@@ -61,6 +61,7 @@ import { findRefs } from "./nostr/refs.js";
 import { verifyNip05, verifyLightningAddress } from "./nostr/verify.js";
 import { zapInvoice, addressUrl } from "./nostr/zap.js";
 import { createDesktop } from "./ui/desktop.js";
+import { createNotices } from "./ui/notices.js";
 import { fetchAuthorPage, describe as describeHistory, HISTORY_PAGE } from "./nostr/history.js";
 import { parseZapReceipt, fetchZapReceipts, noteZapFilters, compactSats, ZAP_RECEIPT_KIND } from "./nostr/zapReceipts.js";
 import { claimOwner, claimNameOf, loadCachedClaims, refreshClaims, flushClaims, REFRESH_MS as CLAIMS_REFRESH_MS } from "./nostr/nameclaim.js";
@@ -2460,6 +2461,7 @@ function setDesktopEnabled(on) {
 	} catch {}
 }
 let desk = null; // created once the panels it arranges are wired (see THE DESKTOP)
+let notices = null; // the desktop's corner cards (js/ui/notices.js); used only while desk.on
 let deskPlace = "chat"; // "chat" | "dm" | "live": the conversation last touched (desktop only)
 const DESK_MAP_FPS = 20; // the globe's idle spin, when it is a tile that is always open
 
@@ -14158,11 +14160,25 @@ function notePing(entry, live) {
 	recordPing(entry);
 	updatePingPill();
 	if (pingListGate.classList.contains("show")) renderPingList();
-	if (allowPingNotify()) {
+	if (desk?.on) {
+		const key = `ping:${entry.geo}`;
+		if (notices.has(key) || allowPingNotify()) {
+			notices.show({
+				key,
+				kind: "ping",
+				from: `${handleHtml(entry.who, entry.pubkey)} <span class="deskNoteGeo">${escapeHtml(channelLabel(entry.geo, MAX_GEO_LEN))}</span>`,
+				text: clipText(stripReplyQuote(entry.text).replace(/\s+/g, " "), 140),
+				open: () => {
+					clearForChat();
+					focusChannel(entry.geo);
+				},
+			});
+		}
+	} else if (allowPingNotify()) {
 		appendSystem(
 			t("ping.received", {
 				name: entry.who,
-				geo: clipText(entry.geo, MAX_GEO_LEN),
+				chan: channelLabel(entry.geo, MAX_GEO_LEN),
 				preview: clipText(entry.text, PING_PREVIEW_LEN),
 			}),
 			SYSTEM_TTL_LONG_MS
@@ -14173,12 +14189,14 @@ function notePing(entry, live) {
 // Reading a channel is what clears it - the same rule DMs use. No "mark all read":
 // the count is only ever lowered by actually going and looking.
 function clearPing(geo) {
+	notices?.dismiss(`ping:${geo}`);
 	if (!geo || !pings.delete(geo)) return;
 	updatePingPill();
 	if (pingListGate.classList.contains("show")) renderPingList();
 }
 
 function clearAllPings() {
+	for (const geo of pings.keys()) notices?.dismiss(`ping:${geo}`);
 	if (!pings.size) return;
 	pings.clear();
 	updatePingPill();
@@ -14304,7 +14322,14 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 			// arrives mid-cooldown lands in the inbox and on the requests bar without
 			// growing the badge behind your back - and when the next one is allowed
 			// through, the badge catches up to the truth in one step.
-			if (allowRequestNotify()) conv.announced = conv.unread;
+			if (allowRequestNotify()) {
+				conv.announced = conv.unread;
+				if (desk?.on) noticeDm(conv, null);
+			}
+		} else if (desk?.on) {
+			// a card in the corner instead of a line in the feed. Not rationed: it is one
+			// card per person, and only people you know get here
+			noticeDm(conv, content);
 		} else if (allowDmNotify()) {
 			// somebody you know also writes a line into the feed. That stays theirs:
 			// the pill is a count you can ignore, a line in the channel you are
@@ -14317,6 +14342,26 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 	updateDmPill();
 	if (dmListGate.classList.contains("show")) renderDmList();
 	scheduleSaveDms();
+}
+
+// `content` null is a stranger: the card says somebody wrote, and never what. Their words
+// stay behind the requests bar until the reader goes and opens them.
+function noticeDm(conv, content) {
+	const pk = conv.pubkey;
+	const hide = content === null || textIsCensored(content);
+	// "[image] https://..." reads as the thing it is, not as an address
+	const text = hide ? "" : stripReplyQuote(content).replace(/^\[(image|video|voice|audio)\]\s+\S+$/i, "[$1]").replace(/\s+/g, " ");
+	notices.show({
+		key: `dm:${pk}`,
+		kind: content === null ? "request" : "dm",
+		from: handleHtml(conv.name, pk),
+		text: content === null ? t("dm.requests", { count: 1 }) : clipText(text, 140),
+		open: () => {
+			desk.makeRoom("messages");
+			if (content === null) openDmList();
+			else openDmConversation(pk);
+		},
+	});
 }
 
 // --- may a REQUEST raise the pill right now? ---------------------------------
@@ -17908,6 +17953,7 @@ function blockPubkey(pubkey, theirName) {
 	const pk = pubkey.toLowerCase();
 	const who = clipText(theirName || "anon", 24);
 	blockedPubkeys.add(pk);
+	notices?.dismiss(`dm:${pk}`);
 	// recorded now, while we still know it - once they're blocked their messages
 	// leave the feed, so there'd be nothing left to look the name up from.
 	blockedNames.set(pk, who);
@@ -18185,6 +18231,7 @@ function renderDmThread({ pin = false } = {}) {
 // read receipts are an engagement signal, and spam that gets read-confirmed
 // invites more spam. (delivered acks still flow - that's protocol plumbing.)
 function markConversationRead(conv) {
+	notices?.dismiss(`dm:${conv.pubkey}`);
 	if (conv.unread || conv.announced) {
 		conv.unread = 0;
 		conv.announced = 0; // nothing announced is outstanding once it has been read
@@ -18200,6 +18247,23 @@ function markConversationRead(conv) {
 	scheduleSaveDms();
 }
 
+// What is typed but not sent belongs to the person it was typed to. The box is one
+// element shared by every thread, so without this a half-written line followed you into
+// the next one, a tap away from going to somebody else.
+const dmDrafts = new Map(); // pubkey -> text; in memory only
+let dmDraftOwner = null;
+function swapDmDraft(pk) {
+	if (dmDraftOwner === pk) return;
+	if (dmDraftOwner) {
+		if (dmInput.value) dmDrafts.set(dmDraftOwner, dmInput.value);
+		else dmDrafts.delete(dmDraftOwner);
+	}
+	dmDraftOwner = pk;
+	dmInput.value = dmDrafts.get(pk) || "";
+	dmDrafts.delete(pk);
+	autoGrowComposer(dmInput);
+}
+
 function openDmConversation(pubkey) {
 	const pk = pubkey.toLowerCase();
 	cancelDmReply(); // an armed reply belongs to the thread it was armed in
@@ -18209,6 +18273,7 @@ function openDmConversation(pubkey) {
 	}
 	const conv = ensureConversation(pk);
 	activeDmPubkey = pk;
+	swapDmDraft(pk);
 	dmPeerName.innerHTML = handleHtml(conv.name, pk);
 	closeActionPopup();
 	dmListGate.classList.remove("show");
@@ -18381,6 +18446,8 @@ async function deleteConversation(pubkey) {
 	saveDeletedDms();
 	dismissConversations([now]); // ...and by id, for what the waterline can be talked out of
 	conversations.delete(pk);
+	dmDrafts.delete(pk);
+	notices?.dismiss(`dm:${pk}`);
 	// an open thread that no longer exists is not a state worth offering
 	if (activeDmPubkey === pk && dmGate.classList.contains("show")) closeDm();
 	saveDmHistory(); // straight to disk: the point is that it survives a reload
@@ -18422,7 +18489,10 @@ async function clearRequests() {
 	const wiped = [...conversations.values()].filter(
 		(c) => isRequest(c) && !isHiddenConv(c) && lastTs(c) <= requestsClearedAt);
 	dismissConversations(wiped); // by id as well as by waterline - see dismissedDms
-	for (const conv of wiped) conversations.delete(conv.pubkey);
+	for (const conv of wiped) {
+		conversations.delete(conv.pubkey);
+		notices?.dismiss(`dm:${conv.pubkey}`);
+	}
 	requestsOpen = false;
 	saveDmHistory(); // straight to disk: the point is that it survives a reload
 	updateDmPill();
@@ -21213,8 +21283,12 @@ if (!MAP_ONLY) {
 		},
 		focusChat: () => chatInput.focus(),
 		onEnter: () => mapInstance?.setOptions({ idleFps: DESK_MAP_FPS }),
-		onLeave: () => mapInstance?.setOptions({ idleFps: 0 }),
+		onLeave: () => {
+			mapInstance?.setOptions({ idleFps: 0 });
+			notices?.clear();
+		},
 	});
+	notices = createNotices({ host: document.getElementById("pillStack"), closeLabel: () => t("profile.close") });
 	// Which conversation the reader is in: the last one they clicked or typed in. Popups
 	// and pickers opened from it change nothing, so they act on the place they came from.
 	const notePlace = (e) => {
