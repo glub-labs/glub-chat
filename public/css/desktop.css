@@ -4,7 +4,7 @@
    touched by any of it. The chat column is not restyled here: it is the same column,
    given side padding, and the panels are pinned into what that leaves.
 
-   FOR THEMES. Set these tokens on html[data-theme="..."] in the theme's own file and
+   FOR THEMES. Set these tokens on html.desk[data-theme="..."] in the theme's own file and
    the whole desktop follows; nothing below names a colour. The defaults derive from
    the palette every theme already supplies, so an unstyled theme still looks right. */
 html.desk {
@@ -52,6 +52,19 @@ html.desk[data-theme="cyberpunk-2077"] {
 		linear-gradient(90deg, color-mix(in srgb, var(--accent) 7%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
 		color-mix(in srgb, var(--accent) 5%, #050308);
 	--desk-win-bg: var(--bg);
+}
+
+/* blade runner blossom: wet neon - two signs glowing off the edges, tiles of smoked glass */
+html.desk[data-theme="blade-runner-blossom"] {
+	--desk-bg:
+		radial-gradient(60vw 70vh at 0% 100%, color-mix(in srgb, var(--accent) 20%, transparent), transparent),
+		radial-gradient(60vw 70vh at 100% 0%, color-mix(in srgb, var(--geo) 20%, transparent), transparent),
+		var(--bg);
+	--desk-win-bg: color-mix(in srgb, var(--bg) 84%, transparent);
+	--desk-pane-bg: color-mix(in srgb, var(--bg) 84%, transparent);
+	--desk-shadow: 0 0 26px color-mix(in srgb, var(--accent) 9%, transparent);
+	--desk-gap: 10px;
+	--desk-radius: 3px;
 }
 
 html.desk #app {
@@ -156,6 +169,15 @@ html.desk #mapGate .mapPanel {
 	padding: 0 0 10px;
 	border: 0;
 	background: none;
+}
+
+/* a rounded tile rounds the chat's own bars too; :where, so a theme that shapes them
+   itself is left alone */
+:where(html.desk) #topbar {
+	border-radius: var(--desk-radius) var(--desk-radius) 0 0;
+}
+:where(html.desk) #composerWrap {
+	border-radius: 0 0 var(--desk-radius) var(--desk-radius);
 }
 
 /* --- things placed against the whole window, brought in to the chat's tile ------- */

@@ -267,3 +267,20 @@ html[data-theme="matrix-neo"] .liveState.live {
 html[data-theme="matrix-neo"] .liveDot.live {
 	background: var(--accent);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* the rain falls behind everything, and the tiles are only just there */
+html.desk[data-theme="matrix-neo"] {
+	--desk-gap: 10px;
+	--desk-pane-bg: color-mix(in srgb, var(--bg) 82%, transparent);
+	--desk-edge: color-mix(in srgb, var(--accent) 26%, transparent);
+	--desk-shadow: 0 0 16px color-mix(in srgb, var(--accent) 10%, transparent), inset 0 0 26px color-mix(in srgb, var(--accent) 5%, transparent);
+	--desk-bar-bg: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+html.desk[data-theme="matrix-neo"] .deskTask {
+	border-color: transparent;
+}
+html.desk[data-theme="matrix-neo"] .deskTask.front {
+	text-shadow: 0 0 8px var(--accent);
+	box-shadow: inset 0 -2px 0 var(--accent);
+}

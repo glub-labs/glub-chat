@@ -65,6 +65,7 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
 
 function onDown(e) {
 	if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+	if (document.documentElement.classList.contains("desk")) return; // a tile is not a sheet: nowhere to drag it
 	const gate = e.target.closest?.(".gate.show");
 	if (!gate || !SHEETS.includes(gate.id)) return;
 	const panel = panelOf(gate);

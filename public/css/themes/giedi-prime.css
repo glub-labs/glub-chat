@@ -282,3 +282,31 @@ html[data-theme="giedi-prime"] .liveState.live {
 html[data-theme="giedi-prime"] .liveDot.live {
 	background: #fff;
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* arena stone: heavy black slabs with no outline until you stand in one, white for power */
+html.desk[data-theme="giedi-prime"] {
+	--desk-gap: 12px;
+	--desk-pane-bg: #000;
+	--desk-edge: rgba(255, 255, 255, 0.1);
+	--desk-edge-focus: #fff;
+	--desk-shadow: 0 0 40px #000;
+	--desk-bar-bg: #000;
+	--desk-task-on: #fff;
+}
+html.desk[data-theme="giedi-prime"] .deskTask {
+	border-color: transparent;
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
+	font-size: 0.92em;
+}
+html.desk[data-theme="giedi-prime"] .deskTask.front {
+	color: #000;
+}
+html.desk[data-theme="giedi-prime"] .deskTask.front .deskBadge {
+	color: inherit;
+}
+html.desk[data-theme="giedi-prime"] :is(#deskMonitor .monTitle, #mapTitle) {
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
+}

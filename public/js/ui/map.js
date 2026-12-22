@@ -654,6 +654,11 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		return t;
 	}
 
+	// is a "#rrggbb" colour darker than mid grey? (anything else is taken as light)
+	function isDark(hex) {
+		const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+		return !!m && 0.3 * parseInt(m[1], 16) + 0.59 * parseInt(m[2], 16) + 0.11 * parseInt(m[3], 16) < 128;
+	}
 	function drawTiles(wpx) {
 		if (!optTiles || !tilesOn()) return;
 		const z = Math.max(0, Math.min(TILE_MAX_Z, Math.floor(Math.log2(wpx / TILE_SIZE))));
@@ -883,10 +888,13 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			// the cell under the crosshair keeps its label, dropped just below the mark
 			// so neither covers the other
 			const my = labelY(mx, (y0 + y1) / 2);
+			// the street tiles are dark whatever the theme is, so a light theme's dark ink
+			// disappears on them: its labels go light instead
+			const ink = optTiles && tilesOn() && isDark(c.fg) ? "#eef0f2" : null;
 			ctx.font = `${hovered ? 13 : 11}px ui-monospace, monospace`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
-			ctx.fillStyle = withAlpha(local ? c.geo : c.fg, (hovered || local ? 1 : 0.8) * dim);
+			ctx.fillStyle = withAlpha(ink || (local ? c.geo : c.fg), (hovered || local ? 1 : 0.8) * dim);
 			if (count > 0) {
 				const name = "#" + gh;
 				const suffix = "  " + count;
@@ -895,7 +903,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 				const left = mx - (nameW + sufW) / 2;
 				ctx.textAlign = "left";
 				ctx.fillText(name, left, my);
-				ctx.fillStyle = withAlpha(tone, hovered || local ? 1 : 0.9);
+				ctx.fillStyle = withAlpha(ink || tone, hovered || local ? 1 : 0.9);
 				ctx.fillText(suffix, left + nameW, my);
 			} else {
 				ctx.fillText("#" + gh, mx, my);

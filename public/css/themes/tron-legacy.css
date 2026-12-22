@@ -388,3 +388,21 @@ html[data-theme="tron-legacy"] .liveState.live {
 html[data-theme="tron-legacy"] .liveDot.live {
 	background: var(--geo);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* light on black glass: the grid runs on underneath and every edge is lit */
+html.desk[data-theme="tron-legacy"] {
+	--desk-gap: 12px;
+	--desk-radius: 3px;
+	--desk-pane-bg: color-mix(in srgb, var(--bg) 86%, transparent);
+	--desk-edge: color-mix(in srgb, var(--accent) 45%, transparent);
+	--desk-shadow: 0 0 14px color-mix(in srgb, var(--accent) 24%, transparent), inset 0 0 20px color-mix(in srgb, var(--accent) 6%, transparent);
+	--desk-bar-bg: color-mix(in srgb, var(--bg) 86%, transparent);
+}
+html.desk[data-theme="tron-legacy"] .deskBar {
+	box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+html.desk[data-theme="tron-legacy"] .deskTask.front {
+	border-color: var(--accent);
+	box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent);
+}

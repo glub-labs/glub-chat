@@ -1310,3 +1310,60 @@ html[data-theme="liquid-glass"] .liveDetailTitle {
 	font-weight: 700;
 	letter-spacing: -0.01em;
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* THE TILE IS THE GLASS. On a phone a page is a sheet that rises over the room; here it
+   is already in its place, so the sheet inside it goes flat, its grab handle goes, and
+   dragging it away is off (js/themes/liquid-glass.js). The bar floats, like the top bar. */
+html.desk[data-theme="liquid-glass"] {
+	--desk-gap: 12px;
+	--desk-radius: 22px;
+	--desk-pane-bg: var(--glass-menu);
+	--desk-edge: var(--glass-hairline);
+	--desk-edge-focus: color-mix(in srgb, var(--accent) 50%, transparent);
+	--desk-shadow: var(--glass-rim);
+	--desk-bar-h: 58px;
+	--desk-bar-bg: transparent;
+	--desk-note-bg: var(--glass-menu);
+	--desk-note-edge: var(--glass-hairline);
+	--desk-task-on: var(--lg-well);
+}
+html.desk[data-theme="liquid-glass"] #app > .deskPane > :is(.notesPanel, .usersPanel, .dmPanel) {
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	box-shadow: none;
+	touch-action: auto;
+	animation: none;
+}
+html.desk[data-theme="liquid-glass"] .lgGrip {
+	display: none;
+}
+html.desk[data-theme="liquid-glass"] .deskBar {
+	inset: auto var(--desk-gap) 10px;
+	height: 42px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--glass-menu);
+	box-shadow: var(--glass-rim), 0 0 0 0.5px var(--glass-hairline);
+}
+html.desk[data-theme="liquid-glass"] .deskTask {
+	height: 30px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 999px;
+}
+html.desk[data-theme="liquid-glass"] .deskNote {
+	border-left-width: 1px;
+	border-radius: 18px;
+	backdrop-filter: var(--glass-menu-blur);
+	-webkit-backdrop-filter: var(--glass-menu-blur);
+}
+html.desk[data-theme="liquid-glass"] #mapCanvas {
+	border-radius: 14px;
+}
+html.desk[data-theme="liquid-glass"] .monDot {
+	border-radius: 50%;
+}

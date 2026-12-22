@@ -187,3 +187,19 @@ html[data-theme="art-deco"] #terminal > .line.flair {
 	-webkit-backdrop-filter: blur(4px) brightness(0.62);
 	backdrop-filter: blur(4px) brightness(0.62);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* a cinema front: the street shows through dark glass, each tile in a double gold rule */
+html.desk[data-theme="art-deco"] {
+	--desk-gap: 12px;
+	--desk-pane-bg: color-mix(in srgb, var(--bg) 88%, transparent);
+	--desk-edge: color-mix(in srgb, var(--accent) 55%, transparent);
+	--desk-shadow: 0 0 0 3px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent);
+	--desk-bar-h: 44px;
+}
+html.desk[data-theme="art-deco"] .deskBar {
+	box-shadow: 0 -4px 0 var(--bg), 0 -5px 0 color-mix(in srgb, var(--accent) 40%, transparent);
+}
+html.desk[data-theme="art-deco"] .deskTask.front {
+	border-color: var(--accent);
+}

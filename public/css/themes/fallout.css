@@ -600,3 +600,27 @@ html[data-theme="fallout"] .liveDetailTitle {
 	letter-spacing: 0.06em;
 	text-shadow: var(--glow);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* a bank of tubes: rounded glass, lit from inside, and inverse video on the bar */
+html.desk[data-theme="fallout"] {
+	--desk-gap: 10px;
+	--desk-radius: 12px;
+	--desk-pane-bg: radial-gradient(120% 90% at 50% 40%, #04170a, var(--bg));
+	--desk-shadow: inset 0 0 30px color-mix(in srgb, var(--accent) 9%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 12%, transparent);
+	--desk-task-on: var(--accent);
+}
+html.desk[data-theme="fallout"] .deskTask {
+	border-radius: 0;
+	text-transform: uppercase;
+}
+html.desk[data-theme="fallout"] .deskTask.front {
+	color: var(--bg);
+	text-shadow: none;
+}
+html.desk[data-theme="fallout"] .deskTask.front .deskBadge {
+	color: inherit;
+}
+html.desk[data-theme="fallout"] .deskNote {
+	border-radius: 4px;
+}

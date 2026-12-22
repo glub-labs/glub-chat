@@ -448,3 +448,27 @@ html[data-theme="star-lord"] .liveState.live {
 html[data-theme="star-lord"] .liveDot.live {
 	background: var(--sl-orange);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* a ship's dash with a tape deck in it: rounded panels, space between, and the stripes */
+html.desk[data-theme="star-lord"] {
+	--desk-gap: 12px;
+	--desk-radius: 10px;
+	--desk-pane-bg: color-mix(in srgb, #150e0a 90%, transparent);
+	--desk-edge: color-mix(in srgb, var(--geo) 34%, transparent);
+	--desk-bar-bg: #150e0a;
+	--desk-bar-h: 46px;
+	--desk-task-on: color-mix(in srgb, var(--geo) 22%, transparent);
+}
+html.desk[data-theme="star-lord"] .deskBar {
+	border-top: 0;
+	box-shadow: inset 0 2px 0 #e2452f, inset 0 4px 0 var(--geo), inset 0 6px 0 #ffd166;
+	padding-top: 6px;
+}
+html.desk[data-theme="star-lord"] .deskTask {
+	border-radius: 5px;
+}
+html.desk[data-theme="star-lord"] .deskTask.front {
+	color: #ffd9a8;
+	border-color: var(--geo);
+}

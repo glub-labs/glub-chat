@@ -535,3 +535,35 @@ html[data-theme="her-light"] .liveState.live {
 html[data-theme="her-light"] .liveDot.live {
 	background: var(--accent);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* cards on a warm desk: no outlines, soft shadows, round everything */
+html.desk[data-theme="her-light"] {
+	--desk-gap: 14px;
+	--desk-radius: var(--hr-r);
+	--desk-bg: color-mix(in srgb, var(--hr-kraft) 22%, var(--bg));
+	--desk-win-bg: var(--bg);
+	--desk-pane-bg: #fdf8f2;
+	--desk-edge: transparent;
+	--desk-edge-focus: color-mix(in srgb, var(--accent) 45%, transparent);
+	--desk-shadow: var(--hr-shadow);
+	--desk-bar-bg: #fdf8f2;
+	--desk-bar-h: 48px;
+	--desk-note-bg: #fffaf4;
+	--desk-task-on: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+html.desk[data-theme="her-light"] .deskBar {
+	border-top-color: var(--hr-rule);
+}
+html.desk[data-theme="her-light"] .deskTask {
+	height: 30px;
+	padding: 0 15px;
+	border-color: transparent;
+	border-radius: 999px;
+}
+html.desk[data-theme="her-light"] .deskNote {
+	box-shadow: var(--hr-shadow);
+}
+html.desk[data-theme="her-light"] #mapCanvas {
+	border-radius: 10px;
+}

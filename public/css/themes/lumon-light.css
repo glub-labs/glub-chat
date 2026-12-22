@@ -358,3 +358,26 @@ html[data-theme="lumon-light"] .liveState.live {
 html[data-theme="lumon-light"] .liveDot.live {
 	background: var(--accent);
 }
+
+/* --- the desktop (css/desktop.css has the tokens and the parts) ------------------- */
+/* an office: four desks, evenly spaced. nothing glows and nothing is out of line */
+html.desk[data-theme="lumon-light"] {
+	--desk-gap: 12px;
+	--desk-radius: 6px;
+	--desk-pane-bg: #f8f9f5;
+	--desk-edge: color-mix(in srgb, var(--accent) 24%, transparent);
+	--desk-shadow: 0 1px 2px rgba(20, 60, 70, 0.1);
+	--desk-bar-bg: #f8f9f5;
+	--desk-note-bg: #fff;
+	--desk-task-on: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+html.desk[data-theme="lumon-light"] .deskTask {
+	min-width: 92px;
+	justify-content: center;
+}
+html.desk[data-theme="lumon-light"] .deskNote {
+	box-shadow: 0 4px 14px rgba(20, 60, 70, 0.14);
+}
+html.desk[data-theme="lumon-light"] #mapCanvas {
+	border-radius: 4px;
+}
