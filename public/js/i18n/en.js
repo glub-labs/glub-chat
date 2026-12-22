@@ -774,6 +774,7 @@ export default {
 		feed_explore: "feed: explore",
 		feed_following_hint: "following - posts from the people you follow. tap to explore",
 		feed_explore_hint: "explore - posts from a hand-picked list of accounts. tap to go back to who you follow",
+		new_posts: { one: "[ {n} new post ]", other: "[ {n} new posts ]" },
 		feed_unreachable: "couldn't reach your follow list - try again in a moment",
 		thread: "thread",
 		reply_placeholder: "write a reply...",

@@ -376,6 +376,7 @@ import {
 	walletTokenCopy,
 	wireWallet,
 } from "./features/wallet.js";
+import { justArrived, syncFeedLive, wireFeedLive } from "./features/feed-live.js";
 
 // Handing each feature the app functions it calls. First, so nothing runs without them.
 wireTranslate({ appendSystem, entryVisible, rerenderEntryEl, scheduleStick });
@@ -400,6 +401,16 @@ wireGames({
 	sideTarget,
 });
 wireWallet({ authorNotesRelays, guildSend, recheckNoteZaps, transmit });
+wireFeedLive({
+	authorNotesRelays,
+	currentThread: () => notesThread,
+	currentView: () => authorNotesView,
+	fetchFeedProfiles,
+	noteReplyDead,
+	notesScrollInFlight: () => notesScrollInFlight(),
+	notesSearchActive,
+	renderNotes,
+});
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -6013,7 +6024,7 @@ async function openFollowFeed({ reuse = false, source = null } = {}) {
 		closeUsers();
 	}
 
-	authorNotesView = { state: "loading", notes: [], pubkey: "", authors, paging: false, done: false, misses: 0, own: pubkey.toLowerCase() === identity.pk.toLowerCase() };
+	authorNotesView = { state: "loading", notes: [], pubkey: "", authors, paging: false, done: false, misses: 0, own: pubkey.toLowerCase() === identity.pk.toLowerCase(), live: true, page: FEED_PAGE }; // live: kept current while open, see features/feed-live.js
 	notesGeo = "";
 	toggleNotesMenu(false);
 	notesPanel.classList.add("authorMode");
@@ -6425,7 +6436,7 @@ function interactionRelays(notes) {
 function ensureAuthorInteractions(view) {
 	if (!view || view.state !== "ready") return;
 	const ex = authorExtras(view);
-	const fresh = view.notes.filter((n) => !ex.asked.has(n.id)).slice(0, AUTHOR_EXTRAS_BATCH);
+	const fresh = view.notes.filter((n) => !ex.asked.has(n.id) && !justArrived(n.id)).slice(0, AUTHOR_EXTRAS_BATCH);
 	if (!fresh.length) return;
 	for (const n of fresh) ex.asked.add(n.id);
 	fetchNoteInteractions(fresh.map((n) => n.id), { relays: interactionRelays(fresh) }).then((events) => {
@@ -8278,6 +8289,7 @@ function closeNotes() {
 	authorNotesView = null;
 	notesPanel.classList.remove("authorMode");
 	if (notesClient) notesClient.close();
+	syncFeedLive(); // nothing open: stop listening
 }
 
 // --- where you have been ---------------------------------------------------------
@@ -8473,6 +8485,7 @@ async function loadOlderAuthorNotes() {
 	const oldest = view.notes[view.notes.length - 1];
 	if (!oldest) return;
 
+	const gen = view.gen;
 	view.paging = true;
 	renderNotes();
 
@@ -8492,6 +8505,7 @@ async function loadOlderAuthorNotes() {
 
 	// the reader closed the sheet, or opened somebody else's, while we were asking
 	if (authorNotesView !== view) return;
+	if (view.gen !== gen) return; // the list was replaced meanwhile; this page is not behind it
 	view.paging = false;
 
 	const held = new Set(view.notes.map((n) => n.id));
@@ -9158,6 +9172,7 @@ notesGate.querySelector(".usersHeader").addEventListener("click", (e) => {
 
 function renderNotes(snapshot) {
 	syncFeedMode(); // the following / explore row: your own feed only
+	syncFeedLive();
 	syncNotesSearch();
 	// [BACK] is decided by WHAT THIS SHEET IS, so it is settled wherever the sheet
 	// is drawn rather than at each opener. The openers all call navPush before they
@@ -9307,7 +9322,7 @@ function renderNotes(snapshot) {
 	captureNotesAnchor();
 	setHtmlKeepingMedia(notesList, html);
 	restoreNotesAnchor();
-	scheduleNoteZaps(snap.notes || []);
+	scheduleNoteZaps((snap.notes || []).filter((n) => !justArrived(n.id)));
 }
 
 // --- zaps received ------------------------------------------------------------------

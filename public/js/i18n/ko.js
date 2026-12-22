@@ -565,6 +565,7 @@ export default {
 		feed_explore: "피드: 탐색",
 		feed_following_hint: "팔로잉 - 내가 팔로우하는 사람들의 게시물입니다. 누르면 탐색합니다",
 		feed_explore_hint: "탐색 - 직접 고른 계정 목록의 게시물입니다. 누르면 팔로잉으로 돌아갑니다",
+		new_posts: { other: "[ 새 게시물 {n}개 ]" },
 		feed_unreachable: "팔로우 목록을 불러오지 못했어요 - 잠시 후 다시 시도하세요",
 		thread: "스레드",
 		reply_placeholder: "답글 쓰기...",

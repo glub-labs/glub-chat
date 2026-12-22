@@ -343,6 +343,80 @@ export function fetchNotesByAuthors(pubkeys, { relays = [], limit = MAX_NOTES, t
 	});
 }
 
+// The same authors, listened to rather than asked: every post they make from `since` on,
+// handed to onNote as it arrives. Same rules as the page above - only these authors, only
+// verified, nothing withdrawn or expired. A socket that drops is reopened, asking from
+// shortly before it was last heard from. Returns stop().
+const WATCH_RETRY_MIN_MS = 5000;
+const WATCH_RETRY_MAX_MS = 60_000;
+const WATCH_OVERLAP_S = 120;
+const WATCH_LIMIT = 100; // per filter, for what a relay already holds; live posts are not limited
+
+export function watchNotesByAuthors(pubkeys, { relays = [], since = 0, selfPubkey = "", onNote } = {}) {
+	const authors = [...new Set((pubkeys || []).map((k) => String(k || "").toLowerCase()))].filter((k) => /^[0-9a-f]{64}$/.test(k));
+	if (!authors.length || !relays.length) return () => {};
+	const wanted = new Set(authors);
+	const self = String(selfPubkey || "").toLowerCase();
+	const base = "glub-fl-" + Math.random().toString(36).slice(2, 8);
+	const chunks = [];
+	for (let i = 0; i < authors.length; i += AUTHORS_PER_FILTER) chunks.push(authors.slice(i, i + AUTHORS_PER_FILTER));
+	const subs = new Set(chunks.map((_, i) => `${base}-${i}`));
+	const seen = new Set();
+	const timers = new Set();
+	const closers = new Map(); // url -> close
+	let stopped = false;
+
+	const onEvent = (ev) => {
+		if (!ev?.id || seen.has(ev.id) || !FEED_KINDS.includes(ev.kind)) return;
+		const author = String(ev.pubkey || "").toLowerCase();
+		if (!wanted.has(author)) return;
+		let ok = false;
+		try {
+			ok = verifyEvent(ev);
+		} catch {}
+		if (!ok) return; // not remembered: a forgery must not shut out the real one
+		seen.add(ev.id);
+		if (isForgotten(ev.id)) return;
+		const note = noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && author === self });
+		if (note.expiresAt && note.expiresAt <= Date.now() / 1000) return;
+		onNote?.(note);
+	};
+
+	const connect = (url, from, wait) => {
+		if (stopped) return;
+		let heard = from;
+		closers.set(
+			url,
+			openPool([url], {
+				onOpen: (ws) => {
+					wait = WATCH_RETRY_MIN_MS;
+					chunks.forEach((group, i) => ws.send(JSON.stringify(["REQ", `${base}-${i}`, { kinds: FEED_KINDS, authors: group, since: from, limit: WATCH_LIMIT }])));
+				},
+				onFrame: (frame) => {
+					if (!subs.has(frame[1])) return;
+					heard = Math.floor(Date.now() / 1000);
+					if (!stopped && frame[0] === "EVENT") onEvent(frame[2]);
+				},
+				onGone: () => {
+					if (stopped) return;
+					const timer = setTimeout(() => {
+						timers.delete(timer);
+						connect(url, Math.max(from, heard - WATCH_OVERLAP_S), Math.min(wait * 2, WATCH_RETRY_MAX_MS));
+					}, wait * (0.75 + Math.random() / 2));
+					timers.add(timer);
+				},
+			}),
+		);
+	};
+	for (const url of relays) connect(url, Math.floor(since), WATCH_RETRY_MIN_MS);
+
+	return () => {
+		stopped = true;
+		for (const timer of timers) clearTimeout(timer);
+		for (const close of closers.values()) close();
+	};
+}
+
 // Relays that answer full-text search (NIP-50 "search" filters). Ordinary relays
 // refuse the field outright ("unrecognised filter item: search"), so text search
 // goes only to these. Both checked answering in Dec 2026; relay.nostr.band, the old

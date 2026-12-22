@@ -7484,6 +7484,58 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	padding-bottom: var(--notes-strip-h, 48px);
 }
 
+/* "[ 3 new posts ]" over the top of the feed: #newMessagesBar's look at the other end.
+   The holder takes no space (and gives back the panel's gap), so nothing shifts. */
+.feedNew {
+	position: relative;
+	z-index: 5;
+	height: 0;
+	margin-bottom: -16px;
+}
+
+.feedNewBar {
+	position: absolute;
+	inset: 0 0 auto;
+	padding: 8px 12px;
+	border: 0;
+	background: var(--field-bg);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	color: var(--geo);
+	font: inherit;
+	font-size: 0.9em;
+	font-weight: var(--font-bold-weight);
+	text-align: center;
+	cursor: pointer;
+}
+
+.feedNewBar[hidden] {
+	display: none;
+}
+
+.feedNewBar:not([hidden]) {
+	animation: barIn 0.18s ease-out;
+}
+
+/* a post that has just come in by itself */
+.noteArrived {
+	animation: noteArrive 0.35s ease-out;
+}
+
+@keyframes noteArrive {
+	from {
+		opacity: 0;
+		transform: translateY(-10px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.feedNewBar:not([hidden]),
+	.noteArrived {
+		animation: none;
+	}
+}
+
 /* a single centered line for loading / empty / no-relays states */
 .notesStatus {
 	margin: auto;

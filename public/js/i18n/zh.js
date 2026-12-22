@@ -561,6 +561,7 @@ export default {
 		feed_explore: "信息流：探索",
 		feed_following_hint: "关注 - 你关注的人发的帖子。点击去探索",
 		feed_explore_hint: "探索 - 一份人工挑选账号列表的帖子。点击返回你关注的人",
+		new_posts: { other: "[ {n} 条新帖子 ]" },
 		feed_unreachable: "无法获取你的关注列表 - 请稍后再试",
 		thread: "讨论串",
 		reply_placeholder: "写回复...",
