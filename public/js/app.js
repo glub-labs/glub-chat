@@ -5778,7 +5778,8 @@ for (const ev of ["pause", "ended", "emptied"]) {
 onVerdict((url, verdict) => {
 	for (const el of document.querySelectorAll(`[data-scan-url="${cssEscape(url)}"]`)) {
 		if (verdict === "safe") {
-			el.classList.remove("linkThumbCensored", "faceCensored");
+			el.classList.remove("linkThumbCensored", "faceCensored", "faceBox");
+			el.querySelector(".faceCensored")?.classList.remove("faceCensored");
 			el.querySelector(".chatImagePreviewCensored")?.classList.remove("chatImagePreviewCensored");
 			el.querySelector(".mediaCensorOverlay")?.remove();
 			el.removeAttribute("data-img-toggle"); // nothing to reveal or hide again
@@ -5787,6 +5788,10 @@ onVerdict((url, verdict) => {
 			const o = el.querySelector(".mediaCensorOverlay");
 			if (o) o.textContent = scanOverlayText(url);
 		}
+	}
+	if (verdict === "safe") {
+		const v = livePreview.querySelector("video[data-held-poster]");
+		if (v?.dataset.heldPoster === url) v.poster = url;
 	}
 	syncProfileFaces();
 });
@@ -8746,6 +8751,10 @@ function refreshFaces() {
 	syncProfileFaces();
 	if (usersGate.classList.contains("show")) renderUsers(currentUsers.talking, currentUsers.present);
 	if (addedGate?.classList.contains("show")) renderAddedList();
+	if (liveOpen) {
+		delete livePreview.dataset.address; // the stage keeps itself between refreshes: draw it again
+		renderLive();
+	}
 }
 
 async function openProfileCard(pubkey) {
@@ -14823,6 +14832,7 @@ function applyWhitelistToggle(pubkey, name = "") {
 	const who = clipText(name || displayNameForPubkey(pubkey), 24);
 	appendSystem(t(now ? "system.whitelist_added" : "system.whitelist_removed", { name: who }));
 	rerenderTerminal();
+	refreshFaces();
 	return now;
 }
 
@@ -25433,8 +25443,12 @@ function liveCardHtml(s) {
 	// lazily and given no referrer - a preview image should not tell a stranger's
 	// server which page you are on - and a broken one collapses to the placeholder
 	// rather than leaving a torn icon in the row.
+	//
+	// Blurred until checked, like any picture from a stranger. The stranger is whoever
+	// SIGNED the stream (s.host): the person it names as its presenter is only a claim.
+	const face = faceAttrs(s.host, s.image);
 	const thumb = s.image
-		? `<img class="liveThumb" src="${escapeHtml(s.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
+		? `<img class="liveThumb${face.cls}"${face.attr} src="${escapeHtml(s.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
 		: "";
 	const tags = s.hashtags.length
 		? `<span class="liveTags">${s.hashtags.map((x) => escapeHtml("#" + x)).join(" ")}</span>`
@@ -25547,6 +25561,14 @@ function stopLivePlayer() {
 	livePlayerBox.hidden = true;
 }
 
+// a tap on a blurred still opens it, here and in the list
+livePreview.addEventListener("click", (e) => {
+	const url = e.target.closest(".faceBox")?.getAttribute("data-scan-url");
+	if (!url) return;
+	revealedImages.add(faceKey(url));
+	refreshFaces();
+});
+
 function clearLivePreview() {
 	destroyLiveVideo(livePreview.querySelector("video"));
 	livePreview.innerHTML = "";
@@ -25610,7 +25632,7 @@ function setLiveMediaSession(s) {
 				title: s.title || t("live.untitled"),
 				artist: liveHostName(s.presenter),
 				album: "glub.chat",
-				artwork: s.image ? [{ src: s.image }] : [],
+				artwork: s.image && !faceHidden(s.host, s.image) ? [{ src: s.image }] : [],
 			})
 			: null;
 		ms.setActionHandler("play", s ? () => liveVideo()?.play().catch(() => {}) : null);
@@ -25691,12 +25713,17 @@ function mountLiveStage(s, state) {
 	} else if (livePreview.dataset.address !== s.address) {
 		clearLivePreview();
 		livePreview.dataset.address = s.address;
+		const held = faceHidden(s.host, s.image); // a stranger's still, not passed by the check yet
 		if (!url) {
 			livePreview.innerHTML = s.image
-				? `<img class="liveposter" src="${escapeHtml(s.image)}" alt="" referrerpolicy="no-referrer">`
+				? `<div class="livePosterBox${held ? " faceBox" : ""}"${held ? ` data-scan-url="${escapeHtml(s.image)}"` : ""}>` +
+					`<img class="liveposter${held ? " faceCensored" : ""}" src="${escapeHtml(s.image)}" alt="" referrerpolicy="no-referrer">` +
+					(held ? `<div class="mediaCensorOverlay">${escapeHtml(scanOverlayText(s.image))}</div>` : "") +
+					`</div>`
 				: `<div class="liveEmpty">${escapeHtml(t("live.no_stream"))}</div>`;
 		} else {
-			livePreview.innerHTML = `<video class="livePlayer" controls playsinline ${s.image ? `poster="${escapeHtml(s.image)}"` : ""}></video>`;
+			livePreview.innerHTML = `<video class="livePlayer" controls playsinline ${s.image ? `${held ? "data-held-poster" : "poster"}="${escapeHtml(s.image)}"` : ""}></video>`;
+			if (held) requestScan(s.image); // a player cannot blur its still, so it waits without one
 			const video = livePreview.querySelector("video");
 			// pressing the browser's play is the whole "tune in"
 			video.addEventListener("play", () => tuneLive(liveStream(s.address) || s, video), { once: true });

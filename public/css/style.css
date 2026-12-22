@@ -8215,6 +8215,16 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	clip-path: none; /* the box clips it */
 }
 
+.liveThumb.faceCensored {
+	filter: blur(9px) brightness(0.6);
+	clip-path: none; /* ...as .liveThumbBox does this one */
+}
+
+.livePosterBox {
+	position: relative;
+	overflow: hidden;
+}
+
 .profileBannerBox[hidden],
 .profileAvatarBox[hidden],
 .mediaCensorOverlay[hidden] {
