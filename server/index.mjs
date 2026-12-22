@@ -5,6 +5,7 @@ import path from "path";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "url";
+import { createModuleMap } from "./modules.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,14 +184,18 @@ async function feedVerdict() {
 	return feedCache;
 }
 
+const modules = createModuleMap(path.join(__dirname, "..", "public"));
+
 function sendIndex(_req, res) {
 	fs.readFile(INDEX, "utf8", async (err, html) => {
 		if (err) return res.status(500).type("text/plain").send("index unavailable");
-		const feed = await feedVerdict();
+		const [feed, mods] = await Promise.all([feedVerdict(), modules.tags()]);
 		res.set("Cache-Control", "no-cache"); // same policy express.static applies below
 		res.type("html").send(
 			html
 				.replace("<!--build-->", BUILD || "")
+				.replace("<!--modules-->", () => mods.head)
+				.replace(/\/js\/app\.js\?v=\d+(?=")/, (plain) => mods.entry || plain)
 				.replace("<!--tilekey-->", TILE_KEY)
 				.replace("<!--feedmode-->", feed.mode)
 				.replace("<!--feedseed-->", feed.seed || "[]"),
@@ -210,6 +215,16 @@ app.get(["/guild", "/guild/"], sendIndex);
 app.get(["/about", "/about/"], (_req, res) => {
 	res.set("Cache-Control", "no-cache");
 	res.sendFile(path.join(__dirname, "..", "public", "about.html"));
+});
+
+// A module asked for by its fingerprinted address (see modules.mjs) never changes, so the
+// browser may keep it. Everything else falls through to the revalidating handler below.
+app.get("/js/*", async (req, res, next) => {
+	if (!req.query.h || !req.acceptsEncodings("gzip")) return next();
+	const body = await modules.gzipped(req.path, String(req.query.h));
+	if (!body) return next();
+	res.set({ "Cache-Control": "public, max-age=31536000, immutable", "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
+	res.type("js").send(body);
 });
 
 // html/js/css: no-cache means "revalidate every load" (cheap 304s via etag),
