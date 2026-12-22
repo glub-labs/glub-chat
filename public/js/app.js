@@ -1,15 +1,4 @@
-import {
-	loadOrCreateIdentity,
-	regenerateIdentity,
-	candidateKeypair,
-	adoptIdentity,
-	skHexFromNsec,
-	skToNsec,
-	pkToNpub,
-	pkHexFromKey,
-	getStoredName,
-	setStoredName,
-} from "./nostr/identity.js";
+import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, setStoredName } from "./nostr/identity.js";
 import { fetchRelayList } from "./nostr/relayList.js";
 import { RelayPool } from "./nostr/relayPool.js";
 import {
@@ -332,6 +321,24 @@ import { keepFieldInView, measuredInsets } from "./ui/viewport.js";
 import { seen } from "./core/seen.js";
 import { chatLimiter, presenceLimiter, spamStats } from "./core/send-limits.js";
 import { dispatchSide, onSide } from "./core/side-bus.js";
+import {
+	apiAvailable,
+	apiHealth,
+	focusedGeo,
+	focusedGuild,
+	identity,
+	liveSource,
+	name,
+	nameWasInvented,
+	randomAnonName,
+	setApiAvailable,
+	setApiHealth,
+	setFocusedGeo,
+	setFocusedGuild,
+	setIdentity,
+	setLiveSource,
+	setName,
+} from "./core/session.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -878,53 +885,7 @@ function refreshNameVerdicts() {
 	if (dmListGate?.classList.contains("show")) renderDmList();
 	if (addedGate?.classList.contains("show")) renderAddedList();
 }
-
-// FIRST LAUNCH: no key in this browser yet means nobody has been here. Somebody new
-// follows nobody, so "following" would open both feeds on nothing - they start on
-// explore instead (your own feed: the curated list; live streams: every stream). Set
-// once, as an ordinary stored choice: switching back sticks, and nobody who was here
-// before has theirs changed. The keys are spelled out because their constants are
-// declared much further down (see STORAGE_OWN_FEED_KEY, STORAGE_LIVE_RAW).
-try {
-	if (!/^[0-9a-f]{64}$/.test(localStorage.getItem("glub_sk") || "")) {
-		localStorage.setItem("glub_own_feed", "explore");
-		localStorage.setItem("glub_live_raw", "true");
-	}
-} catch {}
-
-let identity = loadOrCreateIdentity(); // mutable: /rotate and /import replace it
 let liveUploads = 0; // uploads in flight to a stream's room (see trackLiveUpload, appendSystem)
-
-// YOU ARRIVE ALREADY NAMED.
-//
-// First launch used to open the name gate and ask. It no longer does: a name is minted
-// here, written to storage like any other, and the client opens straight into chat.
-//
-// The gate was asking for a value the app would happily invent - pressing enter on its
-// empty field, or closing it, has always handed you an anon name - so the question was
-// never really a question. What it cost was the first thing anybody saw being a form,
-// and a form is a decision to make before you are allowed in. Now the name is a thing
-// you HAVE, visible in the topbar, and changing it is an edit rather than a rite of
-// entry.
-//
-// Minted HERE rather than at the old boot-time branch, and that is not cosmetic. Nothing
-// downstream has to carry a nameless case any more: `name` is a non-empty string from
-// this line until the tab closes.
-//
-// NOT via commitName, which would be the obvious reuse and is a trap - it calls
-// renderTopbar, which reads pool.connectedCount, and `pool` is a const declared ~15k
-// lines below. Calling it here throws on the temporal dead zone and takes first launch
-// down with it. The topbar gets its first paint later, after pool exists, exactly as
-// before.
-let name = getStoredName();
-// read once, so the greeting in bootSequence knows this was somebody's first arrival
-// rather than a returning reader
-const nameWasInvented = !name;
-if (nameWasInvented) {
-	name = randomAnonName();
-	setStoredName(name);
-}
-let focusedGeo = null;
 // which LEAVE page was opened from the menu, so its [EXIT] can reopen the menu. Cleared
 // by every close, so a page closed some other way (the map picking a channel, a /dm
 // opening a conversation) and later reopened from elsewhere doesn't drag the menu back.
@@ -1947,7 +1908,6 @@ function stepTextScale(dir) {
 const STORAGE_GUILDS_KEY = "glub_guilds";
 
 let joinedGuilds = loadGuilds();
-let focusedGuild = null; // { name, freq, key } while tuned in, else null
 
 function loadGuilds() {
 	try {
@@ -2125,10 +2085,6 @@ function repaintProfile(pubkey) {
 	// carrying the name had landed.
 	repaintMention(pubkey);
 }
-
-let apiAvailable = false;
-let apiHealth = null; // last /api/health payload (events count, relay stats)
-let liveSource = "relays"; // "relays" | "assist" - where live events currently come from
 
 // The settings row's status: ON only while assist is actually carrying this tab - the
 // stream open and live events coming from it - and OFF otherwise, which includes the
@@ -8585,8 +8541,8 @@ function guildSend(content) {
 // you're here.
 function focusGuild(g) {
 	dropRoomComposerMode();
-	focusedGuild = g;
-	focusedGeo = null;
+	setFocusedGuild(g);
+	setFocusedGeo(null);
 	syncUrlChannel(); // a guild never goes in the url
 	// a fresh room means a fresh scrollback: whatever we'd paged (or run out of) in
 	// the last one says nothing about this one.
@@ -8608,7 +8564,7 @@ function focusGuild(g) {
 function leaveGuild() {
 	if (!focusedGuild) return;
 	dropRoomComposerMode();
-	focusedGuild = null;
+	setFocusedGuild(null);
 	resetGuildHistory();
 	guildClient?.close();
 	updatePlaceholder();
@@ -17603,8 +17559,8 @@ async function applyAssistChoice(on) {
 		// was in flight.
 		if ((await checkApiHealth()) && getAssistEnabled()) enterAssistMode();
 	} else {
-		apiAvailable = false;
-		apiHealth = null;
+		setApiAvailable(false);
+		setApiHealth(null);
 		enterRelayMode();
 	}
 	syncSelfView(); // assist gates profiles, so "you" may flip back to orange
@@ -18726,15 +18682,11 @@ terminal.addEventListener("click", (e) => {
 	}
 });
 
-function randomAnonName() {
-	return `anon${Math.floor(1000 + Math.random() * 9000)}`;
-}
-
 // adopt a name and put the gate away. Blank means "you pick one", which is what
 // makes pressing enter on an empty field and dismissing the gate the same gesture.
 function commitName(value) {
 	const prev = name;
-	name = String(value || "").trim().slice(0, 24) || randomAnonName();
+	setName(String(value || "").trim().slice(0, 24) || randomAnonName());
 
 	setStoredName(name);
 	renderTopbar();
@@ -19383,8 +19335,8 @@ const pool = new RelayPool({
 
 async function checkApiHealth() {
 	if (!getAssistEnabled()) {
-		apiAvailable = false;
-		apiHealth = null;
+		setApiAvailable(false);
+		setApiHealth(null);
 		return false;
 	}
 	try {
@@ -19393,13 +19345,13 @@ async function checkApiHealth() {
 		// assist relay count (the maintain tick awaits this before re-rendering).
 		const res = await fetch(`${API_BASE}/api/health`, { cache: "no-store", signal: AbortSignal.timeout(ASSIST_HEALTH_TIMEOUT_MS) });
 		if (!res.ok) {
-			apiAvailable = false;
+			setApiAvailable(false);
 			return false;
 		}
-		apiHealth = await res.json();
-		apiAvailable = !!apiHealth.ok;
+		setApiHealth(await res.json());
+		setApiAvailable(!!apiHealth.ok);
 	} catch {
-		apiAvailable = false;
+		setApiAvailable(false);
 	}
 	syncSelfView(); // the api coming up / going down flips how "you" are colored
 	if (apiAvailable) refreshAdminStatus();
@@ -19677,7 +19629,7 @@ function closeAssistStream() {
 // switching channels.
 function enterAssistMode() {
 	if (liveSource === "assist" && eventSource) return; // already assisting
-	liveSource = "assist";
+	setLiveSource("assist");
 	// BROADCAST-mode sockets, not none.
 	//
 	// This used to be pool.disconnect(), because the api handled both directions. It
@@ -19724,7 +19676,7 @@ function setRelayLimit(n) {
 function enterRelayMode({ quiet = false } = {}) {
 	const say = quiet ? () => {} : appendSystem;
 	const limit = getRelayLimit();
-	liveSource = "relays";
+	setLiveSource("relays");
 	syncAssistStatus();
 	closeAssistStream();
 	if (!allRelays.length) {
@@ -20127,7 +20079,7 @@ function updateSendLabel() {
 
 function focusChannel(geo) {
 	dropRoomComposerMode(geo); // a reply primed for THIS channel survives coming back to it
-	focusedGeo = geo;
+	setFocusedGeo(geo);
 	// the global composer's channel picker belongs to the global view: re-judge it for
 	// the room we just entered (which hides it - however we got here: a link, the map,
 	// the users list, none of which ever focused the box to blur it)
@@ -20164,7 +20116,7 @@ function focusChannel(geo) {
 
 function exitFocus() {
 	dropRoomComposerMode();
-	focusedGeo = null;
+	setFocusedGeo(null);
 	// the global feed carries every channel, and rerenderTerminal below is about to
 	// put those mentions back on screen - so there is nothing left to be notified of.
 	clearAllPings();
@@ -22216,7 +22168,7 @@ let rotateStop = false; // ...and someone has asked it to stop (the settings but
 // swap in a new identity. a new keypair means a new color + #suffix, but the
 // display name is kept (rotate/import the key, not who you are here).
 function applyIdentity(next) {
-	identity = next;
+	setIdentity(next);
 	ownSuffix = identity.pk.slice(-4);
 	renderTopbar();
 	dmClient.resubscribe(); // our pubkey changed - re-REQ gift wraps under the new key
