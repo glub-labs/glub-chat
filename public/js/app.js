@@ -305,6 +305,7 @@ import { noteVideoPoster, posterByVideo, renderAudioPreviews, setHtmlKeepingMedi
 import { payChipHtml, paymentTokens } from "./core/payment-text.js";
 import { acceptedDms, deletedDms, saveAcceptedDms, saveDeletedDms } from "./core/dm-lists.js";
 import { allowDmNotify, allowRequestNotify } from "./core/dm-notify.js";
+import { goneNotes, markNoteGone } from "./core/gone-notes.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -9742,41 +9743,6 @@ let replyLookups = 0;
 
 function resetReplyLookups() {
 	replyLookups = 0;
-}
-
-// --- notes that are GONE, and the replies that went with them ----------------------
-//
-// A note with a NIP-40 expiry is dropped when it lapses - but its replies used to stay,
-// each standing alone under a "replying to..." card for a note that no longer exists.
-// A reply answers its note; when the note dies the reply has nothing left to say.
-//
-// So this remembers which notes have expired (from the notes client as it drops them,
-// across reloads, for a while), and a reply whose parent or thread root is among them
-// is gone too - and remembered as gone itself, so a reply to IT goes in turn. Our own
-// replies already die on time: they carry their parent's expiry (see submitNote).
-const STORAGE_GONE_NOTES_KEY = "glub_gone_notes_v1";
-const GONE_NOTES_KEEP_SEC = 30 * 86400;
-const GONE_NOTES_MAX = 3000;
-const goneNotes = (() => {
-	const out = new Map(); // id -> second it was recorded
-	try {
-		const raw = JSON.parse(localStorage.getItem(STORAGE_GONE_NOTES_KEY) || "{}");
-		const floor = Math.floor(Date.now() / 1000) - GONE_NOTES_KEEP_SEC;
-		for (const [id, at] of Object.entries(raw)) if (/^[0-9a-f]{64}$/.test(id) && Number(at) > floor) out.set(id, Number(at));
-	} catch {}
-	return out;
-})();
-let goneNotesSaveTimer = null;
-function markNoteGone(id) {
-	if (!id || goneNotes.has(id)) return;
-	goneNotes.set(id, Math.floor(Date.now() / 1000));
-	if (goneNotes.size > GONE_NOTES_MAX) goneNotes.delete(goneNotes.keys().next().value);
-	clearTimeout(goneNotesSaveTimer);
-	goneNotesSaveTimer = setTimeout(() => {
-		try {
-			localStorage.setItem(STORAGE_GONE_NOTES_KEY, JSON.stringify(Object.fromEntries(goneNotes)));
-		} catch {}
-	}, 1000);
 }
 
 // Is this note a reply whose conversation has died? Known-expired parent or root; or,
