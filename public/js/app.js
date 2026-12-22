@@ -254,6 +254,19 @@ import {
 	sigBump,
 } from "./core/channel-traffic.js";
 import { channelFlag, fetchGeoPlace, flagEmoji, formatDistance } from "./core/places.js";
+import {
+	conversations,
+	entries,
+	hiddenMessages,
+	mutedChannels,
+	pending,
+	presence,
+	profileCache,
+	profileFetchedAt,
+	profileInflight,
+	revealedImages,
+	revealedMessages,
+} from "./core/state.js";
 
 // Bring the theme's JS half into line with what the page is ALREADY painted in.
 //
@@ -423,7 +436,6 @@ const seen = {
 		return seenYoung.size + seenOld.size;
 	},
 };
-const entries = []; // [{ ts, geo, system, pubkey, html, el }], ascending by ts - all received messages
 
 // --- keeping a picture that was never meant to last -----------------------------
 // Pull the bytes back off a url from the host we used to run and re-upload them to
@@ -1069,13 +1081,6 @@ function refreshNameVerdicts() {
 	if (dmListGate?.classList.contains("show")) renderDmList();
 	if (addedGate?.classList.contains("show")) renderAddedList();
 }
-const revealedImages = new Set(); // "entryId:idx" keys for images tapped open
-const revealedMessages = new Set(); // entry ids of censored messages tapped open
-// Entry ids you asked to hide yourself, from the action popup. The profanity list is
-// a guess at what you'd rather not see; this is you saying so directly, so it applies
-// to ANY message and not only a flagged one - including putting one back after you've
-// revealed it, which reveal alone gave no way to undo.
-const hiddenMessages = new Set();
 
 // FIRST LAUNCH: no key in this browser yet means nobody has been here. Somebody new
 // follows nobody, so "following" would open both feeds on nothing - they start on
@@ -2275,11 +2280,6 @@ function flairChipHtml(f, label) {
 function outgoingPow() {
 	return Math.max(POW_DIFFICULTY, getPowFilter());
 }
-
-// pubkey -> { name, about, nip05, hasAvatar, updated } | null (null = looked up, none found)
-const profileCache = new Map();
-const profileFetchedAt = new Map(); // pubkey -> ms we last resolved it (drives stale-while-revalidate)
-const profileInflight = new Map(); // pubkey -> Promise (shared, so concurrent callers all get the result)
 const CLIENT_FRESH_MS = 5 * 60_000; // re-check a cached profile at most this often, in the background
 
 // fetch + cache a pubkey's profile via the api. stale-while-revalidate: a cached
@@ -2420,18 +2420,6 @@ function repaintProfile(pubkey) {
 	repaintMention(pubkey);
 }
 
-// presences we've detected from kind-20001 events on the relays we read (relay
-// mode only - in assist mode the api tracks these and we fetch a snapshot).
-// geo -> Map<pubkey, { name, teleport, createdAt, lastSeen }>. Used to list "lurkers" who
-// announce their presence without sending a message.
-const presence = new Map();
-
-// our own sent messages awaiting echo-back confirmation, keyed by event id:
-// { event, firstSentAt, attempts, timer }. When a live source (the api stream or
-// relays) replays the message we know it propagated; until then we rebroadcast
-// the identical signed event (relays dedup by id) up to MAX_SEND_ATTEMPTS.
-const pending = new Map();
-
 let apiAvailable = false;
 let apiHealth = null; // last /api/health payload (events count, relay stats)
 let liveSource = "relays"; // "relays" | "assist" - where live events currently come from
@@ -2455,7 +2443,6 @@ let eventSource = null; // the SSE connection while in assist mode
 let assistFallbackTimer = null;
 let barrierShown = false; // "beginning of chat" marker rendered once per session
 let clearedBefore = 0; // /clear cutoff (epoch secs): entries older than this are filtered from view
-const mutedChannels = new Set(); // /mute geohashes hidden from the global feed. session-only - never persisted, so a refresh clears them
 
 // The same text with its "> @user: quote" opening removed, or unchanged if it has
 // none. For the one place that draws the quote some OTHER way and would otherwise
@@ -12335,9 +12322,6 @@ function acceptDmRequest(pubkey) {
 	updateDmPill();
 	renderDmList();
 }
-
-// pubkey(lower) -> { pubkey, name, messages: [{ id, mine, content, ts, status }], unread, readSent:Set }
-const conversations = new Map();
 let activeDmPubkey = null; // pubkey of the open thread, or null
 
 // --- local DM history --------------------------------------------------------
