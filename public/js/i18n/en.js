@@ -105,7 +105,7 @@ export default {
 		pow_description:
 			"hides inbound messages below a proof-of-work difficulty. raises the cost of spam, at the price of dropping low-effort or non-mining clients. 1 asks only that a message was mined at all - enough to exclude clients that attach no nonce, without demanding real work of anyone.",
 		blur_description:
-			"pictures from people you don't follow are checked on this device first: safe ones show, anything flagged or that can't be checked stays blurred until you tap. yours, your follows' and your whitelist's show straight away. off shows everything. on by default; nothing leaves your device.",
+			"pictures from people you don't follow, profile pictures included, are checked on this device first: safe ones show, anything flagged or that can't be checked stays blurred until you tap. yours, your follows' and your whitelist's show straight away. off shows everything. on by default; nothing leaves your device.",
 		censor_description:
 			"hides messages containing words from the built-in list. in the global feed they're counted in the 'lost in the noise' row at the bottom; in a channel they show redacted, and you can tap to reveal.\nturning this off doesn't touch your own censor list - that has its own switch below, once you've added a word with /censor <word>.\non by default.",
 		censor_local_label: "my censor list",

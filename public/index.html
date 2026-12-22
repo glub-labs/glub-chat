@@ -169,7 +169,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=156" />
+		<link rel="stylesheet" href="/css/style.css?v=157" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=6" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1107,8 +1107,14 @@
 					<!-- referrerpolicy because these can now be a stranger's own url rather
 					     than our proxy (see profileFromRelays): the host learns an ip either
 					     way, and there is no reason to also hand it the page. -->
-					<img id="profileBanner" class="profileBanner" alt="" referrerpolicy="no-referrer" hidden />
-					<img id="profileAvatar" class="profileAvatar" alt="" referrerpolicy="no-referrer" hidden />
+					<div class="profileBannerBox" hidden>
+						<img id="profileBanner" class="profileBanner" alt="" referrerpolicy="no-referrer" hidden />
+						<div class="mediaCensorOverlay" hidden></div>
+					</div>
+					<div class="profileAvatarBox" hidden>
+						<img id="profileAvatar" class="profileAvatar" alt="" referrerpolicy="no-referrer" hidden />
+						<div class="mediaCensorOverlay" hidden></div>
+					</div>
 					<!-- who they are. What this person has left on the map used to be pinned
 					     to the end of this line; it reads as one of the card's ROWS rather
 					     than as an appendix to the name, so it moved down to sit with the
@@ -1949,6 +1955,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=271"></script>
+		<script type="module" src="/js/app.js?v=272"></script>
 	</body>
 </html>

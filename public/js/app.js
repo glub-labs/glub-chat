@@ -5708,6 +5708,18 @@ function mediaBlurred(pubkey) {
 	return mediaSettings.censorImages && !mediaTrusted(pubkey);
 }
 
+// PROFILE PICTURES AND BANNERS follow the same rule as a posted picture: blurred until
+// the check has passed them (or for good, where the check is off), tapped open from the
+// profile card. Kept by url, so one that is cleared or revealed is so everywhere it is drawn.
+const faceKey = (src) => `face:${src}`;
+function faceHidden(pubkey, src) {
+	return !!src && mediaBlurred(pubkey) && !revealedImages.has(faceKey(src)) && verdictFor(src) !== "safe";
+}
+// what a hidden face's <img> carries: the blur's class, and the url for the check to look at
+function faceAttrs(pubkey, src) {
+	return faceHidden(pubkey, src) ? { cls: " faceCensored", attr: ` data-scan-url="${escapeHtml(src)}"` } : { cls: "", attr: "" };
+}
+
 // --- the on-device check for strangers' pictures (imagescan.js) ---------------------
 //
 // A stranger's picture is drawn blurred, saying "[checking]". Once it is near the
@@ -5766,7 +5778,7 @@ for (const ev of ["pause", "ended", "emptied"]) {
 onVerdict((url, verdict) => {
 	for (const el of document.querySelectorAll(`[data-scan-url="${cssEscape(url)}"]`)) {
 		if (verdict === "safe") {
-			el.classList.remove("linkThumbCensored");
+			el.classList.remove("linkThumbCensored", "faceCensored");
 			el.querySelector(".chatImagePreviewCensored")?.classList.remove("chatImagePreviewCensored");
 			el.querySelector(".mediaCensorOverlay")?.remove();
 			el.removeAttribute("data-img-toggle"); // nothing to reveal or hide again
@@ -5776,6 +5788,7 @@ onVerdict((url, verdict) => {
 			if (o) o.textContent = scanOverlayText(url);
 		}
 	}
+	syncProfileFaces();
 });
 
 // one preview block per image url in the message, blurred by default with a
@@ -8390,7 +8403,8 @@ function avatarHtml(pubkey, { inline = false, placeholder = false } = {}) {
 	// referrerpolicy on every one of these: with no proxy the host learns an ip, and
 	// there is no reason to also tell it which page the reader is on.
 	if (src) {
-		return `<img class="${inline ? "avatar avatarInline" : "avatar"}" src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+		const face = faceAttrs(pubkey, src);
+		return `<img class="${inline ? "avatar avatarInline" : "avatar"}${face.cls}"${face.attr} src="${escapeHtml(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
 	}
 	return profilesActive() && placeholder ? `<span class="avatar avatarBlank"></span>` : "";
 }
@@ -8695,6 +8709,45 @@ function hydrateProfiles() {
 let openProfilePubkey = null; // pubkey the profile card is currently showing (for background repaints)
 
 // nostr profile card: tap a user to see their avatar + bio (profiles must be on).
+// The open card's picture and banner: blurred or clear, and what the label over them
+// says. Asked again whenever the answer can change - a verdict, a settings switch,
+// following or whitelisting them.
+function syncProfileFaces() {
+	for (const img of [profileBanner, profileAvatar]) {
+		const box = img.parentElement;
+		const src = (openProfilePubkey && !img.hidden && img.getAttribute("src")) || "";
+		const hidden = faceHidden(openProfilePubkey, src);
+		box.hidden = !src;
+		box.classList.toggle("faceBox", hidden);
+		img.classList.toggle("faceCensored", hidden);
+		const label = box.querySelector(".mediaCensorOverlay");
+		label.hidden = !hidden;
+		label.textContent = hidden ? scanOverlayText(src) : "";
+		if (hidden) requestScan(src); // does nothing while the picture check is off
+	}
+}
+
+// a tap on a blurred one opens it, here and beside their messages
+for (const img of [profileBanner, profileAvatar]) {
+	img.parentElement.addEventListener("click", () => {
+		const src = img.getAttribute("src") || "";
+		if (!faceHidden(openProfilePubkey, src)) return;
+		revealedImages.add(faceKey(src));
+		for (const el of document.querySelectorAll(`img.faceCensored[data-scan-url="${cssEscape(src)}"]`)) {
+			el.classList.remove("faceCensored");
+			el.removeAttribute("data-scan-url");
+		}
+		syncProfileFaces();
+	});
+}
+
+// every list a face is drawn in, after a settings switch (the feed repaints itself)
+function refreshFaces() {
+	syncProfileFaces();
+	if (usersGate.classList.contains("show")) renderUsers(currentUsers.talking, currentUsers.present);
+	if (addedGate?.classList.contains("show")) renderAddedList();
+}
+
 async function openProfileCard(pubkey) {
 	if (!profilesActive()) return;
 	openProfilePubkey = pubkey;
@@ -8745,6 +8798,7 @@ async function openProfileCard(pubkey) {
 	renderSite(null);
 	profileAvatar.hidden = true;
 	profileBanner.hidden = true;
+	syncProfileFaces();
 	profileBanner.classList.remove("bannerTall"); // recomputed per banner once it loads
 	profileCard.classList.remove("hasBanner");
 	profileCard.scrollTop = 0;
@@ -8777,6 +8831,7 @@ async function openProfileCard(pubkey) {
 		// ...and only claim the overlap layout if a banner is actually being drawn
 		if (profileBanner.src) profileCard.classList.add("hasBanner"); // overlaps the avatar onto the banner
 	}
+	syncProfileFaces();
 	if (!who) who = (profile && profile.name) || "";
 	// with the handle now coming from the profile, the alias is the same string and
 	// renderProfileName drops it - the card says the name once, as it should
@@ -9147,6 +9202,7 @@ function updateAddedButtons() {
 	// adding yourself is not a thing, and neither is removing yourself
 	profileAdd.hidden = isSelf || added;
 	profileRemove.hidden = isSelf || !added;
+	syncProfileFaces(); // following them is what clears their pictures
 	// `favorites` is NOT set here any more: whether this person has a follow list to
 	// show is a question for the follow lookup (see syncFollowControls), and this
 	// runs before it has an answer - and again after every add/remove, where
@@ -16887,7 +16943,7 @@ registerGame({
 				const style = col ? ` style="background:${col}${src ? `;border-color:${col}` : ""}"` : "";
 				discs +=
 					`<span class="c4Disc${v === "." ? "" : " c4Filled"}${src ? " c4Face" : ""}${i === last ? " c4Last" : ""}${winSet.has(i) ? " c4Win" : ""}"${style}>` +
-					(src ? `<img class="c4Photo" src="${escapeHtml(src)}" alt="" loading="lazy" />` : "") +
+					(src ? `<img class="c4Photo${faceAttrs(owner, src).cls}"${faceAttrs(owner, src).attr} src="${escapeHtml(src)}" alt="" loading="lazy" />` : "") +
 					`</span>`;
 			}
 			cols +=
@@ -21112,12 +21168,14 @@ wlPillToggle.addEventListener("change", () => {
 scanToggle.addEventListener("change", () => {
 	setScannerEnabled(scanToggle.checked);
 	rerenderTerminal();
+	refreshFaces();
 	if (notesGate.classList.contains("show")) renderNotes();
 });
 
 blurToggle.addEventListener("change", () => {
 	setCensorMedia(blurToggle.checked); // on => images blur + tap-to-reveal
 	rerenderTerminal();
+	refreshFaces();
 	if (notesGate.classList.contains("show")) renderNotes();
 });
 
