@@ -745,6 +745,7 @@ export default {
 		search_none: "nothing loaded matches “{q}”",
 		search_clear: "clear search",
 		hashtag_empty: "no notes with #{tag} found yet",
+		search_sea_empty: "no notes found for “{q}”",
 		older_loading: "loading older notes...",
 		older_end: "beginning of these notes",
 		scope_precise: "precise",

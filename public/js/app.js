@@ -55,7 +55,7 @@ import { LIVE_KIND, createLiveStore, liveState, liveRunFor, LIVE_STALE_SEC, isNs
 import { createLiveRoom, buildLiveChat, buildLiveSide } from "./nostr/livechat.js";
 import * as FOLLOW from "./nostr/contacts.js";
 import { thumbFor, cachedThumb, forgetThumb, pruneThumbs } from "./thumbs.js";
-import { fetchNotesByAuthors, fetchNotesByHashtag, fetchAuthorNotes, fetchEventById, publishToRelays, fetchNoteInteractions, noteFromEvent, geohashOf } from "./nostr/authorNotes.js";
+import { fetchNotesByAuthors, fetchNotesBySearch, SEARCH_RELAYS, fetchAuthorNotes, fetchEventById, publishToRelays, fetchNoteInteractions, noteFromEvent, geohashOf } from "./nostr/authorNotes.js";
 import { normalizeReaction as normalizeNoteReaction, reactionTarget as noteReactionTarget, signEvent as signNostrEvent, videoPosters } from "./nostr/protocol.js";
 import { findRefs } from "./nostr/refs.js";
 import { verifyNip05, verifyLightningAddress } from "./nostr/verify.js";
@@ -8840,32 +8840,79 @@ async function openFollowFeed({ reuse = false, source = null } = {}) {
 	}
 }
 
-// --- a hashtag's feed ---------------------------------------------------------------
+// --- a search of the whole network: #tags and words -------------------------------
 //
-// Everybody's notes carrying one #tag, from the relays - what tapping a hashtag in a
-// feed opens. The same sheet as any feed, so paging, search, reactions and [BACK] all
-// come with it. Open to anyone who used the tag, so the usual filters apply on the
-// way in (blocks hide people here as everywhere) and strangers' pictures are blurred.
-async function openHashtagFeed(tag) {
-	const clean = String(tag || "").replace(/^#/, "").trim();
-	if (!clean) return;
-	if (authorNotesView?.hashtag && authorNotesView.hashtag.toLowerCase() === clean.toLowerCase()) return; // already here
-	navPush(); // the feed you tapped it in is where [BACK] returns to
+// What the feed's search box does when you press search, and what tapping a #tag in a
+// feed opens: a NEW feed, fetched from the relays for that question - everybody's notes
+// carrying the tags, or matching the words - rather than a filter over whatever the
+// feed you were in happened to have loaded. The same sheet as any feed, so paging,
+// reactions and [BACK] all come with it. Open to anyone, so the usual filters apply on
+// the way in (blocks hide people here as everywhere) and strangers' pictures are
+// blurred.
+//
+//   #tags   all of them, asked of the usual relays and the search relays
+//   words   full text, asked of the search relays (SEARCH_RELAYS - ordinary relays
+//           refuse the field), with any #tags in the same question
+//   @names  are not a network question - see setNotesSearch; they narrow the feed
+//           that is open, and are left out of what goes to the relays
+const SEARCH_TAG_RE = /#([\p{L}\p{N}_]+)/gu;
+
+function parseSearch(q) {
+	const raw = String(q || "").trim();
+	const tags = [...new Set([...raw.matchAll(SEARCH_TAG_RE)].map((m) => m[1]))];
+	const text = raw
+		.replace(SEARCH_TAG_RE, " ")
+		.split(/\s+/)
+		.filter((w) => w && w[0] !== "@" && w !== "#")
+		.join(" ");
+	return { tags, text, query: raw };
+}
+
+// the relays a search goes to: tags anywhere glub reads, words only where search is spoken
+function searchRelaysFor({ text }) {
+	const sea = SEARCH_RELAYS.filter((u) => !isRelayBlocked(u));
+	return text ? sea : [...new Set([...authorNotesRelays(), ...sea])];
+}
+
+function fetchSearchPage(search, until = 0) {
+	return fetchNotesBySearch(search, { relays: searchRelaysFor(search), selfPubkey: identity.pk, limit: FEED_PAGE, until });
+}
+
+// `replace`: a search typed from a search's own results takes that feed's place rather
+// than stacking on top of it, so [BACK] still leads to where the searching started
+async function openSearchFeed(q, { replace = false } = {}) {
+	const search = parseSearch(q);
+	if (!search.tags.length && !search.text) return;
+	const query = [...search.tags.map((t) => "#" + t), search.text].filter(Boolean).join(" ");
+	if (authorNotesView?.search && authorNotesView.search.query.toLowerCase() === query.toLowerCase()) return; // already here
+	if (!replace) navPush(); // the feed you searched from is where [BACK] returns to
 	closeProfileCard();
 	closeUsers();
-	authorNotesView = { state: "loading", notes: [], pubkey: "", hashtag: clean, paging: false, done: false, misses: 0, emptyKey: "notes.hashtag_empty" };
+	const one = search.tags.length === 1 && !search.text;
+	authorNotesView = {
+		state: "loading",
+		notes: [],
+		pubkey: "",
+		hashtag: one ? search.tags[0] : "",
+		search: { tags: search.tags, text: search.text, query },
+		paging: false,
+		done: false,
+		misses: 0,
+		emptyKey: one ? "notes.hashtag_empty" : "notes.search_sea_empty",
+	};
 	notesGeo = "";
 	toggleNotesMenu(false);
 	notesPanel.classList.add("authorMode");
 	resetNoteThread();
-	notesTitle.innerHTML = `<span class="notesTitleGeo">#${escapeHtml(clipText(clean, 32))}</span>`;
+	notesTitle.innerHTML = `<span class="notesTitleGeo">${escapeHtml(clipText(query, 32))}</span>`;
 	notesGate.classList.add("show");
 	renderNotes();
+	showSearchQuery(query);
 
 	const view = authorNotesView;
 	let notes = [];
 	try {
-		notes = await fetchNotesByHashtag(clean, { relays: authorNotesRelays(), selfPubkey: identity.pk, limit: FEED_PAGE });
+		notes = await fetchSearchPage(view.search);
 	} catch {
 		notes = [];
 	}
@@ -8874,6 +8921,12 @@ async function openHashtagFeed(tag) {
 	view.notes = notes;
 	renderNotes();
 	fetchFeedProfiles(view, notes);
+}
+
+// tapping a #tag in a feed
+function openHashtagFeed(tag) {
+	const clean = String(tag || "").replace(/^#/, "").trim();
+	if (clean) openSearchFeed("#" + clean);
 }
 
 // names for a feed's authors, repainting as they land
@@ -11379,7 +11432,7 @@ async function loadOlderAuthorNotes() {
 	// the page behind is the same question asked with `until`
 	const authors = view && (view.authors || (view.pubkey ? [view.pubkey] : []));
 	if (!view || view.paging || view.done) return;
-	if (!view.hashtag && (!authors || !authors.length)) return;
+	if (!view.search && (!authors || !authors.length)) return;
 	const oldest = view.notes[view.notes.length - 1];
 	if (!oldest) return;
 
@@ -11388,8 +11441,8 @@ async function loadOlderAuthorNotes() {
 
 	let page = [];
 	try {
-		page = view.hashtag
-			? await fetchNotesByHashtag(view.hashtag, { relays: authorNotesRelays(), selfPubkey: identity.pk, limit: FEED_PAGE, until: oldest.createdAt })
+		page = view.search
+			? await fetchSearchPage(view.search, oldest.createdAt)
 			: await fetchNotesByAuthors(authors, {
 					relays: authorNotesRelays(),
 					selfPubkey: identity.pk,
@@ -11415,7 +11468,7 @@ async function loadOlderAuthorNotes() {
 	view.misses = 0;
 	view.notes = view.notes.concat(fresh).sort((a, b) => b.createdAt - a.createdAt);
 	renderNotes();
-	if (view.hashtag) fetchFeedProfiles(view, fresh);
+	if (view.search) fetchFeedProfiles(view, fresh);
 }
 
 // Withdraw one of your own notes from the author view.
@@ -11977,10 +12030,14 @@ function noteRowHtml(n, ctx = {}) {
 
 // --- searching a feed ---------------------------------------------------------------
 //
-// A filter over what the feed has loaded, applied as you type. Words match the text
-// or the author's name; "#tag" matches the hashtag (in the text, or a "t" tag on the
-// event); "@name" matches the author. Every word has to match. Paging older notes in
-// keeps the search, so "load older" is how it reaches further back.
+// Two kinds of question, told apart by what is typed:
+//
+// - #tags and words go to the NETWORK when you press search: a new feed of everybody's
+//   notes that match, fetched from the relays (openSearchFeed), not a filter over what
+//   this feed happened to load from the people it follows. Nothing is asked while you
+//   type - a relay round trip per keystroke would be a query for every half-word.
+// - @names narrow the feed that is open, live as you type: "@name" is about somebody
+//   already in front of you. It matches the author's name.
 //
 // Feeds and person pages only - a place's sheet is a handful of notes you can read.
 // The box tucks away while you scroll down the list and comes back when you scroll
@@ -12000,8 +12057,16 @@ function notesSearchActive() {
 function syncNotesSearch() {
 	const shown = notesSearchShown();
 	notesSearch.hidden = !shown;
-	notesSearchClear.hidden = !notesQuery;
+	notesSearchClear.hidden = !(notesQuery || notesSearchInput.value);
 }
+// a network search's feed shows its question in the box, ready to be edited and asked
+// again; it is not a filter (notesQuery stays empty), so nothing is hidden by it
+function showSearchQuery(query) {
+	notesSearchInput.value = query;
+	notesSearchClear.hidden = !query;
+}
+// only @names: the open feed's own filter, live; anything else waits for search
+const onlyNames = (q) => String(q || "").trim().split(/\s+/).filter(Boolean).every((w) => w[0] === "@" && w.length > 1);
 function resetNotesSearch() {
 	clearTimeout(notesSearchTimer);
 	notesQuery = "";
@@ -12038,15 +12103,24 @@ function noteMatchesSearch(n) {
 }
 
 notesSearchInput.addEventListener("input", () => {
-	notesSearchClear.hidden = !notesSearchInput.value;
+	const value = notesSearchInput.value;
+	notesSearchClear.hidden = !value;
 	clearTimeout(notesSearchTimer);
-	notesSearchTimer = setTimeout(() => setNotesSearch(notesSearchInput.value), 140);
+	// @names filter as you type; a #tag or a word is a network question, asked on
+	// search - but an @filter left over from before must not linger under it
+	if (!value.trim() || onlyNames(value)) notesSearchTimer = setTimeout(() => setNotesSearch(value), 140);
+	else if (notesQuery) notesSearchTimer = setTimeout(() => setNotesSearch(""), 140);
 });
 notesSearchInput.addEventListener("keydown", (e) => {
 	if (e.key === "Enter") {
 		e.preventDefault();
 		clearTimeout(notesSearchTimer);
-		setNotesSearch(notesSearchInput.value);
+		const value = notesSearchInput.value;
+		const { tags, text } = parseSearch(value);
+		if (tags.length || text) {
+			if (notesQuery) setNotesSearch(""); // the feed being left keeps no filter
+			openSearchFeed(value, { replace: !!authorNotesView?.search });
+		} else setNotesSearch(value);
 		notesSearchInput.blur(); // the keyboard goes, the results stay
 	} else if (e.key === "Escape" && notesSearchInput.value) {
 		e.stopPropagation();
@@ -12054,6 +12128,8 @@ notesSearchInput.addEventListener("keydown", (e) => {
 	}
 });
 notesSearchClear.addEventListener("click", () => {
+	// in a search's own feed, clearing the question is leaving it
+	if (authorNotesView?.search && navTrail.length) return void navBack();
 	setNotesSearch("");
 	notesSearchClear.hidden = true;
 });
@@ -12111,13 +12187,14 @@ function renderNotes(snapshot) {
 	// there are seven of them, so the reset lives here where the view can be compared
 	// against the one that was drawn before rather than being remembered at each door.
 	const viewKey = authorNotesView
-		? `a:${authorNotesView.pubkey || ""}:${(authorNotesView.authors || []).join(",")}:${authorNotesView.cacheAddress || ""}:${authorNotesView.hashtag || ""}`
+		? `a:${authorNotesView.pubkey || ""}:${(authorNotesView.authors || []).join(",")}:${authorNotesView.cacheAddress || ""}:${authorNotesView.search ? authorNotesView.search.query : ""}`
 		: `g:${notesGeo || ""}:${notesThread ? notesThread.rootId : ""}`;
 	if (viewKey !== lastNotesViewKey) {
 		lastNotesViewKey = viewKey;
 		notesAnchor.id = "";
 		notesList.scrollTop = 0;
 		resetNotesSearch(); // a search belongs to the feed it was typed in
+		if (authorNotesView?.search) showSearchQuery(authorNotesView.search.query); // ...and a search's feed shows its own
 	}
 	// An author view ignores the live client entirely, including its onChange
 	// callbacks: the geo client may still be settling from the channel underneath
@@ -12180,7 +12257,7 @@ function renderNotes(snapshot) {
 		const key = snap.emptyKey
 			? snap.emptyKey
 			: snap.state === "no_relays" ? "notes.no_relays" : snap.state === "loading" ? "notes.loading" : "notes.empty";
-		notesList.innerHTML = `<div class="notesStatus">${escapeHtml(t(key, { tag: snap.hashtag || "" }))}</div>`;
+		notesList.innerHTML = `<div class="notesStatus">${escapeHtml(t(key, { tag: snap.hashtag || "", q: snap.search ? snap.search.query : "" }))}</div>`;
 		return;
 	}
 	// drop expand-state for notes no longer present (channel switch, expiry) so the

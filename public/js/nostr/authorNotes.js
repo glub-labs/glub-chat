@@ -343,20 +343,34 @@ export function fetchNotesByAuthors(pubkeys, { relays = [], limit = MAX_NOTES, t
 	});
 }
 
-// Everyone's notes carrying one hashtag (NIP-12/NIP-24 "t" tags), newest first -
-// what tapping a #tag opens. The same shape of answer as fetchNotesByAuthors, and the
-// same rules: signatures checked, withdrawn and expired notes dropped, never rejects.
+// Relays that answer full-text search (NIP-50 "search" filters). Ordinary relays
+// refuse the field outright ("unrecognised filter item: search"), so text search
+// goes only to these. Both checked answering in Dec 2026; relay.nostr.band, the old
+// default for this, was returning 503s. They also answer plain tag queries, so a
+// hashtag search asks them too and fishes a little wider than the usual set.
+export const SEARCH_RELAYS = ["wss://search.nos.today", "wss://relay.ditto.pub"];
+
+// Everyone's notes matching a search, from the relays - what the feed's search box
+// fishes for, and what tapping a #tag opens. Newest first, the same shape of answer
+// as fetchNotesByAuthors and the same rules: signatures checked, withdrawn and
+// expired notes dropped, never rejects.
 //
-// Relays match tag values exactly, and clients disagree on case ("Bitcoin" vs
-// "bitcoin"), so both spellings are asked for. What comes back must really carry the
-// tag: a relay may answer with anything at all.
-export function fetchNotesByHashtag(tag, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0 } = {}) {
+//   tags   hashtags (NIP-12/NIP-24 "t" tags), all of which a note must carry. Relays
+//          match tag values exactly and clients disagree on case ("Bitcoin" vs
+//          "bitcoin"), so both spellings are asked for, and what comes back is checked
+//          for every tag here - a relay's filter is an OR, and a relay may answer
+//          with anything at all.
+//   text   free text, sent as a NIP-50 search to the relays given (which should be
+//          SEARCH_RELAYS). Ranking and word matching are the relay's: the results are
+//          its answer to the question, not something re-filtered here.
+export function fetchNotesBySearch({ tags = [], text = "" } = {}, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0 } = {}) {
 	return new Promise((resolve) => {
-		const raw = String(tag || "").replace(/^#/, "").trim();
-		const want = raw.toLowerCase();
-		if (!want || !relays.length) return resolve([]);
+		const raws = [...new Set((tags || []).map((t) => String(t || "").replace(/^#/, "").trim()).filter(Boolean))];
+		const want = [...new Set(raws.map((t) => t.toLowerCase()))];
+		const query = String(text || "").trim();
+		if ((!want.length && !query) || !relays.length) return resolve([]);
 		const self = String(selfPubkey || "").toLowerCase();
-		const subId = "glub-ht-" + Math.random().toString(36).slice(2, 8);
+		const subId = "glub-q-" + Math.random().toString(36).slice(2, 8);
 		const byId = new Map();
 		let graceTimer = null;
 		let done = false;
@@ -379,7 +393,9 @@ export function fetchNotesByHashtag(tag, { relays = [], limit = MAX_NOTES, timeo
 			);
 		};
 
-		const filter = { kinds: [NOTE_KIND], "#t": [...new Set([want, raw])], limit };
+		const filter = { kinds: [NOTE_KIND], limit };
+		if (want.length) filter["#t"] = [...new Set([...want, ...raws])];
+		if (query) filter.search = query;
 		if (until > 0) filter.until = Math.floor(until);
 		const req = JSON.stringify(["REQ", subId, filter]);
 		const close = openPool(relays, {
@@ -390,14 +406,17 @@ export function fetchNotesByHashtag(tag, { relays = [], limit = MAX_NOTES, timeo
 			onFrame: (frame) => {
 				const [type, sid, ev] = frame;
 				if (sid !== subId) return;
-				if (type === "EOSE") {
+				// a relay that refuses the filter (no NIP-50) is finished, not waited on
+				if (type === "EOSE" || type === "CLOSED") {
 					if (++eosed >= opened) return void finish();
 					if (byId.size && !graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
 					return;
 				}
 				if (type !== "EVENT" || !ev?.id || byId.has(ev.id) || ev.kind !== NOTE_KIND) return;
-				const tagged = (ev.tags || []).some((x) => x[0] === "t" && String(x[1] || "").toLowerCase() === want);
-				if (!tagged) return;
+				if (want.length) {
+					const has = new Set((ev.tags || []).filter((x) => x[0] === "t").map((x) => String(x[1] || "").toLowerCase()));
+					if (!want.every((t) => has.has(t))) return;
+				}
 				let ok = false;
 				try {
 					ok = verifyEvent(ev);
@@ -413,6 +432,11 @@ export function fetchNotesByHashtag(tag, { relays = [], limit = MAX_NOTES, timeo
 
 		const hardTimer = setTimeout(finish, timeoutMs);
 	});
+}
+
+// one hashtag - kept for its callers; a search for that one tag
+export function fetchNotesByHashtag(tag, opts = {}) {
+	return fetchNotesBySearch({ tags: [tag] }, opts);
 }
 
 // What other people did ABOUT a page of notes: the replies to them (kind 1), the

@@ -553,6 +553,7 @@ export default {
 		search_none: "لا شيء مما تم تحميله يطابق «{q}»",
 		search_clear: "مسح البحث",
 		hashtag_empty: "لا توجد ملاحظات بالوسم #{tag} بعد",
+		search_sea_empty: "لم يتم العثور على ملاحظات لـ «{q}»",
 		older_loading: "جارٍ تحميل ملاحظات أقدم...",
 		older_end: "بداية هذه الملاحظات",
 		scope_precise: "دقيق",

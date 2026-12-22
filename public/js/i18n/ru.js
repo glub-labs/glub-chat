@@ -536,6 +536,7 @@ export default {
 		search_none: "среди загруженного нет совпадений с «{q}»",
 		search_clear: "очистить поиск",
 		hashtag_empty: "заметок с #{tag} пока не найдено",
+		search_sea_empty: "заметок по запросу «{q}» не найдено",
 		older_loading: "загрузка старых заметок...",
 		older_end: "начало этих заметок",
 		scope_precise: "точно",

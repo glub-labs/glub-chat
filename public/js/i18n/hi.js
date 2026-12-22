@@ -531,6 +531,7 @@ export default {
 		search_none: "लोड किए गए में कुछ भी “{q}” से मेल नहीं खाता",
 		search_clear: "खोज साफ़ करें",
 		hashtag_empty: "#{tag} वाले कोई नोट्स अभी नहीं मिले",
+		search_sea_empty: "“{q}” के लिए कोई नोट्स नहीं मिले",
 		older_loading: "पुराने नोट्स लोड हो रहे हैं...",
 		older_end: "इन नोट्स की शुरुआत",
 		scope_precise: "सटीक",

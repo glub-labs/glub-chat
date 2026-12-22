@@ -532,6 +532,7 @@ export default {
 		search_none: "已加载的内容中没有匹配“{q}”的",
 		search_clear: "清除搜索",
 		hashtag_empty: "还没有找到带 #{tag} 的笔记",
+		search_sea_empty: "没有找到与“{q}”相关的笔记",
 		older_loading: "正在加载更早的便签...",
 		older_end: "这些便签的开头",
 		scope_precise: "精确",

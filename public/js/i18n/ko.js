@@ -536,6 +536,7 @@ export default {
 		search_none: "불러온 것 중 “{q}”와 일치하는 항목이 없습니다",
 		search_clear: "검색 지우기",
 		hashtag_empty: "#{tag} 태그가 달린 노트를 아직 찾지 못했습니다",
+		search_sea_empty: "“{q}”에 대한 노트를 찾지 못했습니다",
 		older_loading: "이전 노트를 불러오는 중...",
 		older_end: "노트의 시작",
 		scope_precise: "정밀",
