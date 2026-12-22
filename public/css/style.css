@@ -6391,13 +6391,21 @@ html.fxOff .c4Disc.c4Win {
 .mapSel[hidden] {
 	display: none;
 }
+/* one line high and allowed to wrap: a count or a size that does not fit beside the
+   name drops out of sight whole, rather than being cut off mid-word */
 .mapSelWhere {
 	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	height: 1.6em;
+	line-height: 1.6em;
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	white-space: pre;
 }
 .mapSelGeo {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	color: var(--geo);
 	font-weight: var(--font-bold-weight);
 }
@@ -6593,6 +6601,7 @@ html.mapOnly #mapGate {
 }
 html.mapOnly #mapClose,
 html.mapOnly #mapSelGo,
+html.mapOnly #mapSelNotes,
 html.mapOnly #mapZoomIn,
 html.mapOnly #mapZoomOut,
 html.mapOnly .mapCaret {

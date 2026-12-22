@@ -492,7 +492,6 @@ export default {
 		sel_note_count: { other: "{count} 条笔记" },
 		title: "geohash 地图",
 		hint: "拖动旋转。缩放浏览。选中格子加入",
-		hint_notes: "拖动浏览。选中标记读便签。选中格子留一条",
 		mode_live: "实时活动",
 		mode_notes: "位置便签",
 		opt_night: "昼夜明暗",

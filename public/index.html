@@ -167,7 +167,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=155" />
+		<link rel="stylesheet" href="/css/style.css?v=156" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=5" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -925,12 +925,12 @@
 						     over the globe's lower third and fade after a few seconds (pushMapFeed) -->
 						<div id="mapFeed" class="mapFeed" aria-hidden="true"></div>
 						<div id="mapMenu" class="mapMenu" hidden>
-							<button type="button" class="mapMenuItem" data-map-mode="live"><span class="mmMark">●</span><span data-i18n="map.mode_live">live activity</span></button>
-							<button type="button" class="mapMenuItem" data-map-mode="notes"><span class="mmMark">○</span><span data-i18n="map.mode_notes">location notes</span></button>
+							<button type="button" class="mapMenuItem" data-map-layer="live"><span class="mmMark">[x]</span><span data-i18n="map.mode_live">live activity</span></button>
+							<button type="button" class="mapMenuItem" data-map-layer="notes"><span class="mmMark">[ ]</span><span data-i18n="map.mode_notes">location notes</span></button>
 							<!-- hidden for now, not removed: see MAP_CACHES_MODE in app.js. Everything
 							     behind it - the sweep, the pins, the card, the logs - is untouched
 							     and comes back by flipping that one flag. -->
-							<button id="mapModeCaches" type="button" class="mapMenuItem" data-map-mode="caches" hidden><span class="mmMark">○</span><span data-i18n="map.mode_caches">geocaches</span></button>
+							<button id="mapLayerCaches" type="button" class="mapMenuItem" data-map-layer="caches" hidden><span class="mmMark">[ ]</span><span data-i18n="map.mode_caches">geocaches</span></button>
 							<div class="mapMenuSep"></div>
 							<button type="button" class="mapMenuItem" data-map-opt="night"><span class="mmMark">[x]</span><span data-i18n="map.opt_night">day/night shading</span></button>
 							<button type="button" class="mapMenuItem" data-map-opt="crosshair"><span class="mmMark">[x]</span><span data-i18n="map.opt_crosshair">crosshair</span></button>
@@ -938,14 +938,15 @@
 							<button type="button" class="mapMenuItem" data-map-opt="spin"><span class="mmMark">[x]</span><span data-i18n="map.opt_spin">globe spin</span></button>
 						</div>
 					</div>
-					<!-- what the crosshair is on, and the one thing to do with it. Replaces the hint
-					     in live and notes mode: aiming is self-evident, and the bar says the rest. -->
+					<!-- what the crosshair is on, and what to do with it. Stands in for the hint
+					     (geocaches aside): aiming is self-evident, and the bar says the rest. -->
 					<div id="mapSel" class="mapSel" hidden>
 						<span class="mapSelWhere"><span id="mapSelGeo" class="mapSelGeo"></span><span id="mapSelSize" class="mapSelSize"></span><span id="mapSelCount" class="mapSelCount"></span></span>
 						<span class="mapSelActs">
 							<!-- one geohash level out / in, keeping the crosshair where it is -->
 							<button id="mapZoomOut" class="mapSelGo mapSelStep" type="button" aria-label="zoom out one level">[-]</button>
 							<button id="mapZoomIn" class="mapSelGo mapSelStep" type="button" aria-label="zoom in one level">[+]</button>
+							<button id="mapSelNotes" class="mapSelGo" type="button" hidden></button>
 							<button id="mapSelGo" class="mapSelGo" type="button"></button>
 						</span>
 					</div>
@@ -1946,6 +1947,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=269"></script>
+		<script type="module" src="/js/app.js?v=270"></script>
 	</body>
 </html>

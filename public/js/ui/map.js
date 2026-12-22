@@ -11,11 +11,12 @@
 // just "flattens" underfoot. Both modes share the overlays: activity glow, live
 // pings, "here" counts, hover/tap-to-join.
 //
-// Two overlay modes share the basemap + grid:
-//   "live"  - the default: activity glow, "here" counts, message pings.
-//   "notes" - location-note pins, clustered by geohash prefix at the current
-//             grid depth; tapping a pin (or any cell) hands its geohash to
-//             onNotesPick so the caller can open the notes sheet for it.
+// Two layers sit on the basemap + grid, each on or off on its own (setLayers):
+//   live - activity glow, "here" counts, message pings.
+//   pins - location notes, clustered by geohash prefix at the current grid depth;
+//          tapping one hands its geohash to onNotesPick so the caller can open the
+//          notes sheet for it.
+// Both off is a plain globe, for picking a place.
 //
 // createMap({ canvas, onPick, onNotesPick, colors }) -> { open, close, ... }
 // colors: () => ({ accent, fg, muted, bg }) so the map follows the theme.
@@ -195,9 +196,10 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	let lastTap = null; // { t, x, y } for telling a double tap from a single
 	let tapTimer = null; // a single tap on the selected cell waits this long for a second
 	let stoppedMotion = false; // this touch caught the view mid-motion: a tap that only stops it
-	// which overlay sits on the basemap+grid: "live" (activity/counts/pings) or
-	// "notes" (location-note pins). the grid and projections are shared.
-	let overlayMode = "live";
+	// what sits on the basemap+grid: the live layer (activity/counts/pings), and one
+	// kind of pin - "notes", "caches" or null for none
+	let liveOn = true;
+	let pinKind = null;
 	let optNight = true; // day/night terminator + cell dimming
 	let optTiles = true; // street raster tiles under the flat grid
 	let optSpin = true; // gentle idle auto-spin of the globe
@@ -385,9 +387,10 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			drawFlat(c);
 			ctx.restore();
 		}
-		// the mode's own overlay, full-strength above both layers
-		if (overlayMode !== "live") drawNotes(c);
-		else drawPings(c);
+		// the overlays, full-strength above both projections; pins over ripples, since a
+		// pin is something to tap
+		if (liveOn) drawPings(c);
+		if (pinKind) drawNotes(c);
 		if (optCrosshair) drawCrosshair(c);
 	}
 
@@ -912,13 +915,12 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	}
 
 	// prefix -> intensity / summed talkers at the given depth, shared by both grids.
-	// notes mode swaps the live overlay out entirely, so the rollups come back
-	// empty there: no heat fill, no "here" counts, just the structural grid the
-	// pins sit on.
+	// with the live layer off they come back empty: no heat fill, no "here" counts,
+	// just the structural grid.
 	function gridRollups(depth) {
 		const act = new Map();
 		const cnt = new Map();
-		if (overlayMode !== "live") return { act, cnt };
+		if (!liveOn) return { act, cnt };
 		for (const [gh, inten] of activity) {
 			if (gh.length < depth) continue;
 			const key = gh.slice(0, depth);
@@ -944,7 +946,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	function buildNoteClusters() {
 		const depth = displayDepth();
 		const groups = new Map();
-		for (const n of (overlayMode === "caches" ? cacheData : noteData)) {
+		for (const n of (pinKind === "caches" ? cacheData : noteData)) {
 			const key = n.gh.slice(0, Math.min(depth, n.gh.length));
 			let g = groups.get(key);
 			if (!g) groups.set(key, (g = { gh: n.gh, lon: 0, lat: 0, count: 0, notes: [] }));
@@ -997,7 +999,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// without opening each. gated to keep it from becoming noise: only when few
 	// pins share the screen, never for past-scope pins (their spot is a guess, so
 	// their content shouldn't advertise itself), and skipped wherever a card would
-	// land on one already placed. purely from the notes already in hand - no fetch.
+	// land on one already placed, or on somebody else's pin: the pin is the content, the
+	// card only a glance at it. purely from the notes already in hand - no fetch.
 	function drawNotePreviews(c) {
 		const cands = noteClusters.filter((p) => !p.past && p.notes.length);
 		if (!cands.length || cands.length > PREVIEW_MAX_PINS) return;
@@ -1005,8 +1008,9 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		cands.sort((a, b) => b.count - a.count);
 		const placed = [];
 		for (const p of cands) {
-			const card = layoutPreview(p);
-			if (!card || placed.some((r) => rectsOverlap(r, card))) continue;
+			const taken = placed.concat(noteClusters.filter((o) => o !== p).map(pinBox));
+			const card = layoutPreview(p, (r) => !taken.some((o) => rectsOverlap(o, r)));
+			if (!card) continue;
 			drawPreviewCard(card, c);
 			placed.push(card);
 			p.card = card; // tapping the card opens the cluster, same as its pin
@@ -1015,8 +1019,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 
 	// size + place a card for one pin: recent notes first, clipped to width, with a
 	// "+N more" tail when the cluster runs deeper. sits to the right of the head,
-	// flipping left near the edge; returns null if neither side has room.
-	function layoutPreview(p) {
+	// or to its left where the right is not `clear`; null if neither side has room.
+	function layoutPreview(p, clear) {
 		ctx.font = PREVIEW_FONT;
 		const recent = p.notes.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 		const shown = recent.slice(0, PREVIEW_LINES);
@@ -1027,11 +1031,17 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		for (const ln of lines) w = Math.max(w, ctx.measureText(ln.text).width);
 		const cw = Math.ceil(w) + 2 * PREVIEW_PAD;
 		const ch = lines.length * PREVIEW_LH + 2 * PREVIEW_PAD;
-		let x = p.hx + p.r + 8;
-		if (x + cw > W - 4) x = p.hx - p.r - 8 - cw; // flip to the left of the head
-		if (x < 4 || x + cw > W - 4) return null;
 		const y = Math.max(4, Math.min(H - 4 - ch, p.hy - ch / 2));
-		return { x, y, w: cw, h: ch, lines };
+		for (const x of [p.hx + p.r + 8, p.hx - p.r - 8 - cw]) {
+			const card = { x, y, w: cw, h: ch, lines };
+			if (x >= 4 && x + cw <= W - 4 && clear(card)) return card;
+		}
+		return null;
+	}
+
+	// the space a pin takes up, head and stem
+	function pinBox(p) {
+		return { x: p.hx - p.r - 2, y: p.hy - p.r - 2, w: 2 * p.r + 4, h: p.y - p.hy + p.r + 4 };
 	}
 
 	function drawPreviewCard(card, c) {
@@ -1749,7 +1759,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 				drag = null;
 				return;
 			}
-			if (overlayMode !== "live") {
+			if (pinKind) {
 				// a pin is a THING: tapping one opens it, as before. A tap anywhere
 				// else aims, like everywhere else on the map.
 				let gh = null;
@@ -1765,7 +1775,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 					}
 					if (best && bestD <= 12) gh = best.gh;
 				}
-				if (overlayMode === "caches") {
+				if (pinKind === "caches") {
 					const hit = pinAt(px, py);
 					if (hit) {
 						onCachePick?.(hit.notes.map((n) => n.id));
@@ -1799,9 +1809,9 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	function actOnSelection() {
 		const gh = selGeo;
 		if (!gh) return;
-		if (overlayMode === "notes") onNotesPick?.(gh);
-		else if (overlayMode === "caches") onCachePick?.([], gh);
-		else onPick?.(gh);
+		if (liveOn || !pinKind) onPick?.(gh);
+		else if (pinKind === "caches") onCachePick?.([], gh);
+		else onNotesPick?.(gh);
 	}
 	function pinchDist() {
 		const [a, b] = [...pointers.values()];
@@ -1901,13 +1911,14 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		activity = map instanceof Map ? map : new Map(Object.entries(map || {}));
 		if (countMap !== undefined) counts = countMap instanceof Map ? countMap : new Map(Object.entries(countMap || {}));
 	}
-	// swap the overlay: "live" (default) or "notes". the basemap, grid, and view
-	// state are untouched - only what sits on top changes.
-	function setMode(m) {
-		overlayMode = m === "notes" || m === "caches" ? m : "live";
-		if (overlayMode === "live") noteClusters = [];
+	// what sits on top: { live: bool, pins: "notes" | "caches" | null }. the basemap,
+	// grid, and view state are untouched.
+	function setLayers({ live, pins: kind }) {
+		liveOn = !!live;
+		pinKind = kind === "notes" || kind === "caches" ? kind : null;
+		if (!pinKind) noteClusters = [];
 	}
-	// the location notes to pin (notes mode only). centers are precomputed here so
+	// the location notes to pin. centers are precomputed here so
 	// clustering stays cheap per frame.
 	function setNotes(list) {
 		noteData = (Array.isArray(list) ? list : [])
@@ -1926,7 +1937,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			})
 			.filter(Boolean);
 	}
-	// the geocaches to pin (caches mode only). Shaped like a note on purpose: the
+	// the geocaches to pin. Shaped like a note on purpose: the
 	// pin, the cluster and the preview card all read `content`, and for a cache the
 	// thing worth previewing is its name.
 	function setCaches(list) {
@@ -1948,7 +1959,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	}
 
 	// display toggles: { night, tiles, spin, crosshair } - partial updates fine; unknown keys
-	// (e.g. a config blob's `mode`) are ignored.
+	// (e.g. a config blob's layers) are ignored.
 	function setOptions(o) {
 		if (!o) return;
 		if (o.night !== undefined) optNight = !!o.night;
@@ -2045,8 +2056,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 
 	// read-only view snapshot: zoom axis, blend factor, which projection + grid
 	// depth are live, and the geohash under the view center at that depth (used
-	// by the notes fetcher to derive a viewport prefix, and by tests). in notes
-	// mode it also carries the rendered pins (screen-space), for tests.
+	// by the notes fetcher to derive a viewport prefix, and by tests). with pins
+	// on it also carries the rendered pins (screen-space), for tests.
 	function view() {
 		const t = flatT();
 		const depth = displayDepth();
@@ -2061,8 +2072,9 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			sel: selGeo,
 			moving: !!motion,
 			local: localGh,
+			live: liveOn,
 		};
-		if (overlayMode !== "live") {
+		if (pinKind) {
 			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r }));
 		}
 		return snap;
@@ -2083,7 +2095,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		motion = null;
 	}
 
-	return { setCamera, open, close, setActivity, setMode, setNotes, setCaches, setOptions, ping, isOnScreen, focusGeohash, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
+	return { setCamera, open, close, setActivity, setLayers, setNotes, setCaches, setOptions, ping, isOnScreen, focusGeohash, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
 }
 
 // --- helpers -----------------------------------------------------------------

@@ -1312,13 +1312,14 @@ const mapCanvas = document.getElementById("mapCanvas");
 const mapFeed = document.getElementById("mapFeed");
 const mapMenuBtn = document.getElementById("mapMenuBtn");
 const mapMenu = document.getElementById("mapMenu");
-const mapModeCaches = document.getElementById("mapModeCaches");
+const mapLayerCaches = document.getElementById("mapLayerCaches");
 const mapHint = document.getElementById("mapHint");
 const mapSel = document.getElementById("mapSel");
 const mapSelGeo = document.getElementById("mapSelGeo");
 const mapSelCount = document.getElementById("mapSelCount");
 const mapSelSize = document.getElementById("mapSelSize");
 const mapSelGo = document.getElementById("mapSelGo");
+const mapSelNotes = document.getElementById("mapSelNotes"); // beside it, when both layers are on
 const mapZoomOut = document.getElementById("mapZoomOut");
 const mapZoomIn = document.getElementById("mapZoomIn");
 const mapClock = document.getElementById("mapClock");
@@ -3852,12 +3853,12 @@ function paymentTokens(text) {
 // "{{...}}" is left as literal text, so a pasted code snippet is never mangled.
 // Native bitchat clients just see the placeholder as written, which reads fine.
 const UI_CHIPS = {
-	map: { label: "uichip.map", run: () => openMap({ mode: "live" }) },
-	"map:live": { label: "uichip.map_live", run: () => openMapInMode("live") },
-	"map:notes": { label: "uichip.map_notes", run: () => openMapInMode("notes") },
-	// the map's own dropdown (modes + display toggles) - the least discoverable
+	map: { label: "uichip.map", run: () => openMap() },
+	"map:live": { label: "uichip.map_live", run: () => openMap({ need: "live" }) },
+	"map:notes": { label: "uichip.map_notes", run: () => openMap({ need: "notes" }) },
+	// the map's own dropdown (layers + display toggles) - the least discoverable
 	// corner of the ui, so it gets its own button
-	"map:menu": { label: "uichip.map_menu", run: () => { openMap({ mode: "live" }); toggleMapMenu(true); } },
+	"map:menu": { label: "uichip.map_menu", run: () => { openMap(); toggleMapMenu(true); } },
 	users: { label: "uichip.users", run: () => (notesEnabledGeo() ? openUsers() : appendSystem(t("system.needs_channel"))) },
 	notes: { label: "uichip.notes", run: () => (notesEnabledGeo() ? openNotes() : appendSystem(t("system.needs_channel"))) },
 	settings: { label: "uichip.settings", run: () => openSettings() },
@@ -3866,12 +3867,6 @@ const UI_CHIPS = {
 };
 const UI_CHIP_RE = /\{\{([a-z]+(?::[a-z]+)?)\}\}/g;
 const UI_CHIP_MAX = 4; // cap per message, so a chip spam wall isn't a thing
-
-// open the map already switched to a given overlay mode, persisting the choice
-// the same way the map menu does.
-function openMapInMode(mode) {
-	openMap({ mode });
-}
 
 // every renderable token in a message body - payment blobs and ui buttons - as
 // one position-sorted, non-overlapping list, so richBody can splice in a single
@@ -8577,11 +8572,11 @@ async function fetchGeoPlace(geo) {
 // differently would be the odd thing.
 function openMapFromUsersLocation() {
 	if (usersLocation.hidden) return;
-	// A room with talk in it opens on the heat map - where else it is happening right
-	// now. A silent one has nothing to heat, so it opens on location notes: what was
+	// A room with talk in it wants the heat map - where else it is happening right
+	// now. A silent one has nothing to heat, so it wants location notes: what was
 	// left there instead.
 	const talking = !!focusedGeo && entries.some((e) => !e.system && e.geo === focusedGeo);
-	openMap({ mode: talking ? "live" : "notes" });
+	openMap({ need: talking ? "live" : "notes" });
 }
 
 usersLocation.addEventListener("click", openMapFromUsersLocation);
@@ -9845,10 +9840,12 @@ function mapColors() {
 }
 
 // --- map configuration (the title-dropdown menu) -----------------------------
-// the whole map setup - overlay mode ("live" heat map vs "notes" pins) plus the
+// the whole map setup - the layers (live activity, location notes) plus the
 // display toggles (day/night shading, street tiles, idle globe spin) - persists
-// as one blob, so the map reopens exactly the way you left it. everything but
-// mode reads on the map object as an option; mode drives the overlay swap.
+// as one blob, so the map reopens exactly the way you left it.
+//
+// THE LAYERS ARE INDEPENDENT. Either, both, or neither: neither is a plain globe to
+// pick a place on, which is a fine thing to want.
 const STORAGE_MAP_KEY = "glub_map";
 
 // Whether the geocaching overlay is offered at all.
@@ -9859,9 +9856,9 @@ const STORAGE_MAP_KEY = "glub_map";
 // nothing has to be remembered or rebuilt to do it.
 //
 // It does two things, and the second is the one that matters. The menu entry goes
-// (see renderMapMenu), and a STORED "caches" mode stops being restored: without
-// that, anyone whose map was left in this mode - which is anyone who tried it -
-// would reopen into an overlay with no menu entry to leave by.
+// (see renderMapMenu), and a stored caches layer stops being restored: without
+// that, anyone whose map was left with it on would reopen into an overlay with no
+// menu entry to leave by.
 const MAP_CACHES_MODE = false;
 
 const mapConfig = loadMapConfig();
@@ -9869,7 +9866,8 @@ const mapConfig = loadMapConfig();
 // glub.chat/?view=map - the globe and nothing else, for a stream (an OBS browser
 // source) or a second screen. Full screen at any size, no splash, no [EXIT] or [JOIN]
 // to fall back into chat through, and it never joins a channel. &mode=notes opens it on
-// location notes; &transparent drops the background (index.html sets both classes,
+// location notes, &mode=both on those and live activity, &mode=none on a plain globe;
+// &transparent drops the background (index.html sets both classes,
 // style.css has the layout).
 const MAP_ONLY = (() => {
 	try {
@@ -9913,38 +9911,41 @@ if (MAP_ONLY) {
 	// this view's own, not the reader's saved map options - nothing here is written back
 	mapConfig.crosshair = MAP_ONLY_OPTS.crosshair;
 	mapConfig.spin = MAP_ONLY_OPTS.spin !== 0;
+	const mode = new URLSearchParams(location.search).get("mode");
+	mapConfig.live = mode !== "notes" && mode !== "none";
+	mapConfig.notes = mode === "notes" || mode === "both";
 }
-const MAP_ONLY_MODE = (() => {
-	try {
-		return new URLSearchParams(location.search).get("mode") === "notes" ? "notes" : "live";
-	} catch {
-		return "live";
-	}
-})();
-
 function loadMapConfig() {
-	const cfg = { mode: "live", night: true, crosshair: true, tiles: true, spin: true };
+	const cfg = { live: true, notes: false, caches: false, night: true, crosshair: true, tiles: true, spin: true };
 	try {
 		const s = JSON.parse(localStorage.getItem(STORAGE_MAP_KEY) || "{}");
-		if (s.mode === "notes" || (s.mode === "caches" && MAP_CACHES_MODE)) cfg.mode = s.mode;
-		for (const k of ["night", "crosshair", "tiles", "spin"]) if (s[k] === false) cfg[k] = false;
+		// (an older blob has a `mode` instead. It is not carried over: whichever way in
+		// you last used had set it, so it was never quite a choice.)
+		cfg.notes = s.notes === true;
+		cfg.caches = MAP_CACHES_MODE && s.caches === true && !cfg.notes;
+		for (const k of ["live", "night", "crosshair", "tiles", "spin"]) if (s[k] === false) cfg[k] = false;
 	} catch {}
 	return cfg;
 }
+// Layers a way in switched on for this visit (see openMap): not your setting, so not
+// saved, and off again when the map closes - unless you touch the switch yourself.
+const mapLent = new Set();
+
 function saveMapConfig() {
 	if (MAP_ONLY) return; // ?view=map's look comes from its url, and must not become the reader's
 	try {
-		localStorage.setItem(STORAGE_MAP_KEY, JSON.stringify(mapConfig));
+		const own = { ...mapConfig };
+		for (const k of mapLent) own[k] = false;
+		localStorage.setItem(STORAGE_MAP_KEY, JSON.stringify(own));
 	} catch {}
 }
 
 function renderMapMenu() {
-	mapModeCaches.hidden = !MAP_CACHES_MODE;
-	for (const btn of mapMenu.querySelectorAll("[data-map-mode]")) {
-		btn.querySelector(".mmMark").textContent = btn.dataset.mapMode === mapConfig.mode ? "●" : "○";
-	}
-	for (const btn of mapMenu.querySelectorAll("[data-map-opt]")) {
-		btn.querySelector(".mmMark").textContent = mapConfig[btn.dataset.mapOpt] ? "[x]" : "[ ]";
+	mapLayerCaches.hidden = !MAP_CACHES_MODE;
+	for (const btn of mapMenu.querySelectorAll("[data-map-layer], [data-map-opt]")) {
+		const on = !!mapConfig[btn.dataset.mapLayer || btn.dataset.mapOpt];
+		btn.querySelector(".mmMark").textContent = on ? "[x]" : "[ ]";
+		btn.setAttribute("aria-pressed", String(on));
 	}
 }
 
@@ -9956,34 +9957,24 @@ function toggleMapMenu(show) {
 	mapMenuBtn.setAttribute("aria-expanded", on ? "true" : "false");
 }
 
-// push the current mode into the map + surrounding chrome. safe to call any
+// push the layers into the map + surrounding chrome. safe to call any
 // time; the notes fetch loop only actually runs while the map gate is up.
-function applyMapMode() {
-	if (mapInstance) mapInstance.setMode(mapConfig.mode);
-	// the hint line follows the mode; keep data-i18n in sync so a language
-	// switch re-translates the right key
-	const hintKey =
-		mapConfig.mode === "notes" ? "map.hint_notes" : mapConfig.mode === "caches" ? "map.hint_caches" : "map.hint";
-	mapHint.setAttribute("data-i18n", hintKey);
-	mapHint.textContent = t(hintKey);
-	// live and notes aim with the crosshair, and the bar under the map replaces the
-	// hint there; caches keep their counting hint line
-	const aiming = mapConfig.mode !== "caches";
-	mapHint.hidden = aiming;
-	mapSel.hidden = !aiming;
+function applyMapLayers() {
+	const { live, notes, caches } = mapConfig;
+	if (mapInstance) mapInstance.setLayers({ live, pins: caches ? "caches" : notes ? "notes" : null });
+	// you aim with the crosshair, and the bar under the map says what at; caches keep
+	// their counting hint line instead
+	mapHint.hidden = !caches;
+	mapSel.hidden = caches;
 	if (mapInstance) renderMapSel(mapInstance.selected());
-	// the live ticker has no place among pins, in either pinned mode
-	if (mapConfig.mode !== "live" && mapFeed) mapFeed.innerHTML = "";
-	if (mapConfig.mode === "notes") {
-		if (mapGate.classList.contains("show")) startMapNotes();
-	} else {
-		stopMapNotes();
-	}
-	if (mapConfig.mode === "caches") {
-		if (mapGate.classList.contains("show")) startMapCaches();
+	if (!live && mapFeed) mapFeed.innerHTML = "";
+	const up = mapGate.classList.contains("show");
+	if (!notes) stopMapNotes();
+	else if (up) startMapNotes();
+	if (!caches) stopMapCaches();
+	else {
+		if (up) startMapCaches();
 		renderCacheHint();
-	} else {
-		stopMapCaches();
 	}
 }
 
@@ -10078,20 +10069,16 @@ function stopMapClock() {
 // otherwise only visible by looking at it.
 window.glubMap = () => mapInstance;
 
-// WHICH MODE depends on the way in. From the chat (the menu, a {{map}} button) the
-// map opens on live activity, the heat map: you came from a conversation and want to
-// see where conversations are. From the users list or the notes sheet it opens on
-// location notes: you came from a place and want what was left there. Each way in
-// sets the mode, so the map never opens on whatever the last visit happened to leave.
-// The mode is saved like a pick from the map's own menu.
+// It opens the way you left it. A way in that is about one layer - a {{map:notes}}
+// button, the notes sheet's cell, a quiet room - passes it as `need`, and that layer is
+// switched on for the visit if it was off. Nothing is ever switched off for you.
 //
 // `geo` centres on that cell instead of the focused channel (the notes sheet can be
 // showing a cell other than the one you're in).
-function openMap({ mode = null, geo = null } = {}) {
-	if (mode && mapConfig.mode !== mode) {
-		mapConfig.mode = mode;
-		saveMapConfig();
-		applyMapMode();
+function openMap({ need = null, geo = null } = {}) {
+	if (need && !mapConfig[need]) {
+		mapConfig[need] = true;
+		mapLent.add(need);
 	}
 	if (!mapInstance) {
 		mapInstance = createMap({
@@ -10101,10 +10088,10 @@ function openMap({ mode = null, geo = null } = {}) {
 				clearForChat();
 				focusChannel(gh);
 			},
-			// notes mode: any tap means "show me the notes here" - the sheet opens
-			// over the map, so [EXIT] drops you right back on it
+			// a pin, or a cell when notes are all there is: the sheet opens over the
+			// map, so [EXIT] drops you right back on it
 			onNotesPick: (gh) => openNotesForGeo(gh),
-			// caches mode: a pin is a cache, so it opens that cache's card. A tap
+			// a cache's pin is a cache, so it opens that cache's card. A tap
 			// that hit no pin passes the cell instead, which means "what is here" -
 			// and with nothing there, says so rather than opening an empty card.
 			onCachePick: (addresses, gh) => openCacheCard(addresses, gh),
@@ -10154,7 +10141,7 @@ function openMap({ mode = null, geo = null } = {}) {
 		syncMapLocal();
 		renderMapSel(mapInstance.selected()); // the count under the crosshair moves too
 	}, 4000);
-	applyMapMode();
+	applyMapLayers();
 }
 
 function closeMap() {
@@ -10166,6 +10153,9 @@ function closeMap() {
 	mapActivityTimer = null;
 	toggleMapMenu(false);
 	stopMapNotes();
+	stopMapCaches();
+	for (const k of mapLent) mapConfig[k] = false;
+	mapLent.clear();
 	if (mapFeed) mapFeed.innerHTML = "";
 	if (mapInstance) mapInstance.close();
 	stopMapClock();
@@ -10240,20 +10230,23 @@ function ensureMapCacheClient() {
 }
 
 // The crosshair's bar: the cell it is on, how much is there, and the one thing to do
-// with it - join it in live mode, read its notes in notes mode. A tap on the selected
-// cell itself does the same (see actOnSelection in ui/map.js).
+// with it - join it, or read its notes when notes are all the map is showing. With both
+// layers on there is a button for each. A tap on the selected cell itself does what the
+// last button does (see actOnSelection in ui/map.js).
 function renderMapSel(gh) {
 	if (!mapSel || mapSel.hidden) return;
 	mapSelGeo.textContent = gh ? `#${gh}` : "";
 
+	const { live, notes } = mapConfig;
 	let n = 0;
 	let count = "";
-	if (gh && mapConfig.mode === "notes") {
-		for (const note of mapNotesStore.values()) if (String(note.geohash || "").toLowerCase().startsWith(gh)) n++;
-		if (n) count = t("map.sel_note_count", { count: n });
-	} else if (gh) {
+	if (gh && live) {
 		n = usersInCell(gh);
 		if (n) count = t("channels.users", { count: n });
+	}
+	if (gh && notes && !count) {
+		for (const note of mapNotesStore.values()) if (String(note.geohash || "").toLowerCase().startsWith(gh)) n++;
+		if (n) count = t("map.sel_note_count", { count: n });
 	}
 	mapSelCount.textContent = count ? ` · ${count}` : "";
 	// THE FALLBACK: with nobody (or no note) there, the space after the name says how
@@ -10266,7 +10259,10 @@ function renderMapSel(gh) {
 		} catch {}
 	}
 	mapSelSize.textContent = size;
-	mapSelGo.textContent = t(mapConfig.mode === "notes" ? "map.sel_notes" : "map.sel_join");
+	mapSelNotes.hidden = !(live && notes);
+	mapSelNotes.textContent = t("map.sel_notes");
+	mapSelNotes.disabled = !gh;
+	mapSelGo.textContent = t(notes && !live ? "map.sel_notes" : "map.sel_join");
 	mapSelGo.disabled = !gh;
 	// the selection's length changes with every level, so this runs on every step
 	mapZoomOut.disabled = !mapInstance?.canStep(-1);
@@ -10299,6 +10295,10 @@ function usersInCell(gh) {
 }
 
 mapSelGo?.addEventListener("click", () => mapInstance?.actOnSelection());
+mapSelNotes?.addEventListener("click", () => {
+	const gh = mapInstance?.selected();
+	if (gh) openNotesForGeo(gh);
+});
 
 // What the hint line says while caches are the overlay.
 //
@@ -10307,7 +10307,7 @@ mapSelGo?.addEventListener("click", () => mapInstance?.actOnSelection());
 // a fact about the world rather than a silence, and a number climbing as relays
 // answer says the thing is working before any pin is close enough to see.
 function renderCacheHint() {
-	if (mapConfig.mode !== "caches" || !mapHint) return;
+	if (!mapConfig.caches || !mapHint) return;
 	const n = mapCacheStore.size;
 	mapHint.removeAttribute("data-i18n"); // it carries a count now, so a re-translate must not overwrite it
 	mapHint.textContent = n ? t("map.caches_found", { count: n }) : t("map.hint_caches");
@@ -21225,7 +21225,7 @@ const MENU_ACTIONS = {
 	// Marked anyway so the table describes what happens rather than only what it causes -
 	// the second close is a no-op, and a row whose behaviour is only discoverable by
 	// reading its handler is the thing this table exists to avoid.
-	map: { open: () => openMap({ mode: "live" }), leave: true },
+	map: { open: () => openMap(), leave: true },
 	// your own follows' feed, over the menu like settings and guilds, so [EXIT] on
 	// it comes back here
 	feed: { open: openMenuFeed },
@@ -21380,16 +21380,18 @@ mapMenu.addEventListener("click", (e) => {
 	const item = e.target.closest(".mapMenuItem");
 	if (!item) return;
 	e.stopPropagation();
-	if (item.dataset.mapMode) {
-		// mode is a radio: picking one closes the menu
-		if (mapConfig.mode !== item.dataset.mapMode) {
-			mapConfig.mode = item.dataset.mapMode;
-			saveMapConfig();
-			applyMapMode();
-		}
-		toggleMapMenu(false);
+	// the menu stays open so several can be flipped in one visit
+	const layer = item.dataset.mapLayer;
+	if (layer) {
+		mapConfig[layer] = !mapConfig[layer];
+		mapLent.delete(layer); // your choice now
+		// one kind of pin at a time
+		if (mapConfig[layer] && layer === "notes") mapConfig.caches = false;
+		if (mapConfig[layer] && layer === "caches") mapConfig.notes = false;
+		saveMapConfig();
+		applyMapLayers();
+		renderMapMenu();
 	} else if (item.dataset.mapOpt) {
-		// display toggles stay open so several can be flipped in one visit
 		const k = item.dataset.mapOpt;
 		mapConfig[k] = !mapConfig[k];
 		saveMapConfig();
@@ -21471,7 +21473,7 @@ function openMapFromNotesTitle(e) {
 		navReset();
 		closeNotes();
 	}
-	openMap({ mode: "notes", geo });
+	openMap({ need: "notes", geo });
 	return true;
 }
 notesTitle.addEventListener("click", openMapFromNotesTitle);
@@ -22685,11 +22687,10 @@ function ingestEvent(ev, live = true, source = "") {
 	renderEvent(ev, "", 0, live, source);
 
 	// ripple the globe wherever a live message just landed, and drift its text into
-	// the ambient chat ticker (map open only, live mode only - notes mode swaps
-	// the whole live overlay out for pins). backlog replays (live=false) don't -
+	// the ambient chat ticker (map open only, with its live layer on). backlog replays (live=false) don't -
 	// they're history, not a heartbeat. blocked authors and muted channels are kept
 	// out of the ticker, matching what you'd see everywhere else.
-	if (live && mapInstance && mapActivityTimer && mapConfig.mode === "live") {
+	if (live && mapInstance && mapActivityTimer && mapConfig.live) {
 		const geo = getGeohash(ev);
 		if (geo && /^[0-9a-z]{1,12}$/.test(geo)) {
 			mapInstance.ping(geo);
@@ -24219,7 +24220,7 @@ function hideSplash() {
 	// a link somebody followed is a more specific wish than where they usually are.
 	// ?view=map is a viewer, not a visit: it opens the globe and goes nowhere else - no
 	// channel joined, no home, nothing announced anywhere (see MAP_ONLY)
-	if (MAP_ONLY) openMap({ mode: MAP_ONLY_MODE });
+	if (MAP_ONLY) openMap();
 	else if (guildInvite !== null) {
 		// home underneath, so closing the panel without joining lands somewhere familiar
 		openHome();

@@ -496,7 +496,6 @@ export default {
 		sel_note_count: { other: "노트 {count}개" },
 		title: "geohash 지도",
 		hint: "끌어서 회전. 확대해 탐색. 칸을 선택해 입장",
-		hint_notes: "끌어서 탐색. 핀을 선택해 노트 읽기. 칸을 선택해 노트 남기기",
 		mode_live: "실시간 활동",
 		mode_notes: "위치 노트",
 		opt_night: "낮/밤 음영",

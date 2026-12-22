@@ -700,7 +700,6 @@ export default {
 		sel_note_count: { one: "1 note", other: "{count} notes" },
 		title: "geohash map",
 		hint: "drag to spin. zoom to explore. select a cell to join",
-		hint_notes: "drag to explore. select a pin to read notes. select a cell to leave one",
 		mode_live: "live activity",
 		mode_notes: "location notes",
 		opt_night: "day/night shading",
