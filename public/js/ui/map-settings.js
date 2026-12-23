@@ -81,12 +81,14 @@ if (MAP_ONLY) {
 	mapConfig.notes = mode === "notes" || mode === "both";
 }
 function loadMapConfig() {
-	const cfg = { live: true, notes: false, caches: false, night: true, crosshair: true, tiles: true, spin: true };
+	const cfg = { live: true, notes: true, caches: false, night: true, crosshair: true, tiles: true, spin: true };
 	try {
 		const s = JSON.parse(localStorage.getItem(STORAGE_MAP_KEY) || "{}");
 		// (an older blob has a `mode` instead. It is not carried over: whichever way in
 		// you last used had set it, so it was never quite a choice.)
-		cfg.notes = s.notes === true;
+		// Notes came to be on from the start in v2. A "false" from before that was the old
+		// default being saved along with something else, not somebody's choice.
+		if (s.v >= 2 && s.notes === false) cfg.notes = false;
 		cfg.caches = MAP_CACHES_MODE && s.caches === true && !cfg.notes;
 		for (const k of ["live", "night", "crosshair", "tiles", "spin"]) if (s[k] === false) cfg[k] = false;
 	} catch {}
@@ -99,7 +101,7 @@ export const mapLent = new Set();
 export function saveMapConfig() {
 	if (MAP_ONLY) return; // ?view=map's look comes from its url, and must not become the reader's
 	try {
-		const own = { ...mapConfig };
+		const own = { ...mapConfig, v: 2 };
 		for (const k of mapLent) own[k] = false;
 		localStorage.setItem(STORAGE_MAP_KEY, JSON.stringify(own));
 	} catch {}

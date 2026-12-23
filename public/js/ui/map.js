@@ -976,23 +976,41 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		return out;
 	}
 
-	// the pin under a point, or null. Same generous halo the notes path uses: a
-	// finger is wider than a 5px circle.
-	function pinAt(px, py) {
-		let best = null, bestD = Infinity;
+	// what a point is on, or null: a line of a preview card (that note), the rest of a
+	// card or a pin (all of its notes). `gh` is what a tap opens - the cell a single
+	// note was left in, or the tightest region holding everything the pin stands for.
+	// The halo around a pin is generous: a finger is wider than a 5px circle.
+	function pinHit(px, py) {
 		for (const cl of noteClusters) {
 			const cd = cl.card;
-			if (cd && px >= cd.x && px <= cd.x + cd.w && py >= cd.y && py <= cd.y + cd.h) return cl;
+			if (!cd || px < cd.x || px > cd.x + cd.w || py < cd.y || py > cd.y + cd.h) continue;
+			const line = Math.floor((py - cd.y - PREVIEW_PAD) / PREVIEW_LH);
+			const note = cd.lines[Math.max(0, Math.min(cd.lines.length - 1, line))].note;
+			return { cl, gh: note ? note.gh : cl.gh, note };
+		}
+		let best = null, bestD = Infinity;
+		for (const cl of noteClusters) {
 			const d = Math.hypot(px - cl.hx, py - cl.hy) - cl.r;
 			if (d < bestD) { bestD = d; best = cl; }
 		}
-		return best && bestD <= 12 ? best : null;
+		return best && bestD <= 12 ? { cl: best, gh: best.gh, note: null } : null;
+	}
+
+	// the mouse on a pin or a card: the hand says it can be clicked, and the globe
+	// holds still under it (see frame)
+	function syncHover() {
+		const hit = pinKind && mouseAt && !drag ? pinHit(mouseAt.x, mouseAt.y) : null;
+		onPin = !!hit;
+		if (hit) hoverGeo = null; // the click goes to the note, not to the cell under it
+		const cursor = hit ? "pointer" : "";
+		if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
 	}
 
 	function drawNotes(c) {
 		noteClusters = buildNoteClusters();
 		for (const cl of noteClusters) drawPin(cl, c);
 		drawNotePreviews(c);
+		syncHover(); // every frame: the pins move under a still mouse
 	}
 
 	// a quick-glance card of the notes at a pin, so you can read what's here
@@ -1024,7 +1042,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		ctx.font = PREVIEW_FONT;
 		const recent = p.notes.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 		const shown = recent.slice(0, PREVIEW_LINES);
-		const lines = shown.map((n) => ({ text: clipToWidth(notePreviewText(n), PREVIEW_MAX_W - 2 * PREVIEW_PAD), muted: false }));
+		const lines = shown.map((n) => ({ text: clipToWidth(notePreviewText(n), PREVIEW_MAX_W - 2 * PREVIEW_PAD), muted: false, note: n }));
 		const more = p.count - shown.length;
 		if (more > 0) lines.push({ text: `+${more} more`, muted: true });
 		let w = 0;
@@ -1050,14 +1068,16 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		ctx.fillStyle = withAlpha(c.bg, 0.9);
 		ctx.fill();
 		ctx.lineWidth = 1;
-		ctx.strokeStyle = withAlpha(c.accent, 0.5);
+		const m = mouseAt && !drag && mouseAt.x >= card.x && mouseAt.x <= card.x + card.w && mouseAt.y >= card.y && mouseAt.y <= card.y + card.h ? mouseAt : null;
+		const lit = m ? Math.max(0, Math.min(card.lines.length - 1, Math.floor((m.y - card.y - PREVIEW_PAD) / PREVIEW_LH))) : -1;
+		ctx.strokeStyle = withAlpha(c.accent, m ? 1 : 0.5);
 		ctx.stroke();
 		ctx.font = PREVIEW_FONT;
 		ctx.textAlign = "left";
 		ctx.textBaseline = "middle";
 		for (let i = 0; i < card.lines.length; i++) {
 			const ln = card.lines[i];
-			ctx.fillStyle = withAlpha(ln.muted ? c.muted : c.fg, 0.92);
+			ctx.fillStyle = i === lit ? c.accent : withAlpha(ln.muted ? c.muted : c.fg, 0.92);
 			ctx.fillText(ln.text, card.x + PREVIEW_PAD, card.y + PREVIEW_PAD + i * PREVIEW_LH + PREVIEW_LH / 2);
 		}
 	}
@@ -1508,6 +1528,9 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	}
 
 	let drag = null; // { x, y, moved }
+	let mouseAt = null; // where the mouse rests on the canvas; null for touch, or gone
+	let onPin = false; // ...and it is on a pin or a card
+	let spinning = false; // turning by itself, nobody at the wheel
 	const pointers = new Map();
 	let pinchBase = 0;
 
@@ -1714,8 +1737,15 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			// hover highlight - mouse only. on touch it's unusable: a scroll/spin
 			// drags the pointer across cells and flickers the selection, so we skip
 			// it entirely and let taps pick directly.
-			hoverGeo = geoAt(e.clientX - r.left, e.clientY - r.top);
+			mouseAt = { x: e.clientX - r.left, y: e.clientY - r.top };
+			hoverGeo = geoAt(mouseAt.x, mouseAt.y);
+			if (pinKind) syncHover();
 		}
+	}
+	function onLeave() {
+		mouseAt = null;
+		hoverGeo = null;
+		syncHover();
 	}
 	function onUp(e) {
 		const wasDrag = drag && drag.moved;
@@ -1742,6 +1772,19 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			const px = e.clientX - r.left;
 			const py = e.clientY - r.top;
 			const now = performance.now();
+			// a pin is a THING: tapping one, or its card, opens it. Before the double tap,
+			// so a double click on a note opens it and does not zoom the map as well. A tap
+			// anywhere else aims, like everywhere else on the map.
+			const hit = pinKind && !stoppedMotion ? pinHit(px, py) : null;
+			if (hit) {
+				clearTimeout(tapTimer);
+				tapTimer = null;
+				lastTap = null;
+				drag = null;
+				if (pinKind === "caches") onCachePick?.(hit.cl.notes.map((n) => n.id));
+				else onNotesPick?.(hit.gh);
+				return;
+			}
 			// DOUBLE TAP: centre there and zoom in. Checked first, so the first tap's
 			// pending action (below) is cancelled rather than run.
 			if (lastTap && now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(px - lastTap.x, py - lastTap.y) < 30) {
@@ -1758,35 +1801,6 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			if (stoppedMotion) {
 				drag = null;
 				return;
-			}
-			if (pinKind) {
-				// a pin is a THING: tapping one opens it, as before. A tap anywhere
-				// else aims, like everywhere else on the map.
-				let gh = null;
-				for (const cl of noteClusters) {
-					const cd = cl.card;
-					if (cd && px >= cd.x && px <= cd.x + cd.w && py >= cd.y && py <= cd.y + cd.h) { gh = cl.gh; break; }
-				}
-				if (!gh) {
-					let best = null, bestD = Infinity;
-					for (const cl of noteClusters) {
-						const d = Math.hypot(px - cl.hx, py - cl.hy) - cl.r;
-						if (d < bestD) { bestD = d; best = cl; }
-					}
-					if (best && bestD <= 12) gh = best.gh;
-				}
-				if (pinKind === "caches") {
-					const hit = pinAt(px, py);
-					if (hit) {
-						onCachePick?.(hit.notes.map((n) => n.id));
-						drag = null;
-						return;
-					}
-				} else if (gh) {
-					onNotesPick?.(gh);
-					drag = null;
-					return;
-				}
 			}
 			const at = cellCentreAt(px, py);
 			if (at) tapGeo = at.gh;
@@ -1850,7 +1864,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		// gentle idle auto-spin when nobody has touched it for a moment (and not deep in),
 		// as it always was. A touch, a tween or a fling holds it off; it comes back once
 		// the globe has been left alone again.
-		if (optSpin && now - lastInteract > 2500 && !motion && !drag && pointers.size === 0 && zoom < 4) {
+		spinning = optSpin && now - lastInteract > 2500 && !motion && !drag && pointers.size === 0 && zoom < 4 && !onPin;
+		if (spinning) {
 			yaw = wrapLon(yaw + spinDegPerSec * dt); // per second, not per frame: a 120Hz screen spun twice as fast
 		}
 		// drop expired ripples so the array stays bounded
@@ -1917,6 +1932,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		liveOn = !!live;
 		pinKind = kind === "notes" || kind === "caches" ? kind : null;
 		if (!pinKind) noteClusters = [];
+		syncHover();
 	}
 	// the location notes to pin. centers are precomputed here so
 	// clustering stays cheap per frame.
@@ -2019,6 +2035,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		canvas.removeEventListener("pointerdown", onDown);
 		canvas.removeEventListener("pointermove", onMove);
 		canvas.removeEventListener("pointerup", onUp);
+		canvas.removeEventListener("pointerleave", onLeave);
 		canvas.removeEventListener("pointercancel", onUp);
 		canvas.removeEventListener("wheel", onWheel);
 		window.removeEventListener("resize", resize);
@@ -2041,6 +2058,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	canvas.addEventListener("pointermove", onMove);
 	canvas.addEventListener("pointerup", onUp);
 	canvas.addEventListener("pointercancel", onUp);
+	canvas.addEventListener("pointerleave", onLeave);
 	canvas.addEventListener("wheel", onWheel, { passive: false });
 	window.addEventListener("resize", resize);
 	// the window resize event is unreliable on ios orientation flips (it can fire
@@ -2071,11 +2089,12 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			gh: encodeGeohash(pitch, wrapLon(yaw), depth),
 			sel: selGeo,
 			moving: !!motion,
+			spinning,
 			local: localGh,
 			live: liveOn,
 		};
 		if (pinKind) {
-			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r }));
+			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null }));
 		}
 		return snap;
 	}

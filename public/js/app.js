@@ -7101,6 +7101,8 @@ function closeMap() {
 let mapNotesClient = null;
 let mapNotesTimer = null;
 let mapNotesPrefix = null;
+const mapNotesSwept = new Map(); // region -> when it was last asked about
+const MAP_NOTES_RESWEEP_MS = 10 * 60_000;
 const mapNotesStore = new Map(); // note id -> note
 const MAP_NOTES_MAX = 500; // cap the sweep cache; oldest fall off first
 
@@ -7529,6 +7531,12 @@ function mapNotesTick() {
 	const v = mapInstance.view();
 	const prefix = v.gh.slice(0, Math.max(1, Math.min(v.gh.length, v.depth - 1)));
 	if (prefix && prefix !== mapNotesPrefix) {
+		// A globe turning by itself comes round again and again, and each new region is a
+		// dozen relay connections: one it has asked about lately can wait. Whoever takes
+		// hold of the globe gets the region they stop on asked about at once.
+		const at = mapNotesSwept.get(prefix) || 0;
+		if (v.spinning && Date.now() - at < MAP_NOTES_RESWEEP_MS) return;
+		mapNotesSwept.set(prefix, Date.now());
 		mapNotesPrefix = prefix;
 		ensureMapNotesClient().open(prefix);
 	}
