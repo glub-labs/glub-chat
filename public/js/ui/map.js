@@ -168,7 +168,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// zoom is one continuous axis across both projections: the globe carries it to
 	// the blend band, the flat map onward (its cap comes from tile depth, see
 	// maxZoom). ZOOM_MAX is gone on purpose.
-	let yaw = -20, pitch = 18, zoom = 1;
+	const HOME = { pitch: 18, zoom: 1 }; // the whole globe, as it first appears
+	let yaw = -20, pitch = HOME.pitch, zoom = HOME.zoom;
 	const ZOOM_MIN = 1;
 	let activity = new Map(); // full-geohash -> intensity 0..1
 	let counts = new Map(); // full-geohash -> distinct talkers "here" (last few min)
@@ -203,6 +204,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	let optNight = true; // day/night terminator + cell dimming
 	let optTiles = true; // street raster tiles under the flat grid
 	let optSpin = true; // gentle idle auto-spin of the globe
+	let holdSpin = false; // ...held off all the same: the app is in a channel, beside the map
 	// The crosshair, and with it the standing highlight on the cell under it. Off, the
 	// selection works exactly the same - the bar under the map still names the cell in
 	// the middle and acts on it - it is just not drawn. A cell you tap or hover still
@@ -1587,6 +1589,65 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		};
 	}
 
+	// The path is van Wijk & Nuij's "smooth and efficient zooming and panning": the one
+	// that keeps the ground moving past at an even rate however far it has to go. Widths
+	// are in degrees across the canvas, so they compare with the distance.
+	const TRAVEL_RHO = Math.SQRT2;
+	const TRAVEL_W = 1 / (0.42 * DEG); // degrees across at zoom 1
+	const TRAVEL_MS = 380; // per unit of path length...
+	const TRAVEL_MAX_MS = 2800; // ...up to this
+	// A steady pace with soft ends. The tap's curve does most of its moving in the
+	// middle, which on a long trip is where the ocean is: it went by in a blink.
+	function cruise(t) {
+		const a = 0.2; // how much of the trip is spent speeding up, and again slowing down
+		const v = 1 / (1 - a);
+		if (t < a) return (v * t * t) / (2 * a);
+		if (t > 1 - a) return 1 - (v * (1 - t) * (1 - t)) / (2 * a);
+		return v * (t - a / 2);
+	}
+	function travel(to) {
+		const now = performance.now();
+		lastInteract = now;
+		tapGeo = null;
+		const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+		const dYaw = wrapLon(to.yaw - yaw);
+		const dPitch = to.pitch - pitch;
+		const d = Math.hypot(dYaw * Math.cos(((pitch + to.pitch) / 2) * DEG), dPitch);
+		const w0 = TRAVEL_W / zoom;
+		const w1 = TRAVEL_W / to.zoom;
+		const r2 = TRAVEL_RHO * TRAVEL_RHO;
+		let S, at; // the path's length, and s -> { how far along (0..1), width }
+		if (d < 1e-6 * w0 || d < 1e-9) {
+			S = Math.abs(Math.log(w1 / w0)) / TRAVEL_RHO;
+			at = (q) => ({ f: q, w: w0 * Math.pow(w1 / w0, q) });
+		} else {
+			const b0 = (w1 * w1 - w0 * w0 + r2 * r2 * d * d) / (2 * w0 * r2 * d);
+			const b1 = (w1 * w1 - w0 * w0 - r2 * r2 * d * d) / (2 * w1 * r2 * d);
+			const r0 = -Math.asinh(b0); // ln(sqrt(b*b + 1) - b), without losing the small end
+			const r1 = -Math.asinh(b1);
+			S = (r1 - r0) / TRAVEL_RHO;
+			at = (q) => {
+				const x = r0 + TRAVEL_RHO * S * q;
+				return {
+					f: (w0 / (r2 * d)) * (Math.cosh(r0) * Math.tanh(x) - Math.sinh(r0)),
+					w: (w0 * Math.cosh(r0)) / Math.cosh(x),
+				};
+			};
+		}
+		if (!(S > 1e-4)) return; // already there
+		motion = {
+			type: "travel",
+			t0: now,
+			dur: still || !running || !Number.isFinite(S) ? 0 : Math.max(TAP_MS, Math.min(TRAVEL_MAX_MS, S * TRAVEL_MS)),
+			at,
+			from: { yaw, pitch },
+			dYaw,
+			dPitch,
+			to,
+		};
+		if (!motion.dur) stepMotion(now, 0);
+	}
+
 	// move the view by a screen-space drag of (dx, dy) px - the same response a finger
 	// gets, so a fling continues exactly the way the drag was going
 	function panBy(dx, dy) {
@@ -1613,6 +1674,18 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			pitch = m.pitch0 + (m.pitch1 - m.pitch0) * e;
 			// exponential in zoom, which is how a zoom feels even
 			if (m.zoom1 !== m.zoom0) setZoom(m.zoom0 * Math.pow(m.zoom1 / m.zoom0, e));
+			if (p >= 1) motion = null;
+			return;
+		}
+		if (motion.type === "travel") {
+			const m = motion;
+			const p = m.dur ? Math.min(1, (now - m.t0) / m.dur) : 1;
+			const { f, w } = p < 1 ? m.at(m.dur > 2 * TAP_MS ? cruise(p) : fastOutSlowIn(p)) : { f: 1, w: TRAVEL_W / m.to.zoom };
+			yaw = wrapLon(m.from.yaw + m.dYaw * f);
+			pitch = m.from.pitch + m.dPitch * f;
+			zoom = Math.max(ZOOM_MIN, TRAVEL_W / w);
+			// the flat map's scale is matched to a latitude: the one it is passing over
+			flatCosLat = zoom > FLAT_LO ? Math.cos(pitch * DEG) : null;
 			if (p >= 1) motion = null;
 			return;
 		}
@@ -1864,7 +1937,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		// gentle idle auto-spin when nobody has touched it for a moment (and not deep in),
 		// as it always was. A touch, a tween or a fling holds it off; it comes back once
 		// the globe has been left alone again.
-		spinning = optSpin && now - lastInteract > 2500 && !motion && !drag && pointers.size === 0 && zoom < 4 && !onPin;
+		spinning = optSpin && !holdSpin && now - lastInteract > 2500 && !motion && !drag && pointers.size === 0 && zoom < 4 && !onPin;
 		if (spinning) {
 			yaw = wrapLon(yaw + spinDegPerSec * dt); // per second, not per frame: a 120Hz screen spun twice as fast
 		}
@@ -1981,6 +2054,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		if (o.night !== undefined) optNight = !!o.night;
 		if (o.tiles !== undefined) optTiles = !!o.tiles;
 		if (o.spin !== undefined) optSpin = !!o.spin;
+		if (o.holdSpin !== undefined) holdSpin = !!o.holdSpin;
 		if (o.crosshair !== undefined) optCrosshair = !!o.crosshair;
 		if (o.labels !== undefined) optLabels = !!o.labels;
 		if (o.idleFps !== undefined) idleFps = Number(o.idleFps) || 0;
@@ -2000,24 +2074,40 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// frame on the globe; deeper ones land straight in the flat street view, which
 	// is what lifted the old depth-3 ceiling.
 	function focusGeohash(gh) {
-		if (!gh || !/^[0-9a-z]{1,12}$/.test(gh)) return;
-		const b = geohashBounds(gh);
-		yaw = wrapLon((b.lonLo + b.lonHi) / 2);
-		pitch = Math.max(-84.9, Math.min(84.9, (b.latLo + b.latHi) / 2));
-		const minDim = Math.min(W, H) || 1;
-		const { lon: lonBits } = bitsFor(gh.length);
-		const wDeg = 360 / 2 ** lonBits;
-		if (gh.length <= 3) {
-			flatCosLat = null;
-			setZoom(90 / (minDim * 0.42 * wDeg * DEG)); // ~90px cells on the globe
-		} else {
-			flatCosLat = Math.cos(pitch * DEG);
-			const targetWorld = (90 * 360) / wDeg; // mercator world size where this depth reads at ~90px
-			zoom = Math.max(FLAT_HI + 1, Math.min(maxZoom(), targetWorld / (minDim * 0.42 * flatCosLat * DEG * 360)));
-		}
+		const to = viewOf(gh);
+		if (!to) return;
+		({ yaw, pitch, zoom } = to);
+		flatCosLat = to.flat ? Math.cos(pitch * DEG) : null;
 		lastInteract = performance.now();
 		motion = null;
 	}
+	// the view that puts a cell in the middle, about 90px across
+	function viewOf(gh) {
+		if (!gh || !/^[0-9a-z]{1,12}$/.test(gh)) return null;
+		const b = geohashBounds(gh);
+		const lat = Math.max(-84.9, Math.min(84.9, (b.latLo + b.latHi) / 2));
+		const minDim = Math.min(W, H) || 1;
+		const wDeg = 360 / 2 ** bitsFor(gh.length).lon;
+		const flat = gh.length > 3;
+		const cos = flat ? Math.cos(lat * DEG) : 1;
+		let z = 90 / (minDim * 0.42 * cos * wDeg * DEG); // globe or mercator, the scale where this depth reads at ~90px
+		if (flat) z = Math.max(FLAT_HI + 1, Math.min((TILE_SIZE * 2 ** (TILE_MAX_Z + 1)) / (minDim * 0.42 * cos * DEG * 360), z));
+		else z = Math.max(ZOOM_MIN, Math.min(90, z));
+		return { yaw: wrapLon((b.lonLo + b.lonHi) / 2), pitch: lat, zoom: z, flat };
+	}
+
+	// The same places, travelled to: a glide like a tap's for a cell nearby, and for one
+	// far off, back out far enough to see both, across, and in again.
+	function travelTo(gh) {
+		const to = viewOf(gh);
+		if (to) travel(to);
+	}
+	// ...and back to the whole globe, over wherever it is now
+	function travelHome() {
+		travel({ yaw, pitch: HOME.pitch, zoom: HOME.zoom });
+	}
+
+
 	// is a geohash's cell visible on-screen right now: front-facing (near hemisphere)
 	// AND inside the canvas rect (so a zoomed-in view over asia doesn't count a
 	// front-but-off-frame cell in africa). used to gate the live-chat ticker to
@@ -2114,7 +2204,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		motion = null;
 	}
 
-	return { setCamera, open, close, setActivity, setLayers, setNotes, setCaches, setOptions, ping, isOnScreen, focusGeohash, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
+	return { setCamera, open, close, setActivity, setLayers, setNotes, setCaches, setOptions, ping, isOnScreen, focusGeohash, travelTo, travelHome, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
 }
 
 // --- helpers -----------------------------------------------------------------

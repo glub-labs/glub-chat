@@ -7036,6 +7036,7 @@ function openMap({ need = null, geo = null } = {}) {
 			onSelect: (gh) => renderMapSel(gh),
 		});
 		mapInstance.setOptions({ ...mapConfig, idleFps: desk?.on ? DESK_MAP_FPS : 0 });
+		syncMapSpin();
 		if (MAP_ONLY) mapInstance.setOptions({ labels: MAP_ONLY_OPTS.labels, spinSpeed: MAP_ONLY_OPTS.spin || 4.8 });
 	}
 	closeUsers();
@@ -7054,6 +7055,7 @@ function openMap({ need = null, geo = null } = {}) {
 	closeNameGate();
 	if (mapFeed) mapFeed.innerHTML = ""; // start the live-chat ticker empty
 	startMapClock();
+	const beside = mapBesideChat(); // already up, in its tile: travel there rather than jump
 	mapGate.classList.add("show");
 	syncRetro(); // the map wears the CRT layer whether or not the setting is on
 	mapInstance.setActivity(buildActivityMap(), buildCountMap());
@@ -7062,7 +7064,9 @@ function openMap({ need = null, geo = null } = {}) {
 		mapInstance.resize();
 		// drop onto your current channel if you're focused on a geohash one
 		const at = geo || focusedGeo;
-		if (at && /^[0-9a-z]{1,12}$/.test(at)) mapInstance.focusGeohash(at);
+		const cell = at && /^[0-9a-z]{1,12}$/.test(at) ? at : "";
+		if (beside) return void (cell && mapInstance.travelTo(cell));
+		if (cell) mapInstance.focusGeohash(cell);
 		if (MAP_ONLY) mapInstance.setCamera?.({ lon: MAP_ONLY_OPTS.lon, lat: MAP_ONLY_OPTS.tilt, zoom: MAP_ONLY_OPTS.zoom });
 		mapInstance.open();
 	});
@@ -7075,6 +7079,21 @@ function openMap({ need = null, geo = null } = {}) {
 		renderMapSel(mapInstance.selected()); // the count under the crosshair moves too
 	}, 4000);
 	applyMapLayers();
+}
+
+// The map beside the chat goes where the chat goes: to the cell of a channel you join,
+// and back out to the whole globe when you leave for the global feed.
+const mapBesideChat = () => !!(desk?.on && mapInstance && mapGate.classList.contains("show"));
+function mapFollowsChat() {
+	syncMapSpin();
+	if (!mapBesideChat()) return;
+	if (focusedGeo && /^[0-9b-hjkmnp-z]{1,12}$/.test(focusedGeo)) mapInstance.travelTo(focusedGeo);
+	else if (inGlobalFeed()) mapInstance.travelHome();
+}
+// ...and turns by itself only over the global feed. On a phone the map is a page of its
+// own, with no channel beside it to be about.
+function syncMapSpin() {
+	mapInstance?.setOptions({ holdSpin: !!desk?.on && !inGlobalFeed() });
 }
 
 function closeMap() {
@@ -7529,6 +7548,7 @@ function pushMapNotes() {
 function mapNotesTick() {
 	if (!mapInstance) return;
 	const v = mapInstance.view();
+	if (v.moving) return; // on its way somewhere: ask about the place it stops
 	const prefix = v.gh.slice(0, Math.max(1, Math.min(v.gh.length, v.depth - 1)));
 	if (prefix && prefix !== mapNotesPrefix) {
 		// A globe turning by itself comes round again and again, and each new region is a
@@ -7976,6 +7996,7 @@ function focusGuild(g) {
 	updateNotesButton();
 	renderTopbar();
 	rerenderTerminal();
+	syncMapSpin();
 	appendSystem(t("guild.joined", { name: g.name }));
 }
 
@@ -7989,6 +8010,7 @@ function leaveGuild() {
 	updateNotesButton();
 	renderTopbar();
 	rerenderTerminal();
+	mapFollowsChat();
 }
 
 // derive + join. "create" and "join" are the same operation: there is no registry,
@@ -14937,9 +14959,12 @@ if (!MAP_ONLY) {
 			return `${t("topbar.relays")} ${(r ? r.connected : pool.connectedCount) || "--"}/${(r ? r.monitored : pool.total) || "--"}`.toLowerCase();
 		},
 		focusChat: () => chatInput.focus(),
-		onEnter: () => mapInstance?.setOptions({ idleFps: DESK_MAP_FPS }),
+		onEnter: () => {
+			mapInstance?.setOptions({ idleFps: DESK_MAP_FPS });
+			syncMapSpin();
+		},
 		onLeave: () => {
-			mapInstance?.setOptions({ idleFps: 0 });
+			mapInstance?.setOptions({ idleFps: 0, holdSpin: false });
 			notices?.clear();
 		},
 	});
@@ -16926,8 +16951,7 @@ function focusChannel(geo) {
 	updateNotesButton();
 	renderTopbar();
 	rerenderTerminal(); // assist mode: focus is just an instant local filter of the buffer
-	// the map beside the chat turns to the room you walked into
-	if (desk?.on && mapGate.classList.contains("show") && /^[0-9b-hjkmnp-z]{1,12}$/.test(geo)) mapInstance?.focusGeohash(geo);
+	mapFollowsChat();
 
 	// assist mode has no client relay READ sockets, so focus is purely a local filter;
 	// pure mode re-subscribes to the channel's nearest relays.
@@ -16957,6 +16981,7 @@ function exitFocus() {
 	updateNotesButton();
 	renderTopbar();
 	rerenderTerminal();
+	mapFollowsChat();
 
 	if (liveSource !== "assist") enterRelayMode();
 	syncUrlChannel();
