@@ -99,7 +99,7 @@ import { stripFormat, hasFormat, renderFormat, renderRunSplittingEmoji, template
 import { SIDE_KIND, encodeSide, decodeSide, buildSideEvent, targetTag, EDIT_TYPE, encodeEditData, decodeEditData } from "./nostr/sidechannel.js";
 import { FLAIRS, flairName, flairIsGated, flairClass, flairLimit, flairVars, flairHasFx, flairFxInner, flairOverlayInner } from "./flair.js";
 import { nip98Header } from "./nostr/nip98.js";
-import { CURATED_MAX, EXPLORE_ALWAYS, chunkAuthors } from "./curated.js";
+import { CURATED_ALWAYS, CURATED_MAX, chunkAuthors } from "./curated.js";
 import { waitFor, withTimeout, createRetry } from "./retry.js";
 import { saveVerdicts, verdictFor, requestScan, onVerdict, scannerEnabled, setScannerEnabled, scannerCrashed } from "./imagescan.js";
 import { createNoiseMeter, createChannelActivity, createSpreadFilter, createChurnMeter, cleanRow, FLOOD_DROP_USERS, isListableChannel } from "./feedmode.js";
@@ -6229,7 +6229,7 @@ async function exploreFeedAuthors() {
 	const me = identity.pk.toLowerCase();
 	// these first, so the cap on a feed's authors never cuts them - and even when one is
 	// you: it is in everybody's explore, so it is in yours
-	const always = EXPLORE_ALWAYS.filter((pk) => !isBlocked(pk));
+	const always = CURATED_ALWAYS.filter((pk) => !isBlocked(pk));
 	return [...always, ...list.filter((pk) => pk !== me && !isBlocked(pk) && !always.includes(pk))];
 }
 
@@ -18567,11 +18567,11 @@ async function ownFollows() {
 	return FOLLOW.follows(contactTags);
 }
 
-// The whole curated set: your follows first (so a cap never trims the people you
-// chose), then the curators', minus anybody you have blocked. Used by /live.
+// The whole curated set: the few that are always in it, your follows next (so a cap
+// never trims the people you chose), then the curators', minus anybody you have blocked. Used by /live.
 async function curatedSet() {
 	const [mine, curated] = await Promise.all([ownFollows(), loadCuratedAuthors()]);
-	return [...new Set([...(mine || []), ...(curated || [])])].filter((pk) => !isBlocked(pk)).slice(0, CURATED_MAX);
+	return [...new Set([...CURATED_ALWAYS, ...(mine || []), ...(curated || [])])].filter((pk) => !isBlocked(pk)).slice(0, CURATED_MAX);
 }
 
 // Opened from a thread or a stream's room, a pick belongs there, even if the reader has
