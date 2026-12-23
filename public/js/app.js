@@ -6047,9 +6047,10 @@ async function openFollowFeed({ reuse = false, source = null } = {}) {
 	} catch {
 		notes = [];
 	}
-	if (authorNotesView !== view) return; // closed, or another sheet opened
+	// filled in even if another sheet is up by now: [BACK] may return to this one
 	view.state = "ready";
 	view.notes = notes;
+	if (authorNotesView !== view) return; // closed, or another sheet opened
 	renderNotes();
 
 	// The rows name their authors, and most of these people have never typed a word
@@ -6144,9 +6145,9 @@ async function openSearchFeed(q, { replace = false } = {}) {
 	} catch {
 		notes = [];
 	}
-	if (authorNotesView !== view) return;
-	view.state = "ready";
+	view.state = "ready"; // as in openFollowFeed: [BACK] may return to it
 	view.notes = notes;
+	if (authorNotesView !== view) return;
 	renderNotes();
 	fetchFeedProfiles(view, notes);
 }
@@ -7022,7 +7023,7 @@ function openMap({ need = null, geo = null } = {}) {
 			},
 			// a pin, or a cell when notes are all there is: the sheet opens over the
 			// map, so [EXIT] drops you right back on it
-			onNotesPick: (gh) => openNotesForGeo(gh),
+			onNotesPick: (gh) => stepToNotes(gh),
 			// a cache's pin is a cache, so it opens that cache's card. A tap
 			// that hit no pin passes the cell instead, which means "what is here" -
 			// and with nothing there, says so rather than opening an empty card.
@@ -7229,7 +7230,7 @@ function usersInCell(gh) {
 mapSelGo?.addEventListener("click", () => mapInstance?.actOnSelection());
 mapSelNotes?.addEventListener("click", () => {
 	const gh = mapInstance?.selected();
-	if (gh) openNotesForGeo(gh);
+	if (gh) stepToNotes(gh);
 });
 
 // What the hint line says while caches are the overlay.
@@ -8239,6 +8240,13 @@ function openNotes() {
 	const geo = notesEnabledGeo();
 	if (!geo) return;
 	closeUsers();
+	stepToNotes(geo);
+}
+
+// A place picked by hand. Over a feed, [BACK] returns to the feed; from one place to
+// the next there is no trail, or walking the map would leave one a dozen deep.
+function stepToNotes(geo) {
+	if (authorNotesView && notesGate.classList.contains("show")) navPush();
 	openNotesForGeo(geo);
 }
 
@@ -8263,8 +8271,11 @@ function openNotesForGeo(geo) {
 		(cell ? ` role="button" tabindex="0" data-map-geo="${escapeHtml(geo)}"` : "") +
 		`>#${escapeHtml(geo)}</span>`;
 	notesInput.value = "";
-	notesThread = null; // a fresh sheet is the place, not a thread in it
-	notesInput.placeholder = t("notes.placeholder");
+	// A feed or a person's page may be up in this same sheet (on a desktop the map sits
+	// beside it): it goes, or the list would keep drawing it under the place's title.
+	authorNotesView = null;
+	notesPanel.classList.remove("authorMode");
+	resetNoteThread(); // a fresh sheet is the place, not a thread in it
 	clearPendingNoteMedia(); // photos attached to the draft go with it
 	// ...and any armed reply goes with the draft. This is also the "open some other
 	// channel" path, so a reply left armed here would attach the next note you wrote to
@@ -8423,6 +8434,8 @@ function restorePlace(place) {
 		toggleNotesMenu(false);
 		notesGate.classList.add("show");
 		renderNotes();
+		// your feed, left while it was still finding out whom to show: ask again
+		if (place.view.own && place.view.state === "loading" && !place.view.authors.length) openMenuFeed({ push: false });
 		return;
 	}
 	// the place's own sheet, still open underneath a thread: just step out of the
