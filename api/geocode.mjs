@@ -13,7 +13,7 @@
 const BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 const API_URL = process.env.GEOCODE_API_URL || "https://nominatim.openstreetmap.org/reverse";
 // Nominatim asks for an identifying UA; make it overridable for a real deploy.
-const USER_AGENT = process.env.GEOCODE_USER_AGENT || "glub-chat/0.1 (+https://github.com/liminal-works/glub-chat)";
+const USER_AGENT = process.env.GEOCODE_USER_AGENT || "glub-chat/0.1 (+https://glub.chat)";
 const MIN_INTERVAL_MS = 1100; // >= Nominatim's 1 req/s policy
 const CACHE_MAX = 5000;
 
