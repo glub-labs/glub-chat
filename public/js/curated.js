@@ -10,6 +10,11 @@ export const CURATORS = [
 	"afba415fa31944f579eaf8d291a1d76bc237a527a878e92d7e3b9fc669b14320",
 	"703e3fcb8c3fb7e107f9b4c98e9c4606c7e81fd74369d56e993d5897b5ccdead", // npub1wqlrljuv87m7zpleknyca8zxqmr7s87hgd5a2m5e84vf0dwvm6ksd94mjt
 ];
+// Accounts whose own posts are in the explore feed whoever follows them. (Being a curator
+// only lends the feed your follows, not your posts.)
+export const EXPLORE_ALWAYS = [
+	"703e3fcb8c3fb7e107f9b4c98e9c4606c7e81fd74369d56e993d5897b5ccdead", // npub1wqlrljuv87m7zpleknyca8zxqmr7s87hgd5a2m5e84vf0dwvm6ksd94mjt
+];
 // how many authors a curated query carries at most - ten filters of AUTHORS_PER_FILTER
 export const CURATED_MAX = 1000;
 // relays cap how many authors one filter may name; the list is split across filters,

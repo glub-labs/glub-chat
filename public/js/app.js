@@ -99,7 +99,7 @@ import { stripFormat, hasFormat, renderFormat, renderRunSplittingEmoji, template
 import { SIDE_KIND, encodeSide, decodeSide, buildSideEvent, targetTag, EDIT_TYPE, encodeEditData, decodeEditData } from "./nostr/sidechannel.js";
 import { FLAIRS, flairName, flairIsGated, flairClass, flairLimit, flairVars, flairHasFx, flairFxInner, flairOverlayInner } from "./flair.js";
 import { nip98Header } from "./nostr/nip98.js";
-import { CURATED_MAX, chunkAuthors } from "./curated.js";
+import { CURATED_MAX, EXPLORE_ALWAYS, chunkAuthors } from "./curated.js";
 import { waitFor, withTimeout, createRetry } from "./retry.js";
 import { saveVerdicts, verdictFor, requestScan, onVerdict, scannerEnabled, setScannerEnabled, scannerCrashed } from "./imagescan.js";
 import { createNoiseMeter, createChannelActivity, createSpreadFilter, createChurnMeter, cleanRow, FLOOD_DROP_USERS, isListableChannel } from "./feedmode.js";
@@ -6225,8 +6225,12 @@ async function exploreFeedAuthors() {
 	} catch {
 		list = [];
 	}
+	if (!list.length) return []; // the list could not be read: say so, rather than show a feed of one
 	const me = identity.pk.toLowerCase();
-	return list.filter((pk) => pk !== me && !isBlocked(pk));
+	// these first, so the cap on a feed's authors never cuts them - and even when one is
+	// you: it is in everybody's explore, so it is in yours
+	const always = EXPLORE_ALWAYS.filter((pk) => !isBlocked(pk));
+	return [...always, ...list.filter((pk) => pk !== me && !isBlocked(pk) && !always.includes(pk))];
 }
 
 // --- the add / remove / added-users controls ---------------------------------
