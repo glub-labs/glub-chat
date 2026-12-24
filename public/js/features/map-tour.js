@@ -2,30 +2,44 @@
 //
 // The view the url describes is home, and it looks just as it does without the flag.
 // Every so often the globe glides to a place where people are talking, stays a moment
-// with a caption (where it is, the time there, how many), and glides back.
+// with a caption (where it is, the time there, how many), and glides back. When it is
+// quiet it goes where somebody was talking lately, and failing that to a city: a
+// broadcast has to have something on.
 //
 // THE MIDDLE OF THE FRAME IS NOT OURS. A stream's logo sits there, so a stop puts its
 // cell in the upper right, caption under it, and never in the centre.
 
 import { MAP_ONLY_OPTS } from "../ui/map-settings.js";
 import { fetchGeoPlace, flagEmoji } from "../core/places.js";
-import { geohashCell } from "../nostr/geohash.js";
-import { t } from "../i18n/index.js";
+import { encodeGeohash, geohashCell } from "../nostr/geohash.js";
+import { formatAgo, getLocale, t } from "../i18n/index.js";
 
 const SPOT = { x: 0.87, y: 0.27, size: 0.2 }; // where the cell lands, and how big, in parts of the frame
-const FIRST_MS = 20_000; // a fresh page has heard nobody yet
+const FIRST_MS = 12_000; // a fresh page has heard nobody yet
 const STAY_MS = 14_000;
-const RETRY_MS = 15_000; // nobody talking anywhere: look again
 const PACE = 2; // times slower than a click: it is to be watched, and video hates a rush
-const REMEMBER = 6; // places not to go straight back to
+const REMEMBER = 20; // places not to go straight back to
+const HERE_S = 5 * 60; // spoken this lately counts as being there
+const LATELY_S = 24 * 3600;
 // A channel can be a single building. This is going out on a broadcast, so it is shown
 // no closer than a city: a cell this deep on the map, one level more in the caption.
 const CELL_MAX = 4;
 const TAG_MAX = 5;
 const LAT_MAX = 72; // past this a cell cannot be brought down from the top of the frame
 const UPDATE_MS = 10 * 60_000;
+// somewhere to go when nobody has said anything: big cities, and the old road west
+const CITIES = [
+	["Chicago", "US", 41.88, -87.63], ["Tulsa", "US", 36.15, -95.99], ["Amarillo", "US", 35.2, -101.83], ["Santa Fe", "US", 35.69, -105.94],
+	["Flagstaff", "US", 35.2, -111.65], ["Los Angeles", "US", 34.05, -118.24], ["Nashville", "US", 36.16, -86.78], ["Austin", "US", 30.27, -97.74],
+	["New York", "US", 40.71, -74.0], ["Mexico City", "MX", 19.43, -99.13], ["Havana", "CU", 23.11, -82.37], ["Rio de Janeiro", "BR", -22.91, -43.2],
+	["Buenos Aires", "AR", -34.6, -58.38], ["Lisbon", "PT", 38.72, -9.14], ["London", "GB", 51.51, -0.13], ["Paris", "FR", 48.86, 2.35],
+	["Berlin", "DE", 52.52, 13.4], ["Rome", "IT", 41.9, 12.5], ["Istanbul", "TR", 41.01, 28.98], ["Cairo", "EG", 30.04, 31.24],
+	["Lagos", "NG", 6.52, 3.38], ["Nairobi", "KE", -1.29, 36.82], ["Cape Town", "ZA", -33.92, 18.42], ["Mumbai", "IN", 19.08, 72.88],
+	["Bangkok", "TH", 13.76, 100.5], ["Hong Kong", "HK", 22.32, 114.17], ["Seoul", "KR", 37.57, 126.98], ["Tokyo", "JP", 35.68, 139.69],
+	["Sydney", "AU", -33.87, 151.21], ["Honolulu", "US", 21.31, -157.86],
+];
 
-export function startMapTour({ map, talkers, activity, clockAt }) {
+export function startMapTour({ map, heard, clockAt }) {
 	const box = document.createElement("div");
 	box.className = "mapTour";
 	box.setAttribute("aria-hidden", "true");
@@ -39,28 +53,44 @@ export function startMapTour({ map, talkers, activity, clockAt }) {
 		while (map().view().moving);
 	}
 
-	// Somewhere people are talking, busier places likelier. Channels in the same cell are
-	// one place, known by the busiest of them.
-	function pick() {
-		const people = talkers();
-		const places = new Map();
-		for (const [geo, score] of people.size ? people : activity()) {
-			if (geo.length < 2) continue; // a whole ocean of a cell is nowhere in particular
+	// Every place somebody spoke in the last day. Channels in the same cell are one place,
+	// known by the one spoken in last.
+	function places() {
+		const now = Date.now() / 1000;
+		const out = new Map();
+		for (const { geo, pubkey, ts } of heard()) {
+			if (geo.length < 2 || now - ts > LATELY_S) continue; // (one letter is an ocean of a cell: nowhere in particular)
 			const cell = geo.slice(0, CELL_MAX);
 			if (Math.abs(geohashCell(cell).lat) > LAT_MAX) continue;
-			const p = places.get(cell) || { cell, tag: "", best: 0, score: 0, count: 0 };
-			p.score += score;
-			if (people.size) p.count += score;
-			if (score > p.best) Object.assign(p, { best: score, tag: geo.slice(0, TAG_MAX) });
-			places.set(cell, p);
+			const p = out.get(cell) || { cell, tag: "", last: 0, here: new Set() };
+			if (ts > p.last) Object.assign(p, { last: ts, tag: geo.slice(0, TAG_MAX) });
+			if (now - ts < HERE_S) p.here.add(pubkey);
+			out.set(cell, p);
 		}
-		const fresh = [...places.values()].filter((p) => !seen.includes(p.cell));
-		if (!fresh.length) {
-			seen.splice(0, seen.length - 1); // been everywhere: anywhere but the last one
-			return null;
+		for (const p of out.values()) p.weight = p.here.size * 2 + 1 / (1 + (now - p.last) / 3600);
+		return [...out.values()];
+	}
+
+	// one of them, livelier ones likelier; a city when there is none it has not just been to
+	function pick() {
+		const fresh = places().filter((p) => !seen.includes(p.cell));
+		if (fresh.length) {
+			let r = Math.random() * fresh.reduce((n, p) => n + p.weight, 0);
+			return fresh.find((p) => (r -= p.weight) <= 0) || fresh[0];
 		}
-		let r = Math.random() * fresh.reduce((n, p) => n + Math.sqrt(p.score), 0);
-		return fresh.find((p) => (r -= Math.sqrt(p.score)) <= 0) || fresh[0];
+		const cities = CITIES.map(([city, cc, lat, lon]) => {
+			const tag = encodeGeohash(lat, lon, TAG_MAX);
+			return { cell: tag.slice(0, CELL_MAX), tag, here: new Set(), last: 0, place: { city, cc, country: countryName(cc) } };
+		}).filter((p) => !seen.includes(p.cell));
+		return cities[Math.floor(Math.random() * cities.length)];
+	}
+
+	function countryName(cc) {
+		try {
+			return new Intl.DisplayNames([getLocale() || "en"], { type: "region" }).of(cc);
+		} catch {
+			return "";
+		}
 	}
 
 	function caption(p, place) {
@@ -73,33 +103,46 @@ export function startMapTour({ map, talkers, activity, clockAt }) {
 		const { lat, lon } = geohashCell(p.tag);
 		const name = place && (place.city || place.region || place.country || "").replace(/^City of /, "");
 		const land = place?.country && place.country !== name ? place.country : "";
-		const users = p.count ? t("channels.users", { count: p.count }) : "";
+		const who = p.here.size ? t("channels.users", { count: p.here.size }) : p.last ? formatAgo(p.last) : "";
 		box.replaceChildren(
 			...[
 				["mapTourName", name || `#${p.tag}`],
 				["mapTourLand", [land, flagEmoji(place?.cc)].filter(Boolean).join(" ")],
 				["mapTourTime", clockAt(lat, lon)],
-				["mapTourTag", [name ? `#${p.tag}` : "", users].filter(Boolean).join(" · ")],
+				["mapTourTag", [name ? `#${p.tag}` : "", who].filter(Boolean).join(" · ")],
 			]
 				.filter(([, text]) => text)
 				.map(([cls, text]) => line(cls, text)),
 		);
 	}
 
+	// a cell's middle can be open sea when the city is on its shore: ask for the wider one then
+	const nameOf = async (p) => p.place || (await fetchGeoPlace(p.tag)) || (p.tag !== p.cell && (await fetchGeoPlace(p.cell))) || null;
+
 	async function trip(p) {
 		seen.push(p.cell);
 		if (seen.length > REMEMBER) seen.shift();
-		// a cell's middle can be open sea when the city is on its shore: ask for the wider one then
-		const place = (await fetchGeoPlace(p.tag)) || (p.tag !== p.cell && (await fetchGeoPlace(p.cell))) || null;
+		// Looked up on the way and never waited for: the name goes in when it comes, and a
+		// lookup that hangs costs this caption its name, not the broadcast its next trip.
+		let place = null;
+		let there = false;
+		nameOf(p)
+			.then((found) => {
+				place = found;
+				if (there) caption(p, place);
+			})
+			.catch(() => {});
 		const root = document.documentElement.classList;
 		root.add("mapAway");
 		map().setOptions({ holdSpin: true });
 		map().travelTo(p.cell, { ...SPOT, pace: PACE });
 		await arrived();
 		map().ping(p.cell);
+		there = true;
 		caption(p, place);
 		box.classList.add("show");
 		await wait(STAY_MS);
+		there = false;
 		box.classList.remove("show");
 		await wait(500);
 		map().travelHome({ pitch: MAP_ONLY_OPTS.tilt, zoom: MAP_ONLY_OPTS.zoom, pace: PACE });
@@ -130,18 +173,13 @@ export function startMapTour({ map, talkers, activity, clockAt }) {
 	(async () => {
 		await wait(Math.min(FIRST_MS, every));
 		for (;;) {
-			let went = false;
 			try {
-				const p = pick();
-				if (p) {
-					await trip(p);
-					went = true;
-				}
+				await trip(pick());
 				await refresh();
 			} catch (e) {
 				console.warn("map tour", e); // a broadcast goes on
 			}
-			await wait(went ? every : Math.min(RETRY_MS, every));
+			await wait(every);
 		}
 	})();
 }

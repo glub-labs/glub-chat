@@ -6991,7 +6991,12 @@ function clockAt(lat, lon) {
 	return { h12: f.h12.format(now).toLowerCase(), h24: f.h24.format(now) };
 }
 
-const tourable = (m) => new Map([...m].filter(([geo]) => !mutedChannels.has(geo)));
+// what the stream's globe may go and see (map-tour.js): the rules the activity glow has,
+// for as far back as the page remembers
+const tourable = () =>
+	entries.filter(
+		(e) => !e.system && !e.guild && /^[0-9b-hjkmnp-z]{1,12}$/.test(e.geo || "") && e.ts >= clearedBefore && !mutedChannels.has(e.geo) && !isBlocked(e.pubkey) && entryPassesPow(e),
+	);
 
 function startMapClock() {
 	loadTzLookup();
@@ -16876,8 +16881,7 @@ function hideSplash() {
 		if (MAP_ONLY_OPTS.stream) {
 			startMapTour({
 				map: () => mapInstance,
-				talkers: () => tourable(buildCountMap()),
-				activity: () => tourable(buildActivityMap()),
+				heard: tourable,
 				clockAt: (lat, lon) => clockAt(lat, lon)?.h12 || "",
 			});
 		}
