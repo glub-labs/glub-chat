@@ -6629,6 +6629,71 @@ html.mapOnly #mapZoomOut,
 html.mapOnly .mapCaret {
 	display: none;
 }
+/* &stream=true: the caption beside a place the globe has gone to see (map-tour.js).
+   Sized by the frame, not the reader: a 1080p broadcast is mostly watched on phones. */
+.mapTour {
+	position: absolute;
+	top: 46%;
+	right: 2.5%;
+	width: 24%;
+	text-align: end;
+	color: var(--fg);
+	font-size: clamp(9px, 1.9vw, 80px);
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+	text-shadow: 0 0 0.4em var(--bg), 0 0 0.4em var(--bg), 0 0 1em var(--bg), 0 1px 2px var(--bg);
+	pointer-events: none;
+	opacity: 0;
+	transform: translateY(0.6em);
+	transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.mapTour.show {
+	opacity: 1;
+	transform: none;
+}
+.mapTourName {
+	color: var(--accent);
+	font-size: 1.55em;
+	font-weight: 700;
+	line-height: 1.15;
+	margin-bottom: 0.15em;
+	overflow-wrap: break-word;
+}
+.mapTourTag {
+	color: var(--muted);
+}
+/* Away from home the map fills the frame, and a source that does not fill the broadcast
+   would show its cut edges: they fade out instead, and only then. */
+@property --tour-edge {
+	syntax: "<percentage>";
+	inherits: false;
+	initial-value: 0%;
+}
+html.mapOnly .mapCanvas {
+	transition: --tour-edge 1.6s ease;
+}
+html.mapAway .mapCanvas {
+	--tour-edge: 9%;
+	/* prefixed too: OBS's own browser can be a few years old */
+	-webkit-mask-image:
+		linear-gradient(to right, transparent, #000 var(--tour-edge), #000 calc(100% - var(--tour-edge)), transparent),
+		linear-gradient(transparent, #000 var(--tour-edge), #000 calc(100% - var(--tour-edge)), transparent);
+	-webkit-mask-composite: source-in;
+	mask-image:
+		linear-gradient(to right, transparent, #000 var(--tour-edge), #000 calc(100% - var(--tour-edge)), transparent),
+		linear-gradient(transparent, #000 var(--tour-edge), #000 calc(100% - var(--tour-edge)), transparent);
+	mask-composite: intersect;
+}
+/* the corner readouts are about the middle of the view, which on a trip is not the
+   place being shown */
+html.mapOnly .mapPanel > .mapClock,
+html.mapOnly .mapPanel > .mapSel {
+	transition: opacity 0.45s ease;
+}
+html.mapAway .mapPanel > .mapClock,
+html.mapAway .mapPanel > .mapSel {
+	opacity: 0;
+}
 html.mapOnly.mapTransparent,
 html.mapOnly.mapTransparent body,
 html.mapOnly.mapTransparent #app,

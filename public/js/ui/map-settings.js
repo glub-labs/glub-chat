@@ -51,6 +51,9 @@ export const MAP_ONLY = (() => {
 //   tilt=N       degrees north toward you      (default 8; negative tips the south)
 //   lon=N        longitude to start over       (default -20)
 //   spin=N       degrees a second; 0 holds it  (default 4.8)
+//   stream=true  visit the places people are talking, and come back (default off; see
+//                features/map-tour.js)
+//   every=N      ...seconds at home between visits (default 60)
 export const MAP_ONLY_OPTS = (() => {
 	let q;
 	try {
@@ -70,6 +73,8 @@ export const MAP_ONLY_OPTS = (() => {
 		tilt: num("tilt", 8, -80, 80),
 		lon: num("lon", -20, -180, 180),
 		spin: num("spin", 4.8, -90, 90),
+		stream: flag("stream", false),
+		every: num("every", 60, 5, 3600),
 	};
 })();
 if (MAP_ONLY) {

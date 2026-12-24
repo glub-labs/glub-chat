@@ -204,6 +204,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	let optNight = true; // day/night terminator + cell dimming
 	let optTiles = true; // street raster tiles under the flat grid
 	let optSpin = true; // gentle idle auto-spin of the globe
+	let spotGeo = null; // the cell outlined at the end of a trip (see travelTo)
 	let holdSpin = false; // ...held off all the same: the app is in a channel, beside the map
 	// The crosshair, and with it the standing highlight on the cell under it. Off, the
 	// selection works exactly the same - the bar under the map still names the cell in
@@ -391,6 +392,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		}
 		// the overlays, full-strength above both projections; pins over ripples, since a
 		// pin is something to tap
+		drawSpot(c);
 		if (liveOn) drawPings(c);
 		if (pinKind) drawNotes(c);
 		if (optCrosshair) drawCrosshair(c);
@@ -1487,6 +1489,26 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		}
 	}
 
+	// the outline round a cell somebody was taken to see (travelTo), breathing slowly
+	function drawSpot(c) {
+		if (!spotGeo) return;
+		const b = geohashBounds(spotGeo);
+		const corners = [[b.lonLo, b.latLo], [b.lonHi, b.latLo], [b.lonHi, b.latHi], [b.lonLo, b.latHi]];
+		ctx.beginPath();
+		corners.forEach(([lon, lat], i) => {
+			const [lon2, lat2] = corners[(i + 1) % 4];
+			for (let k = 0; k < 6; k++) { // sides curve on the globe
+				const p = projectPoint(lon + ((lon2 - lon) * k) / 6, lat + ((lat2 - lat) * k) / 6);
+				if (i || k) ctx.lineTo(p.x, p.y);
+				else ctx.moveTo(p.x, p.y);
+			}
+		});
+		ctx.closePath();
+		ctx.lineWidth = Math.max(2, Math.min(W, H) / 300);
+		ctx.strokeStyle = withAlpha(c.accent, 0.75 + 0.25 * Math.sin(performance.now() / 600));
+		ctx.stroke();
+	}
+
 	function strokePath(pts, R, sp, cp) {
 		ctx.beginPath();
 		let pen = false;
@@ -1605,10 +1627,11 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		if (t > 1 - a) return 1 - (v * (1 - t) * (1 - t)) / (2 * a);
 		return v * (t - a / 2);
 	}
-	function travel(to) {
+	function travel(to, pace = 1) {
 		const now = performance.now();
 		lastInteract = now;
 		tapGeo = null;
+		spotGeo = null;
 		const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 		const dYaw = wrapLon(to.yaw - yaw);
 		const dPitch = to.pitch - pitch;
@@ -1638,7 +1661,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		motion = {
 			type: "travel",
 			t0: now,
-			dur: still || !running || !Number.isFinite(S) ? 0 : Math.max(TAP_MS, Math.min(TRAVEL_MAX_MS, S * TRAVEL_MS)),
+			dur: still || !running || !Number.isFinite(S) ? 0 : pace * Math.max(TAP_MS, Math.min(TRAVEL_MAX_MS, S * TRAVEL_MS)),
 			at,
 			from: { yaw, pitch },
 			dYaw,
@@ -2098,15 +2121,50 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 
 	// The same places, travelled to: a glide like a tap's for a cell nearby, and for one
 	// far off, back out far enough to see both, across, and in again.
-	function travelTo(gh) {
-		const to = viewOf(gh);
-		if (to) travel(to);
+	// { x, y, size } lands the cell there instead of in the middle, in parts of the frame,
+	// and outlines it until the next trip; pace is how many times longer to take.
+	function travelTo(gh, { x, y, size, pace = 1 } = {}) {
+		const to = size ? viewBeside(gh, x * W, y * H, size * Math.min(W, H)) : viewOf(gh);
+		if (!to) return;
+		travel(to, pace);
+		if (size) spotGeo = gh;
 	}
 	// ...and back to the whole globe, over wherever it is now
-	function travelHome() {
-		travel({ yaw, pitch: HOME.pitch, zoom: HOME.zoom });
+	function travelHome({ pitch: lat = HOME.pitch, zoom: z = HOME.zoom, pace = 1 } = {}) {
+		travel({ yaw, pitch: lat, zoom: z }, pace);
 	}
 
+	// The view that has a cell at (x, y), `px` across: tried on, nudged until it fits, and
+	// taken off again before anything is drawn.
+	function viewBeside(gh, x, y, px) {
+		const to = viewOf(gh);
+		if (!to) return null;
+		const was = { yaw, pitch, zoom, flatCosLat };
+		const lon = to.yaw;
+		const lat = to.pitch;
+		const base = Math.min(W, H) * 0.42;
+		({ yaw, pitch } = to);
+		zoom = (to.zoom * px) / 90;
+		if (to.flat) zoom = Math.max(FLAT_HI + 1, zoom);
+		// a globe big enough that the spot is well inside its edge, and still a globe
+		else zoom = Math.min(FLAT_LO - 1, Math.max(zoom, (1.6 * Math.hypot(x - cx, y - cy)) / base));
+		for (let i = 0; i < 30; i++) {
+			flatCosLat = to.flat ? Math.cos(pitch * DEG) : null;
+			const at = projectPoint(lon, lat);
+			const dx = x - at.x;
+			const dy = y - at.y;
+			if (Math.hypot(dx, dy) < 0.5) break;
+			if (to.flat) panBy(dx, dy);
+			else {
+				const deg = 1 / (radius() * DEG);
+				yaw = wrapLon(yaw - (dx * deg) / Math.max(0.2, Math.cos(lat * DEG)));
+				pitch = Math.max(-84.9, Math.min(84.9, pitch + dy * deg));
+			}
+		}
+		const out = { yaw, pitch, zoom, flat: to.flat };
+		({ yaw, pitch, zoom, flatCosLat } = was);
+		return out;
+	}
 
 	// is a geohash's cell visible on-screen right now: front-facing (near hemisphere)
 	// AND inside the canvas rect (so a zoomed-in view over asia doesn't count a

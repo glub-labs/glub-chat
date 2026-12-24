@@ -366,6 +366,7 @@ import {
 import { closeSettingsChecked, loadedProfileContent, profileEditLoadedPk, syncProfileEditVisibility, wireProfileEdit } from "./features/profile-edit.js";
 import { noteReactedByMe, openNoteReactPicker, openReactPicker, reactOnNote, wireReactionPicker } from "./features/reaction-picker.js";
 import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
+import { startMapTour } from "./features/map-tour.js";
 import {
 	closeWallet,
 	openWallet,
@@ -6966,11 +6967,14 @@ function zoneAt(lat, lon) {
 function renderMapClock() {
 	if (!mapClock) return;
 	if (!tzLookup || !clockCenter) return; // leave whatever's there; empty until it loads
-	const zone = zoneAt(clockCenter.lat, clockCenter.lon);
-	if (!zone) {
-		mapClock.textContent = "";
-		return;
-	}
+	const at = clockAt(clockCenter.lat, clockCenter.lon);
+	mapClock.textContent = at ? `${at.h12}, ${at.h24}` : "";
+}
+
+// the time somewhere, both ways of writing it; null where there is none to give
+function clockAt(lat, lon) {
+	const zone = tzLookup && zoneAt(lat, lon);
+	if (!zone) return null;
 	let f = clockFormats.get(zone);
 	if (!f) {
 		// the app's own locale, but pinned to latin digits: this sits in a terminal
@@ -6984,8 +6988,10 @@ function renderMapClock() {
 		clockFormats.set(zone, f);
 	}
 	const now = new Date();
-	mapClock.textContent = `${f.h12.format(now).toLowerCase()}, ${f.h24.format(now)}`;
+	return { h12: f.h12.format(now).toLowerCase(), h24: f.h24.format(now) };
 }
+
+const tourable = (m) => new Map([...m].filter(([geo]) => !mutedChannels.has(geo)));
 
 function startMapClock() {
 	loadTzLookup();
@@ -16865,7 +16871,17 @@ function hideSplash() {
 	// a link somebody followed is a more specific wish than where they usually are.
 	// ?view=map is a viewer, not a visit: it opens the globe and goes nowhere else - no
 	// channel joined, no home, nothing announced anywhere (see MAP_ONLY)
-	if (MAP_ONLY) openMap();
+	if (MAP_ONLY) {
+		openMap();
+		if (MAP_ONLY_OPTS.stream) {
+			startMapTour({
+				map: () => mapInstance,
+				talkers: () => tourable(buildCountMap()),
+				activity: () => tourable(buildActivityMap()),
+				clockAt: (lat, lon) => clockAt(lat, lon)?.h12 || "",
+			});
+		}
+	}
 	else if (guildInvite !== null) {
 		// home underneath, so closing the panel without joining lands somewhere familiar
 		openHome();
