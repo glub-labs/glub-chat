@@ -5,6 +5,9 @@
 // with a caption (where it is, the time there, how many), and glides back. When it is
 // quiet it goes to a city instead: a broadcast has to have something on.
 //
+// A zap to the stream's host sends up a rocket as soon as the globe is home, and brings
+// it home early.
+//
 // THE MIDDLE OF THE FRAME IS NOT OURS. A stream's logo sits there, so a stop puts its
 // cell in the upper right, caption under it, and never in the centre.
 
@@ -31,6 +34,10 @@ const UPDATE_MS = 10 * 60_000;
 // a satellite comes by this often, give or take, in place of a trip (see map-sky.js)
 const SATELLITE_MS = [30 * 60_000, 60 * 60_000];
 const satelliteIn = () => Date.now() + SATELLITE_MS[0] + Math.random() * (SATELLITE_MS[1] - SATELLITE_MS[0]);
+const ZAP_FRESH_S = 10 * 60; // one that came in while the page was reloading still flies
+const ZAP_QUEUE = 12;
+const ZAP_CAPTION_MS = 11_000;
+const ZAPS_FLOWN = "glub_stream_zaps"; // receipt ids, so a reload does not fly them again
 // somewhere to go when nobody has said anything: big cities, and the old road west
 const CITIES = [
 	["Chicago", "US", 41.88, -87.63], ["Tulsa", "US", 36.15, -95.99], ["Amarillo", "US", 35.2, -101.83], ["Santa Fe", "US", 35.69, -105.94],
@@ -43,7 +50,7 @@ const CITIES = [
 	["Sydney", "AU", -33.87, 151.21], ["Honolulu", "US", 21.31, -157.86],
 ];
 
-export function startMapTour({ map, heard, clockAt, colors }) {
+export function startMapTour({ map, heard, clockAt, colors, zaps }) {
 	const box = document.createElement("div");
 	box.className = "mapTour";
 	box.setAttribute("aria-hidden", "true");
@@ -60,6 +67,15 @@ export function startMapTour({ map, heard, clockAt, colors }) {
 	const lately = (cell, n = REMEMBER) => seen.slice(-n).some((s) => s.cell === cell);
 
 	const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+	// ...or until there is a zap to see to
+	const queue = [];
+	let hurry = null;
+	const idle = (ms) =>
+		new Promise((r) => {
+			if (queue.length) return r();
+			hurry = r;
+			setTimeout(r, ms);
+		});
 	async function arrived() {
 		do await wait(100);
 		while (map().view().moving);
@@ -107,27 +123,30 @@ export function startMapTour({ map, heard, clockAt, colors }) {
 		}
 	}
 
+	function write(lines) {
+		box.replaceChildren(
+			...lines
+				.filter(([, text]) => text)
+				.map(([cls, text]) => {
+					const el = document.createElement("div");
+					el.className = cls;
+					el.textContent = text;
+					return el;
+				}),
+		);
+	}
+
 	function caption(p, place) {
-		const line = (cls, text) => {
-			const el = document.createElement("div");
-			el.className = cls;
-			el.textContent = text;
-			return el;
-		};
 		const { lat, lon } = geohashCell(p.tag);
 		const name = place && (place.city || place.region || place.country || "").replace(/^City of /, "");
 		const land = place?.country && place.country !== name ? place.country : "";
 		const who = p.here.size ? t("channels.users", { count: p.here.size }) : p.last ? formatAgo(p.last) : "";
-		box.replaceChildren(
-			...[
-				["mapTourName", name || `#${p.tag}`],
-				["mapTourLand", [land, flagEmoji(place?.cc)].filter(Boolean).join(" ")],
-				["mapTourTime", clockAt(lat, lon)],
-				["mapTourTag", [name ? `#${p.tag}` : "", who].filter(Boolean).join(" · ")],
-			]
-				.filter(([, text]) => text)
-				.map(([cls, text]) => line(cls, text)),
-		);
+		write([
+			["mapTourName", name || `#${p.tag}`],
+			["mapTourLand", [land, flagEmoji(place?.cc)].filter(Boolean).join(" ")],
+			["mapTourTime", clockAt(lat, lon)],
+			["mapTourTag", [name ? `#${p.tag}` : "", who].filter(Boolean).join(" · ")],
+		]);
 	}
 
 	// a cell's middle can be open sea when the city is on its shore: ask for the wider one then
@@ -156,7 +175,7 @@ export function startMapTour({ map, heard, clockAt, colors }) {
 		there = true;
 		caption(p, place);
 		box.classList.add("show");
-		await wait(STAY_MS);
+		await idle(STAY_MS);
 		there = false;
 		box.classList.remove("show");
 		await wait(500);
@@ -164,6 +183,35 @@ export function startMapTour({ map, heard, clockAt, colors }) {
 		map().travelHome({ pitch: MAP_ONLY_OPTS.tilt, zoom: MAP_ONLY_OPTS.zoom, pace: PACE, flow: true });
 		await arrived();
 		root.remove("mapAway");
+	}
+
+	const flown = () => {
+		try {
+			return JSON.parse(localStorage.getItem(ZAPS_FLOWN)) || [];
+		} catch {
+			return [];
+		}
+	};
+
+	// { id, name, sats }
+	function onZap(z) {
+		if (flown().includes(z.id) || queue.some((q) => q.id === z.id)) return;
+		queue.push(z);
+		if (queue.length > ZAP_QUEUE) queue.splice(queue.indexOf(queue.reduce((a, b) => (b.sats < a.sats ? b : a))), 1);
+		hurry?.();
+	}
+
+	// a bigger zap flies longer; with others waiting, everybody gets once round
+	async function launch(z) {
+		if (z.id) localStorage.setItem(ZAPS_FLOWN, JSON.stringify([...flown(), z.id].slice(-200)));
+		write([
+			["mapTourName", z.name],
+			["mapTourZap", `⚡ ${z.sats.toLocaleString(getLocale() || "en")} sats`],
+		]);
+		box.classList.add("show");
+		setTimeout(() => box.classList.remove("show"), ZAP_CAPTION_MS);
+		if (z.sats >= 10_000) sky.shower();
+		await sky.launch({ label: z.name, laps: queue.length ? 1 : z.sats >= 10_000 ? 3 : z.sats >= 1000 ? 2 : 1 });
 	}
 
 	// Nobody is there to press refresh: a new release is picked up between trips.
@@ -194,22 +242,29 @@ export function startMapTour({ map, heard, clockAt, colors }) {
 	}
 
 	(async () => {
+		if (MAP_ONLY_OPTS.demo === "zap") {
+			const people = [["mika", 21], ["dune", 2100], ["cowpoke", 21000]];
+			let n = 0;
+			return demo(() => launch({ name: people[n % 3][0], sats: people[n++ % 3][1] }));
+		}
 		if (["satellite", "star", "shower"].includes(MAP_ONLY_OPTS.demo)) return demo(sky[MAP_ONLY_OPTS.demo]);
 		sky.watchStars();
+		zaps?.({ since: () => Math.floor(Date.now() / 1000) - ZAP_FRESH_S, onZap });
 		let satelliteAt = satelliteIn();
-		await wait(Math.min(FIRST_MS, every));
+		await idle(Math.min(FIRST_MS, every));
 		for (;;) {
 			try {
 				// one or the other: the globe stays home while there is something to see over it
-				if (Date.now() > satelliteAt) {
+				if (queue.length) await launch(queue.shift());
+				else if (Date.now() > satelliteAt) {
 					await sky.satellite();
 					satelliteAt = satelliteIn();
 				} else await trip(pick());
-				await refresh();
+				if (!queue.length) await refresh();
 			} catch (e) {
 				console.warn("map tour", e); // a broadcast goes on
 			}
-			await wait(every);
+			await idle(every);
 		}
 	})();
 }

@@ -6672,6 +6672,9 @@ html.mapOnly .mapCaret {
 	margin-bottom: 0.15em;
 	overflow-wrap: break-word;
 }
+.mapTourZap {
+	font-size: 1.2em;
+}
 .mapTourTag {
 	color: var(--muted);
 }

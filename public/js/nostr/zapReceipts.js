@@ -56,6 +56,7 @@ export function parseZapReceipt(ev, providerPubkey) {
 		sats: Number(msat / 1000n),
 		at: Number(ev.created_at) || 0,
 		comment: String(req.content || "").slice(0, 280),
+		anon: tagOf(req, "anon") !== undefined, // signed by a key made for the occasion: nobody to name
 	};
 }
 
@@ -98,6 +99,37 @@ export function fetchZapReceipts(filters, { relays = [], timeoutMs = FETCH_TIMEO
 		});
 		const hard = setTimeout(finish, timeoutMs);
 	});
+}
+
+// Receipts as they come in, for as long as the page is open: a socket to each relay that
+// is dialled again whenever it drops. `since()` is where to pick up from. The same receipt
+// comes from every relay that has it; onReceipt gets each once, signature-checked.
+export function watchZapReceipts({ recipient, relays, since, onReceipt }) {
+	const seen = new Set();
+	const dial = (url, tries = 0) => {
+		let ws;
+		const again = () => setTimeout(() => dial(url, tries + 1), Math.min(5 * 60_000, 5000 * 2 ** Math.min(tries, 6)));
+		try {
+			ws = new WebSocket(url);
+		} catch {
+			return void again();
+		}
+		ws.onopen = () => {
+			tries = 0;
+			ws.send(JSON.stringify(["REQ", "glub-zw", { kinds: [ZAP_RECEIPT_KIND], "#p": [recipient], since: since() }]));
+		};
+		ws.onmessage = (m) => {
+			try {
+				const [type, , ev] = JSON.parse(m.data);
+				if (type !== "EVENT" || ev?.kind !== ZAP_RECEIPT_KIND || seen.has(ev.id) || !verifyEvent(ev)) return;
+				seen.add(ev.id);
+				if (seen.size > 2000) seen.delete(seen.values().next().value);
+				onReceipt(ev);
+			} catch {}
+		};
+		ws.onclose = again;
+	};
+	for (const url of new Set(relays)) dial(url);
 }
 
 // filters for these notes' receipts, chunked the way relays like them
