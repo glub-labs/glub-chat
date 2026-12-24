@@ -3,8 +3,7 @@
 // The view the url describes is home, and it looks just as it does without the flag.
 // Every so often the globe glides to a place where people are talking, stays a moment
 // with a caption (where it is, the time there, how many), and glides back. When it is
-// quiet it goes where somebody was talking lately, and failing that to a city: a
-// broadcast has to have something on.
+// quiet it goes to a city instead: a broadcast has to have something on.
 //
 // THE MIDDLE OF THE FRAME IS NOT OURS. A stream's logo sits there, so a stop puts its
 // cell in the upper right, caption under it, and never in the centre.
@@ -18,11 +17,12 @@ const SPOT = { x: 0.87, y: 0.27, size: 0.2 }; // where the cell lands, and how b
 const FIRST_MS = 12_000; // a fresh page has heard nobody yet
 const STAY_MS = 14_000;
 const PACE = 2; // times slower than a click: it is to be watched, and video hates a rush
-const REMEMBER = 20; // places not to go straight back to
+const REMEMBER = 20; // places not to go straight back to...
+const REST = 3; // ...or just this many, for one with something new said in it
 const HERE_S = 5 * 60; // spoken this lately counts as being there
-const LATELY_S = 24 * 3600;
-// A channel can be a single building. This is going out on a broadcast, so it is shown
-// no closer than a city: a cell this deep on the map, one level more in the caption.
+const LATELY_S = 10 * 60; // and any longer ago than this is not worth the trip
+// A channel can be a single building. This is going out on a broadcast, so nothing finer
+// than a city is gone to at all, and the map shows it one level wider still.
 const CELL_MAX = 4;
 const TAG_MAX = 5;
 const LAT_MAX = 72; // past this a cell cannot be brought down from the top of the frame
@@ -45,7 +45,8 @@ export function startMapTour({ map, heard, clockAt }) {
 	box.setAttribute("aria-hidden", "true");
 	document.querySelector("#mapGate .mapStage").append(box);
 	const every = MAP_ONLY_OPTS.every * 1000;
-	const seen = [];
+	const seen = []; // { cell, at }, oldest first
+	const lately = (cell, n = REMEMBER) => seen.slice(-n).some((s) => s.cell === cell);
 
 	const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 	async function arrived() {
@@ -53,27 +54,29 @@ export function startMapTour({ map, heard, clockAt }) {
 		while (map().view().moving);
 	}
 
-	// Every place somebody spoke in the last day. Channels in the same cell are one place,
+	// Every place somebody spoke in the last few minutes. Channels in the same cell are one place,
 	// known by the one spoken in last.
 	function places() {
 		const now = Date.now() / 1000;
 		const out = new Map();
 		for (const { geo, pubkey, ts } of heard()) {
-			if (geo.length < 2 || now - ts > LATELY_S) continue; // (one letter is an ocean of a cell: nowhere in particular)
+			if (now - ts > LATELY_S) continue;
+			if (geo.length < 2 || geo.length > TAG_MAX) continue; // (one letter is an ocean of a cell: nowhere in particular)
 			const cell = geo.slice(0, CELL_MAX);
 			if (Math.abs(geohashCell(cell).lat) > LAT_MAX) continue;
 			const p = out.get(cell) || { cell, tag: "", last: 0, here: new Set() };
-			if (ts > p.last) Object.assign(p, { last: ts, tag: geo.slice(0, TAG_MAX) });
+			if (ts > p.last) Object.assign(p, { last: ts, tag: geo });
 			if (now - ts < HERE_S) p.here.add(pubkey);
 			out.set(cell, p);
 		}
-		for (const p of out.values()) p.weight = p.here.size * 2 + 1 / (1 + (now - p.last) / 3600);
+		// the newest counts most by far (half as likely every two minutes), a crowd a bit
+		for (const p of out.values()) p.weight = 0.5 ** ((now - p.last) / 120) * Math.sqrt(1 + p.here.size);
 		return [...out.values()];
 	}
 
-	// one of them, livelier ones likelier; a city when there is none it has not just been to
+	// one of them, the freshest likeliest; a city when none has anything new since last time
 	function pick() {
-		const fresh = places().filter((p) => !seen.includes(p.cell));
+		const fresh = places().filter((p) => !lately(p.cell, REST) && !seen.some((s) => s.cell === p.cell && s.at >= p.last));
 		if (fresh.length) {
 			let r = Math.random() * fresh.reduce((n, p) => n + p.weight, 0);
 			return fresh.find((p) => (r -= p.weight) <= 0) || fresh[0];
@@ -81,7 +84,7 @@ export function startMapTour({ map, heard, clockAt }) {
 		const cities = CITIES.map(([city, cc, lat, lon]) => {
 			const tag = encodeGeohash(lat, lon, TAG_MAX);
 			return { cell: tag.slice(0, CELL_MAX), tag, here: new Set(), last: 0, place: { city, cc, country: countryName(cc) } };
-		}).filter((p) => !seen.includes(p.cell));
+		}).filter((p) => !lately(p.cell));
 		return cities[Math.floor(Math.random() * cities.length)];
 	}
 
@@ -120,8 +123,8 @@ export function startMapTour({ map, heard, clockAt }) {
 	const nameOf = async (p) => p.place || (await fetchGeoPlace(p.tag)) || (p.tag !== p.cell && (await fetchGeoPlace(p.cell))) || null;
 
 	async function trip(p) {
-		seen.push(p.cell);
-		if (seen.length > REMEMBER) seen.shift();
+		seen.push({ cell: p.cell, at: Date.now() / 1000 });
+		if (seen.length > 200) seen.shift(); // (longer than chat stays new, however short the stops)
 		// Looked up on the way and never waited for: the name goes in when it comes, and a
 		// lookup that hangs costs this caption its name, not the broadcast its next trip.
 		let place = null;
