@@ -86,12 +86,12 @@ import { createDesktop } from "./ui/desktop.js";
 import { createNotices } from "./ui/notices.js";
 import { createMonitor } from "./ui/monitor.js";
 import { fetchAuthorPage, describe as describeHistory, HISTORY_PAGE } from "./nostr/history.js";
-import { parseZapReceipt, fetchZapReceipts, noteZapFilters, compactSats, ZAP_RECEIPT_KIND, watchZapReceipts } from "./nostr/zapReceipts.js";
+import { parseZapReceipt, fetchZapReceipts, noteZapFilters, compactSats, ZAP_RECEIPT_KIND } from "./nostr/zapReceipts.js";
 import { claimOwner, claimNameOf, loadCachedClaims, refreshClaims, flushClaims, REFRESH_MS as CLAIMS_REFRESH_MS } from "./nostr/nameclaim.js";
 import { isBotKey, isKnownBotKey, isBotImposter, isBotName, loadCachedBotKeys, loadSeenBotKeys, refreshBotKeys, REFRESH_MS as BOTKEYS_REFRESH_MS } from "./nostr/botkeys.js";
 import { setDirect as wotSetDirect, adopt as wotAdopt, pending as wotPending, isTrusted, trustSource, loadWot, saveWot, setOwner as wotSetOwner, wotStats } from "./nostr/wot.js";
 import { isWhitelisted, whitelistSource, serverAllows, serverCount, localAllowCount, toggleWhitelist, setFavoriteSource, loadLocalWhitelist, loadCachedServerWhitelist, refreshServerWhitelist, SERVER_REFRESH_MS } from "./nostr/whitelist.js";
-import { derivedForm, isLocallyCensored, isProfane } from "./censor.js";
+import { derivedForm } from "./censor.js";
 import { fetchConditions, wmoDescribe, geocodePlace, parseLatLon } from "./weather.js";
 import { THEMES, themeNames, activeTheme, applyTheme, persistTheme, initTheme, hexToRgb, themeReady, themeEvent, themeSoundOn, setThemeSound } from "./themes.js";
 import { NAMED_PREFIX, isNamedChannel, namedNameOf } from "./channelkey.js";
@@ -367,6 +367,7 @@ import { closeSettingsChecked, loadedProfileContent, profileEditLoadedPk, syncPr
 import { noteReactedByMe, openNoteReactPicker, openReactPicker, reactOnNote, wireReactionPicker } from "./features/reaction-picker.js";
 import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
 import { startMapTour } from "./features/map-tour.js";
+import { watchStreamHost } from "./features/stream-host.js";
 import {
 	closeWallet,
 	openWallet,
@@ -9426,29 +9427,26 @@ async function tallyZaps(receipts) {
 	return out;
 }
 
-// Zaps to the stream's host as they land, whatever they were for, with the sender's name
-// if it is fit to broadcast. (map-tour.js)
+// The stream whose page this is (?view=map&stream=true): see features/stream-host.js.
 const STREAM_HOST = "703e3fcb8c3fb7e107f9b4c98e9c4606c7e81fd74369d56e993d5897b5ccdead"; // Cowboy Coffee: carson@glub.chat
-const STREAM_ZAP_RELAYS = ["wss://relay.zap.stream", "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social"];
-function watchStreamZaps({ since, onZap }) {
-	watchZapReceipts({
-		recipient: STREAM_HOST,
-		relays: [...STREAM_ZAP_RELAYS, ...authorNotesRelays()],
-		since,
-		onReceipt: async (ev) => {
-			let key = await zapProviderFor(STREAM_HOST);
-			if (!key) {
-				zapProviders.delete(STREAM_HOST); // it did not answer just now: ask once more
-				clearVerifyCache();
-				key = await zapProviderFor(STREAM_HOST);
-			}
-			const z = parseZapReceipt(ev, key);
-			if (!z || z.sats < 1 || z.at < since()) return;
-			const profile = z.anon ? null : await Promise.race([fetchProfile(z.sender).catch(() => null), new Promise((r) => setTimeout(r, 4000))]);
-			const name = String(profile?.name || profile?.display_name || "").replace(/\s+/g, " ").trim();
-			const fit = name && !isBlocked(z.sender) && !isProfane(name) && !isLocallyCensored(name);
-			onZap({ id: z.id, sats: z.sats, name: fit ? clipWithEllipsis(name, 18) : "anon" });
+const STREAM_RELAYS = ["wss://relay.zap.stream", "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social"];
+function listenToStream(on) {
+	watchStreamHost({
+		host: STREAM_HOST,
+		relays: [...STREAM_RELAYS, ...authorNotesRelays()],
+		isBlocked,
+		profileName: async (pk) => {
+			const p = await fetchProfile(pk).catch(() => null);
+			return p?.name || p?.display_name || "";
 		},
+		zapKey: async () => {
+			const key = await zapProviderFor(STREAM_HOST);
+			if (key) return key;
+			zapProviders.delete(STREAM_HOST); // it did not answer just now: ask once more
+			clearVerifyCache();
+			return zapProviderFor(STREAM_HOST);
+		},
+		...on,
 	});
 }
 
@@ -16909,7 +16907,7 @@ function hideSplash() {
 				map: () => mapInstance,
 				heard: tourable,
 				colors: mapColors,
-				zaps: watchStreamZaps,
+				listen: listenToStream,
 				clockAt: (lat, lon) => clockAt(lat, lon)?.h12 || "",
 			});
 		}

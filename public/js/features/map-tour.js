@@ -13,6 +13,7 @@
 
 import { MAP_ONLY_OPTS } from "../ui/map-settings.js";
 import { createMapSky } from "./map-sky.js";
+import { createTicker } from "./map-ticker.js";
 import { fetchGeoPlace, flagEmoji } from "../core/places.js";
 import { encodeGeohash, geohashCell } from "../nostr/geohash.js";
 import { formatAgo, getLocale, t } from "../i18n/index.js";
@@ -34,7 +35,6 @@ const UPDATE_MS = 10 * 60_000;
 // a satellite comes by this often, give or take, in place of a trip (see map-sky.js)
 const SATELLITE_MS = [30 * 60_000, 60 * 60_000];
 const satelliteIn = () => Date.now() + SATELLITE_MS[0] + Math.random() * (SATELLITE_MS[1] - SATELLITE_MS[0]);
-const ZAP_FRESH_S = 10 * 60; // one that came in while the page was reloading still flies
 const ZAP_QUEUE = 12;
 const ZAP_CAPTION_MS = 11_000;
 const ZAPS_FLOWN = "glub_stream_zaps"; // receipt ids, so a reload does not fly them again
@@ -50,7 +50,7 @@ const CITIES = [
 	["Sydney", "AU", -33.87, 151.21], ["Honolulu", "US", 21.31, -157.86],
 ];
 
-export function startMapTour({ map, heard, clockAt, colors, zaps }) {
+export function startMapTour({ map, heard, clockAt, colors, listen }) {
 	const box = document.createElement("div");
 	box.className = "mapTour";
 	box.setAttribute("aria-hidden", "true");
@@ -63,6 +63,7 @@ export function startMapTour({ map, heard, clockAt, colors, zaps }) {
 		targets: () => places().map((p) => p.cell),
 		clear: () => !document.documentElement.classList.contains("mapAway"),
 	});
+	const ticker = createTicker(document.querySelector("#mapGate .mapStage"));
 	const seen = []; // { cell, at }, oldest first
 	const lately = (cell, n = REMEMBER) => seen.slice(-n).some((s) => s.cell === cell);
 
@@ -247,9 +248,18 @@ export function startMapTour({ map, heard, clockAt, colors, zaps }) {
 			let n = 0;
 			return demo(() => launch({ name: people[n % 3][0], sats: people[n++ % 3][1] }));
 		}
+		if (MAP_ONLY_OPTS.demo === "chat") {
+			const said = [["mika", "this set is so good 🔥"], ["dune", "good morning from the night shift"], ["cowpoke", "been driving since tulsa, this station is keeping me awake. next coffee is on me"], ["wren", "☕"], ["orbit", "who is this playing right now?"]];
+			let n = 0;
+			demo(async () => ticker.say({ name: said[n % 5][0], text: said[n++ % 5][1] }));
+		}
 		if (["satellite", "star", "shower"].includes(MAP_ONLY_OPTS.demo)) return demo(sky[MAP_ONLY_OPTS.demo]);
 		sky.watchStars();
-		zaps?.({ since: () => Math.floor(Date.now() / 1000) - ZAP_FRESH_S, onZap });
+		listen({
+			onZap,
+			onChat: (msg) => ticker.say(msg),
+			onSwitch: (on, name) => (name ? ticker.hush(name) : !on && ticker.hush()),
+		});
 		let satelliteAt = satelliteIn();
 		await idle(Math.min(FIRST_MS, every));
 		for (;;) {

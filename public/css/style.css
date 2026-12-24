@@ -6642,6 +6642,34 @@ html.mapOnly .mapCaret {
 	mask-composite: intersect;
 }
 
+/* the stream's chat going by (map-ticker.js) */
+.mapTicker {
+	position: absolute;
+	top: 6.5%;
+	left: 0;
+	right: 0;
+	height: 1.5em;
+	overflow: hidden;
+	pointer-events: none;
+	color: var(--fg);
+	font-size: clamp(11px, 2.4vw, 100px);
+	line-height: 1.5;
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+	mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+}
+.mapTick {
+	position: absolute;
+	left: 0;
+	top: 0;
+	white-space: nowrap;
+	will-change: transform;
+	text-shadow: 0 0 0.3em var(--bg), 0 0 0.3em var(--bg), 0 1px 2px var(--bg);
+}
+.mapTick b {
+	color: var(--accent);
+	margin-inline-end: 0.6em;
+}
+
 /* &stream=true: the caption beside a place the globe has gone to see (map-tour.js).
    Sized by the frame, not the reader: a 1080p broadcast is mostly watched on phones. */
 .mapTour {
