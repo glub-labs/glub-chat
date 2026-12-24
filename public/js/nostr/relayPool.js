@@ -269,6 +269,7 @@ export class RelayPool {
 			if (extra) {
 				if (frame[0] === "EVENT" && frame[2]?.id) extra.onEvent(frame[2], url);
 				else if (frame[0] === "EOSE") extra.onEose?.(url);
+				else if (frame[0] === "CLOSED") extra.onClosed?.(url); // refused: no answer is coming
 				return;
 			}
 
@@ -311,9 +312,9 @@ export class RelayPool {
 	// `filter` may be one filter or an ARRAY of them: a REQ carries as many as you
 	// like and the relay ORs them, which is how a query asks "tagged #x OR mentioning
 	// x" in one round trip instead of two subscriptions raced against each other.
-	openSub(subId, filter, onEvent, onEose) {
+	openSub(subId, filter, onEvent, onEose, onClosed) {
 		const filters = Array.isArray(filter) ? filter : [filter];
-		this.subs.set(subId, { filters, onEvent, onEose });
+		this.subs.set(subId, { filters, onEvent, onEose, onClosed });
 		let asked = 0;
 		for (const ws of this.sockets.values()) {
 			if (ws.readyState !== WebSocket.OPEN) continue;

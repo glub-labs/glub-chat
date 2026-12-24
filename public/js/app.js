@@ -17532,26 +17532,17 @@ function liveAssist() {
 	return liveOpen && liveSource === "assist";
 }
 
-// Ask every socket we hold for kind 30311 and collect until they all answer.
+// Ask every socket we hold for kind 30311 and collect until they have all answered or
+// refused. `onGot` runs as streams come in, so the page need not wait for the slowest.
 //
 // A plain fetch rather than a standing subscription: these are replaceable events that
 // hosts update every few seconds, so a live sub would be a firehose of the same dozen
 // streams rewriting themselves. Re-asked on a timer instead - see LIVE_REFRESH_MS.
-function fetchLive(curated = null) {
-	// Curated also asks for the list's streams BY NAME, as host (the event's author)
-	// and as a p-tagged participant (streaming services publish under their own key
-	// and name the real host in a p tag). The plain newest-N ask stays in as well, so
-	// switching to everything has something to show at once.
-	const filters = [{ kinds: [LIVE_KIND], limit: LIVE_FETCH }];
-	for (const chunk of curated?.length ? chunkAuthors(curated) : []) {
-		filters.push({ kinds: [LIVE_KIND], authors: chunk, limit: LIVE_FETCH });
-		filters.push({ kinds: [LIVE_KIND], "#p": chunk, limit: LIVE_FETCH });
-	}
+function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 	return new Promise((resolve) => {
-		const subId = `${LIVE_SUB}-q`;
 		let settled = false;
 		let asked = 0;
-		let eosed = 0;
+		const done = new Set(); // relays that have answered or refused
 		let got = 0;
 		let timer = null; // declared before finish, which runs at once when nothing was asked
 		const finish = () => {
@@ -17561,20 +17552,54 @@ function fetchLive(curated = null) {
 			pool.closeSub(subId);
 			resolve({ asked, got });
 		};
+		const heard = (url) => {
+			done.add(url);
+			if (asked && done.size >= asked) finish();
+		};
 		asked = pool.openSub(
 			subId,
 			filters,
 			(ev, url) => {
-				if (liveStore.add(ev, url)) got++;
+				if (!liveStore.add(ev, url)) return;
+				got++;
+				onGot?.();
 			},
-			() => {
-				if (asked && ++eosed >= asked) finish();
-			},
+			heard,
+			heard,
 		);
 		if (!asked) return finish();
-		// relays that never EOSE must not hold the panel empty forever
+		// relays that never answer must not hold this open forever
 		timer = setTimeout(finish, 6000);
 	});
+}
+
+// The curated list's streams asked for BY NAME, as host (the event's author) and as a
+// p-tagged participant (streaming services publish under their own key and name the real
+// host in a p tag): for one too quiet to be among a relay's newest. Up to a thousand keys,
+// so it goes in small pieces, one after another, behind the page and once per visit. As one
+// question with the plain ask it was over many relays' limits, and they refused the lot.
+let liveNamed = false;
+async function fetchLiveNamed(curated) {
+	if (liveNamed || !curated?.length) return;
+	liveNamed = true;
+	for (const chunk of chunkAuthors(curated)) {
+		if (!liveOpen || liveRaw()) return void (liveNamed = false);
+		const filters = [
+			{ kinds: [LIVE_KIND], authors: chunk, limit: LIVE_FETCH },
+			{ kinds: [LIVE_KIND], "#p": chunk, limit: LIVE_FETCH },
+		];
+		await fetchLive(filters, { subId: `${LIVE_SUB}-named`, onGot: renderLiveSoon });
+	}
+	if (liveOpen && !liveBusy && !liveRetry.pending) setLiveCount(); // it may have found more
+}
+
+// the list, redrawn shortly after streams arrive rather than once for each
+let liveRenderTimer = null;
+function renderLiveSoon() {
+	liveRenderTimer ||= setTimeout(() => {
+		liveRenderTimer = null;
+		if (liveOpen && !liveOpened) renderLive();
+	}, 250);
 }
 
 // An empty answer is retried quickly (2s, 4s, 8s, 15s, 30s - see retry.js) rather than
@@ -17596,29 +17621,41 @@ async function refreshLive({ quiet = false } = {}) {
 		// opening): wait a moment for one rather than ask nobody
 		await waitFor(() => pool.connectedCount > 0 || !liveOpen, { timeoutMs: LIVE_RELAY_WAIT_MS });
 		if (!liveOpen) return;
-		// Bounded: a curator's follow list that never arrives used to leave liveBusy set
-		// for good, and every later refresh - the timer's included - skipped silently.
-		// Late, it asks for the plain newest streams; the list is used once it lands.
-		const curated = await withTimeout(liveCuration(), LIVE_CURATION_MS, []);
-		const { asked, got } = await fetchLive(curated);
+		// Both at once: the newest streams, and whose of them to show. Bounded, as a
+		// curator's follow list that never arrives used to hold up every later refresh.
+		const curation = liveCuration();
+		curation.then(renderLiveSoon, () => {});
+		const [{ asked, got }, curated] = await Promise.all([
+			fetchLive([{ kinds: [LIVE_KIND], limit: LIVE_FETCH }], { onGot: renderLiveSoon }),
+			withTimeout(curation, LIVE_CURATION_MS, null),
+		]);
 		if (!liveOpen) return;
-		liveSearched = mode;
+		// without the list there is nothing to say about who on it is streaming
+		const known = mode === "raw" || (!!liveCuratedSet && (liveListKnown || liveShown().length > 0));
+		if (known) liveSearched = mode;
 		// switched between curated and unfiltered while this was out: that list hasn't
 		// been asked for yet, so ask now rather than call it empty
 		again = liveModeKey() !== mode;
 		renderLive();
 		if (again) return;
-		answered = asked > 0 && (got > 0 || liveStore.list().length > 0);
-		const shown = liveShown().filter((s) => s.state === "live").length;
+		answered = known && asked > 0 && (got > 0 || liveStore.list().length > 0);
+		if (mode === "curated") fetchLiveNamed(curated).catch(() => (liveNamed = false));
+		liveAskedOf = asked;
 		if (!answered) liveRetry.after(false);
 		// while a quick retry is booked this is not the last word: "looking", not "none"
 		if (!answered && liveRetry.pending) setLiveStatus(t("live.looking"));
-		else setLiveStatus(asked ? t("live.found", { n: shown, count: asked }) : t("live.no_relays"));
+		else setLiveCount();
 	} finally {
 		liveBusy = false;
 		if (answered) liveRetry.after(true);
 		if (again) refreshLive();
 	}
+}
+
+let liveAskedOf = 0; // relays the last finished ask went to
+function setLiveCount() {
+	const n = liveShown().filter((s) => s.state === "live").length;
+	setLiveStatus(liveAskedOf ? t("live.found", { n, count: liveAskedOf }) : t("live.no_relays"));
 }
 
 function setLiveStatus(text) {
@@ -17650,6 +17687,7 @@ function liveHostName(pubkey) {
 // the default; the stored choice is only ever "raw" or nothing.
 const STORAGE_LIVE_RAW = "glub_live_raw";
 let liveCuratedSet = null; // Set of pubkeys, once the list is known
+let liveListKnown = false; // the hand-picked part of it did arrive
 
 function liveRaw() {
 	try {
@@ -17671,7 +17709,17 @@ async function liveCuration() {
 	// you, too: you cannot follow yourself, and your own stream missing from the curated
 	// list is the one absence nobody would understand
 	const me = identity?.pk ? identity.pk.toLowerCase() : "";
-	const keys = await curatedSet();
+	// Your follows can take seconds to be read the first time. Until then the page goes by
+	// what is already here: yours if known, and the hand-picked list.
+	if (!liveCuratedSet) {
+		loadCuratedAuthors().then((picked) => {
+			if (liveCuratedSet || !picked?.length) return;
+			liveCuratedSet = new Set([me, ...CURATED_ALWAYS, ...FOLLOW.follows(contactTags), ...picked].filter((pk) => pk && !isBlocked(pk)));
+			renderLiveSoon();
+		}, () => {});
+	}
+	const [keys, picked] = await Promise.all([curatedSet(), loadCuratedAuthors()]);
+	liveListKnown = !!picked?.length;
 	if (me && !keys.includes(me)) keys.unshift(me);
 	liveCuratedSet = new Set(keys);
 	return keys;
@@ -18484,6 +18532,7 @@ function openLive(address = null) {
 	liveOpen = true;
 	liveOpened = null;
 	liveSearched = null; // a fresh visit: nothing heard back yet
+	liveNamed = false;
 	liveGate.classList.add("show");
 	syncLiveBanner();
 	setLiveBackground(false);
