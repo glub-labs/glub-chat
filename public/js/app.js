@@ -16882,6 +16882,7 @@ function hideSplash() {
 			startMapTour({
 				map: () => mapInstance,
 				heard: tourable,
+				colors: mapColors,
 				clockAt: (lat, lon) => clockAt(lat, lon)?.h12 || "",
 			});
 		}

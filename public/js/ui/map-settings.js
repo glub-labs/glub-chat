@@ -54,6 +54,7 @@ export const MAP_ONLY = (() => {
 //   stream=true  visit the places people are talking, and come back (default off; see
 //                features/map-tour.js)
 //   every=N      ...seconds at home between visits (default 60)
+//   demo=X       ...or one rare sight over and over, to look at it: satellite, star, shower
 export const MAP_ONLY_OPTS = (() => {
 	let q;
 	try {
@@ -75,6 +76,7 @@ export const MAP_ONLY_OPTS = (() => {
 		spin: num("spin", 4.8, -90, 90),
 		stream: flag("stream", false),
 		every: num("every", 60, 5, 3600),
+		demo: q.get("demo") || "",
 	};
 })();
 if (MAP_ONLY) {

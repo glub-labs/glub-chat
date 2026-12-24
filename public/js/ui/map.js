@@ -2190,6 +2190,12 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		const p = projectPoint(wrapLon((b.lonLo + b.lonHi) / 2), (b.latLo + b.latHi) / 2);
 		return p.front && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
 	}
+	// where things are on the canvas, for whatever is drawn over it
+	const globe = () => ({ x: cx, y: cy, r: radius() });
+	function at(gh) {
+		const b = geohashBounds(gh);
+		return projectPoint(wrapLon((b.lonLo + b.lonHi) / 2), (b.latLo + b.latHi) / 2);
+	}
 	function destroy() {
 		close();
 		ro?.disconnect();
@@ -2275,7 +2281,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		motion = null;
 	}
 
-	return { setCamera, open, close, setActivity, setLayers, setNotes, setCaches, setOptions, ping, isOnScreen, focusGeohash, travelTo, travelHome, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
+	return { setCamera, open, close, setActivity, setLayers, setNotes, setCaches, setOptions, ping, isOnScreen, globe, at, focusGeohash, travelTo, travelHome, view, destroy, resize, actOnSelection, selected: () => selGeo, stepDepth, canStep, setLocal };
 }
 
 // --- helpers -----------------------------------------------------------------

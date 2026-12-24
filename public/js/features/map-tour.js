@@ -9,6 +9,7 @@
 // cell in the upper right, caption under it, and never in the centre.
 
 import { MAP_ONLY_OPTS } from "../ui/map-settings.js";
+import { createMapSky } from "./map-sky.js";
 import { fetchGeoPlace, flagEmoji } from "../core/places.js";
 import { encodeGeohash, geohashCell } from "../nostr/geohash.js";
 import { formatAgo, getLocale, t } from "../i18n/index.js";
@@ -27,6 +28,9 @@ const CELL_MAX = 4;
 const TAG_MAX = 5;
 const LAT_MAX = 72; // past this a cell cannot be brought down from the top of the frame
 const UPDATE_MS = 10 * 60_000;
+// a satellite comes by this often, give or take, in place of a trip (see map-sky.js)
+const SATELLITE_MS = [30 * 60_000, 60 * 60_000];
+const satelliteIn = () => Date.now() + SATELLITE_MS[0] + Math.random() * (SATELLITE_MS[1] - SATELLITE_MS[0]);
 // somewhere to go when nobody has said anything: big cities, and the old road west
 const CITIES = [
 	["Chicago", "US", 41.88, -87.63], ["Tulsa", "US", 36.15, -95.99], ["Amarillo", "US", 35.2, -101.83], ["Santa Fe", "US", 35.69, -105.94],
@@ -39,12 +43,19 @@ const CITIES = [
 	["Sydney", "AU", -33.87, 151.21], ["Honolulu", "US", 21.31, -157.86],
 ];
 
-export function startMapTour({ map, heard, clockAt }) {
+export function startMapTour({ map, heard, clockAt, colors }) {
 	const box = document.createElement("div");
 	box.className = "mapTour";
 	box.setAttribute("aria-hidden", "true");
 	document.querySelector("#mapGate .mapStage").append(box);
 	const every = MAP_ONLY_OPTS.every * 1000;
+	const sky = createMapSky({
+		stage: document.querySelector("#mapGate .mapStage"),
+		map,
+		colors,
+		targets: () => places().map((p) => p.cell),
+		clear: () => !document.documentElement.classList.contains("mapAway"),
+	});
 	const seen = []; // { cell, at }, oldest first
 	const lately = (cell, n = REMEMBER) => seen.slice(-n).some((s) => s.cell === cell);
 
@@ -137,6 +148,7 @@ export function startMapTour({ map, heard, clockAt }) {
 			.catch(() => {});
 		const root = document.documentElement.classList;
 		root.add("mapAway");
+		sky.clearStars();
 		map().travelTo(p.cell, { ...SPOT, pace: PACE, flow: true });
 		map().setOptions({ holdSpin: true });
 		await arrived();
@@ -173,11 +185,26 @@ export function startMapTour({ map, heard, clockAt }) {
 		} catch {} // the server is restarting, or the line is down: next time
 	}
 
+	async function demo(show) {
+		for (;;) {
+			await wait(3000);
+			await show();
+			await wait(1500);
+		}
+	}
+
 	(async () => {
+		if (["satellite", "star", "shower"].includes(MAP_ONLY_OPTS.demo)) return demo(sky[MAP_ONLY_OPTS.demo]);
+		sky.watchStars();
+		let satelliteAt = satelliteIn();
 		await wait(Math.min(FIRST_MS, every));
 		for (;;) {
 			try {
-				await trip(pick());
+				// one or the other: the globe stays home while there is something to see over it
+				if (Date.now() > satelliteAt) {
+					await sky.satellite();
+					satelliteAt = satelliteIn();
+				} else await trip(pick());
 				await refresh();
 			} catch (e) {
 				console.warn("map tour", e); // a broadcast goes on
