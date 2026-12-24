@@ -1627,7 +1627,10 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		if (t > 1 - a) return 1 - (v * (1 - t) * (1 - t)) / (2 * a);
 		return v * (t - a / 2);
 	}
-	function travel(to, pace = 1) {
+	// `flow` carries the idle spin across the join, so a globe that turns by itself never
+	// stands still: "out" lets it run on and die away as the trip gets going, "home" has
+	// it back at full speed on arrival, with none of the wait a hand on the globe gets.
+	function travel(to, pace = 1, flow = "") {
 		const now = performance.now();
 		lastInteract = now;
 		tapGeo = null;
@@ -1667,6 +1670,9 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			dYaw,
 			dPitch,
 			to,
+			flow: optSpin && (flow === "home" || (flow === "out" && spinning)) ? flow : "",
+			drift: 0,
+			z0: zoom,
 		};
 		if (!motion.dur) stepMotion(now, 0);
 	}
@@ -1707,9 +1713,15 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			yaw = wrapLon(m.from.yaw + m.dYaw * f);
 			pitch = m.from.pitch + m.dPitch * f;
 			zoom = Math.max(ZOOM_MIN, TRAVEL_W / w);
+			// (slower the closer in, as much as the ground is bigger)
+			if (m.flow === "home") yaw = wrapLon(yaw + (m.drift += spinDegPerSec * dt * p * Math.min(1, m.to.zoom / zoom)));
+			else if (m.flow === "out") yaw = wrapLon(yaw + ((spinDegPerSec * (now - m.t0)) / 1000) * (1 - p) ** 6 * Math.min(1, m.z0 / zoom));
 			// the flat map's scale is matched to a latitude: the one it is passing over
 			flatCosLat = zoom > FLAT_LO ? Math.cos(pitch * DEG) : null;
-			if (p >= 1) motion = null;
+			if (p >= 1) {
+				motion = null;
+				if (m.flow === "home") lastInteract = -Infinity; // nobody's hand was on it: spin on
+			}
 			return;
 		}
 		// fling
@@ -2122,16 +2134,17 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// The same places, travelled to: a glide like a tap's for a cell nearby, and for one
 	// far off, back out far enough to see both, across, and in again.
 	// { x, y, size } lands the cell there instead of in the middle, in parts of the frame,
-	// and outlines it until the next trip; pace is how many times longer to take.
-	function travelTo(gh, { x, y, size, pace = 1 } = {}) {
+	// and outlines it until the next trip; pace is how many times longer to take; flow
+	// keeps the globe's turning going through the trip (see travel).
+	function travelTo(gh, { x, y, size, pace = 1, flow = false } = {}) {
 		const to = size ? viewBeside(gh, x * W, y * H, size * Math.min(W, H)) : viewOf(gh);
 		if (!to) return;
-		travel(to, pace);
+		travel(to, pace, flow ? "out" : "");
 		if (size) spotGeo = gh;
 	}
 	// ...and back to the whole globe, over wherever it is now
-	function travelHome({ pitch: lat = HOME.pitch, zoom: z = HOME.zoom, pace = 1 } = {}) {
-		travel({ yaw, pitch: lat, zoom: z }, pace);
+	function travelHome({ pitch: lat = HOME.pitch, zoom: z = HOME.zoom, pace = 1, flow = false } = {}) {
+		travel({ yaw, pitch: lat, zoom: z }, pace, flow ? "home" : "");
 	}
 
 	// The view that has a cell at (x, y), `px` across: tried on, nudged until it fits, and

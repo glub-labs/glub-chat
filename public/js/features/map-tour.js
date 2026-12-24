@@ -134,8 +134,8 @@ export function startMapTour({ map, heard, clockAt }) {
 			.catch(() => {});
 		const root = document.documentElement.classList;
 		root.add("mapAway");
+		map().travelTo(p.cell, { ...SPOT, pace: PACE, flow: true });
 		map().setOptions({ holdSpin: true });
-		map().travelTo(p.cell, { ...SPOT, pace: PACE });
 		await arrived();
 		map().ping(p.cell);
 		there = true;
@@ -145,10 +145,10 @@ export function startMapTour({ map, heard, clockAt }) {
 		there = false;
 		box.classList.remove("show");
 		await wait(500);
-		map().travelHome({ pitch: MAP_ONLY_OPTS.tilt, zoom: MAP_ONLY_OPTS.zoom, pace: PACE });
+		map().setOptions({ holdSpin: false });
+		map().travelHome({ pitch: MAP_ONLY_OPTS.tilt, zoom: MAP_ONLY_OPTS.zoom, pace: PACE, flow: true });
 		await arrived();
 		root.remove("mapAway");
-		map().setOptions({ holdSpin: false });
 	}
 
 	// Nobody is there to press refresh: a new release is picked up between trips.
