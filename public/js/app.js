@@ -1,4 +1,5 @@
 import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, setStoredName } from "./nostr/identity.js";
+import { collect } from "./nostr/sockets.js";
 import { freshRelays, keptRelays, likelyFirst } from "./core/relay-source.js";
 import { RelayPool } from "./nostr/relayPool.js";
 import {
@@ -17785,6 +17786,31 @@ function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 	});
 }
 
+// The same question to the few big relays most streams are announced on, over connections
+// of their own (shared with the feeds). The sockets above are chosen for a place, and with
+// none of them working this page found nothing at all beside a feed that was fine.
+async function fetchLiveWide(filters) {
+	let got = 0;
+	const relays = STREAM_RELAYS.filter((u) => !isRelayBlocked(u));
+	const { answered } = await collect(relays, filters, {
+		prefix: LIVE_SUB,
+		patient: true,
+		onEvent(ev, url) {
+			if (!liveStore.add(ev, url)) return false;
+			got++;
+			renderLiveSoon();
+			return true;
+		},
+	});
+	return { asked: answered, got, heard: answered > 0 };
+}
+
+// both, as one answer
+async function askLive(filters, near) {
+	const all = await Promise.all([near, fetchLiveWide(filters)]);
+	return { asked: all[0].asked + all[1].asked, got: all[0].got + all[1].got, heard: all.some((a) => a.heard) };
+}
+
 // The curated list's streams asked for BY NAME, as host (the event's author) and as a
 // p-tagged participant (streaming services publish under their own key and name the real
 // host in a p tag): for one too quiet to be among a relay's newest. Up to a thousand keys,
@@ -17800,7 +17826,7 @@ async function fetchLiveNamed(curated) {
 			{ kinds: [LIVE_KIND], authors: chunk, limit: LIVE_FETCH },
 			{ kinds: [LIVE_KIND], "#p": chunk, limit: LIVE_FETCH },
 		];
-		await fetchLive(filters, { subId: `${LIVE_SUB}-named`, onGot: renderLiveSoon });
+		await askLive(filters, fetchLive(filters, { subId: `${LIVE_SUB}-named`, onGot: renderLiveSoon }));
 	}
 	if (liveOpen && !liveBusy && !liveRetry.pending) setLiveCount(); // it may have found more
 }
@@ -17829,16 +17855,17 @@ async function refreshLive({ quiet = false } = {}) {
 	let again = false;
 	let answered = false;
 	try {
+		const newest = [{ kinds: [LIVE_KIND], limit: LIVE_FETCH }];
 		// nothing connected yet (just launched, or assist mode's borrowed sockets still
 		// opening): wait a moment for one rather than ask nobody
-		await waitFor(() => pool.connectedCount > 0 || !liveOpen, { timeoutMs: LIVE_RELAY_WAIT_MS });
-		if (!liveOpen) return;
+		const near = waitFor(() => pool.connectedCount > 0 || !liveOpen, { timeoutMs: LIVE_RELAY_WAIT_MS })
+			.then(() => liveOpen ? fetchLive(newest, { onGot: renderLiveSoon }) : { asked: 0, got: 0, heard: false });
 		// Both at once: the newest streams, and whose of them to show. Bounded, as a
 		// curator's follow list that never arrives used to hold up every later refresh.
 		const curation = liveCuration();
 		curation.then(renderLiveSoon, () => {});
 		const [{ asked, got, heard }, curated] = await Promise.all([
-			fetchLive([{ kinds: [LIVE_KIND], limit: LIVE_FETCH }], { onGot: renderLiveSoon }),
+			askLive(newest, near),
 			withTimeout(curation, LIVE_CURATION_MS, null),
 		]);
 		if (!liveOpen) return;
@@ -17978,7 +18005,14 @@ function renderLive() {
 		liveList.innerHTML = `<div class="liveEmpty">${escapeHtml(t(key))}</div>`;
 		return;
 	}
-	liveList.innerHTML = all.map(liveCardHtml).join("");
+	liveList.innerHTML = all.map((s) => {
+		try {
+			return liveCardHtml(s);
+		} catch (err) { // one odd stream must not take the page with it
+			console.error("[live] could not draw", s.address, err);
+			return "";
+		}
+	}).join("");
 	fetchLiveNames(all);
 }
 
