@@ -18,6 +18,9 @@ import { validatedDifficulty } from "./pow.js";
 import { verifyEvent, NOTE_KIND, COMMENT_KIND, QUOTABLE_KINDS, noteExpiration, getName, getClient, glubMeta, replyTarget, eventRelayHints, noteMedia, notePlayable, isUrgentNote, videoPosters } from "./protocol.js";
 import { stripFormat } from "../format.js";
 import { isForgotten } from "./notes.js";
+import { collect, openPool } from "./sockets.js";
+
+export { openPool }; // for the callers that have always had it from here
 
 const FETCH_TIMEOUT_MS = 6000; // hard stop; a slow relay must not hang the sheet
 const PUBLISH_SETTLE_MS = 1200; // how long a withdrawal waits for relay OKs before closing
@@ -62,53 +65,6 @@ export function geohashOf(ev) {
 		if (/^[0-9a-z]{1,12}$/.test(g)) return g;
 	}
 	return "";
-}
-
-// open every relay, run `onOpen` per socket and `onFrame` per array frame, and
-// hand back a close(). A relay that refuses simply never contributes.
-// `onGone` fires once per socket that will never answer - it errored, or it closed -
-// which is what lets a caller tell "everyone has replied" from "one relay replied and
-// the rest are still connecting". Returns close() with a `count` of sockets actually
-// opened, because that is the denominator.
-export function openPool(relays, { onOpen, onFrame, onGone }) {
-	const sockets = [];
-	for (const url of relays) {
-		let ws;
-		try {
-			ws = new WebSocket(url);
-		} catch {
-			onGone?.(); // never even constructed: it is one fewer relay that can answer
-			continue;
-		}
-		sockets.push(ws);
-		let gone = false;
-		const done = () => {
-			if (gone) return;
-			gone = true;
-			onGone?.();
-		};
-		ws.addEventListener("open", () => onOpen?.(ws));
-		ws.addEventListener("error", done);
-		ws.addEventListener("close", done);
-		ws.addEventListener("message", (msg) => {
-			let frame;
-			try {
-				frame = JSON.parse(msg.data);
-			} catch {
-				return;
-			}
-			if (Array.isArray(frame)) onFrame?.(frame, ws);
-		});
-	}
-	const close = () => {
-		for (const ws of sockets) {
-			try {
-				ws.close();
-			} catch {}
-		}
-	};
-	close.count = sockets.length;
-	return close;
 }
 
 // A verified kind 1 -> the note shape every list in this app renders from.
@@ -200,11 +156,11 @@ export function fetchEventById(id, { relays = [], timeoutMs = QUOTE_TIMEOUT_MS, 
 		const req = JSON.stringify(["REQ", subId, { ids: [wanted], limit: 1 }]);
 		const close = openPool(relays, {
 			onOpen: (ws) => ws.send(req),
-			onGone: () => settle(null),
+			onGone: (ws) => settle(ws),
 			onFrame: (frame, ws) => {
 				const [type, sid, ev] = frame;
 				if (sid !== subId) return;
-				if (type === "EOSE") {
+				if (type === "EOSE" || type === "CLOSED") {
 					// this relay has said its piece; the others may still be connecting
 					settle(ws);
 					return;
@@ -256,91 +212,59 @@ export function fetchEventById(id, { relays = [], timeoutMs = QUOTE_TIMEOUT_MS, 
 // has to arrive once per chunk per relay before a socket has finished talking.
 const AUTHORS_PER_FILTER = 100;
 
-export function fetchNotesByAuthors(pubkeys, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0 } = {}) {
-	return new Promise((resolve) => {
-		const authors = [...new Set((Array.isArray(pubkeys) ? pubkeys : [pubkeys]).map((k) => String(k || "").toLowerCase()))]
-			.filter((k) => /^[0-9a-f]{64}$/.test(k));
-		if (!authors.length || !relays.length) return resolve([]);
+const newestFirst = (byId, limit) => {
+	const now = Math.floor(Date.now() / 1000);
+	return (
+		[...byId.values()]
+			// a note you withdrew is gone from YOUR screen for good, whatever the relay
+			// decides to keep serving - they honour NIP-09 at their own discretion, so the
+			// next fetch hands it straight back
+			.filter((n) => !isForgotten(n.id))
+			.filter((n) => !n.expiresAt || n.expiresAt > now)
+			.sort((a, b) => b.createdAt - a.createdAt)
+			.slice(0, limit)
+	);
+};
+// relays are untrusted transport: an event is only its author's because the signature
+// says so
+const genuine = (ev) => {
+	try {
+		return verifyEvent(ev);
+	} catch {
+		return false;
+	}
+};
 
-		const wanted = new Set(authors);
-		const self = String(selfPubkey || "").toLowerCase();
-		const base = "glub-an-" + Math.random().toString(36).slice(2, 8);
-		const chunks = [];
-		for (let i = 0; i < authors.length; i += AUTHORS_PER_FILTER) chunks.push(authors.slice(i, i + AUTHORS_PER_FILTER));
-		const subs = new Set(chunks.map((_, i) => `${base}-${i}`));
-		const byId = new Map();
-		let graceTimer = null;
-		let done = false;
-		// EOSE from ONE relay is not the end - the others are still talking. But
-		// EOSE from every relay that got as far as opening is, and that is the whole
-		// answer for somebody with no notes: without it their card sits on "looking
-		// for notes" for the full timeout, which is the most common card there is.
-		let opened = 0;
-		let eosed = 0;
-
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(graceTimer);
-			clearTimeout(hardTimer);
-			close();
-			const now = Math.floor(Date.now() / 1000);
-			const out = [...byId.values()]
-				// a note you withdrew is gone from YOUR screen for good, whatever the
-				// relay decides to keep serving - they honour NIP-09 at their own
-				// discretion, so the next fetch hands it straight back
-				.filter((n) => !isForgotten(n.id))
-				.filter((n) => !n.expiresAt || n.expiresAt > now)
-				.sort((a, b) => b.createdAt - a.createdAt)
-				.slice(0, limit);
-			resolve(out);
-		};
-
-		const reqs = chunks.map((group, i) => {
-			const filter = { kinds: FEED_KINDS, authors: group, limit };
-			if (until > 0) filter.until = Math.floor(until);
-			return JSON.stringify(["REQ", `${base}-${i}`, filter]);
-		});
-		const close = openPool(relays, {
-			onOpen: (ws) => {
-				opened++;
-				for (const req of reqs) ws.send(req);
-			},
-			onFrame: (frame) => {
-				const [type, sid, ev] = frame;
-				if (!subs.has(sid)) return;
-				if (type === "EOSE") {
-					eosed++;
-					// every relay that answered has finished answering every chunk
-					if (eosed >= opened * chunks.length) return void finish();
-					// otherwise let the stragglers land, but not for long
-					if (byId.size && !graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
-					return;
-				}
-				if (type !== "EVENT" || !ev?.id || byId.has(ev.id)) return;
-				const author = String(ev.pubkey || "").toLowerCase();
-				// a relay may answer with anything at all; only the authors that were
-				// asked for count, and only because a signature says so
-				if (!FEED_KINDS.includes(ev.kind) || !wanted.has(author)) return;
-				// "" for a post with no g tag, which is kept - see geohashOf
-				const geohash = geohashOf(ev);
-				// relays are untrusted transport: an event is only this author's
-				// because its signature says so
-				let ok = false;
-				try {
-					ok = verifyEvent(ev);
-				} catch {
-					ok = false;
-				}
-				if (!ok) return;
-
-				byId.set(ev.id, noteFromEvent(ev, { geohash, mine: !!self && author === self }));
-				if (!graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
-			},
-		});
-
-		const hardTimer = setTimeout(finish, timeoutMs);
+// `onPartial(notes)`: what there is so far, each time another relay has answered in full.
+export async function fetchNotesByAuthors(pubkeys, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0, onPartial } = {}) {
+	const authors = [...new Set((Array.isArray(pubkeys) ? pubkeys : [pubkeys]).map((k) => String(k || "").toLowerCase()))].filter((k) => /^[0-9a-f]{64}$/.test(k));
+	if (!authors.length || !relays.length) return [];
+	const wanted = new Set(authors);
+	const self = String(selfPubkey || "").toLowerCase();
+	const byId = new Map();
+	const filters = [];
+	for (let i = 0; i < authors.length; i += AUTHORS_PER_FILTER) {
+		const filter = { kinds: FEED_KINDS, authors: authors.slice(i, i + AUTHORS_PER_FILTER), limit };
+		if (until > 0) filter.until = Math.floor(until);
+		filters.push(filter);
+	}
+	await collect(relays, filters, {
+		prefix: "glub-an",
+		timeoutMs,
+		graceMs: GRACE_MS,
+		onEvent(ev) {
+			if (byId.has(ev.id)) return false;
+			const author = String(ev.pubkey || "").toLowerCase();
+			// a relay may answer with anything at all; only the authors that were asked for
+			// count
+			if (!FEED_KINDS.includes(ev.kind) || !wanted.has(author) || !genuine(ev)) return false;
+			// geohash "" for a post with no g tag, which is kept - see geohashOf
+			byId.set(ev.id, noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && author === self }));
+			return true;
+		},
+		onAnswer: () => byId.size && onPartial?.(newestFirst(byId, limit)),
 	});
+	return newestFirst(byId, limit);
 }
 
 // The same authors, listened to rather than asked: every post they make from `since` on,
@@ -437,75 +361,34 @@ export const SEARCH_RELAYS = ["wss://search.nos.today", "wss://relay.ditto.pub"]
 //   text   free text, sent as a NIP-50 search to the relays given (which should be
 //          SEARCH_RELAYS). Ranking and word matching are the relay's: the results are
 //          its answer to the question, not something re-filtered here.
-export function fetchNotesBySearch({ tags = [], text = "" } = {}, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0 } = {}) {
-	return new Promise((resolve) => {
-		const raws = [...new Set((tags || []).map((t) => String(t || "").replace(/^#/, "").trim()).filter(Boolean))];
-		const want = [...new Set(raws.map((t) => t.toLowerCase()))];
-		const query = String(text || "").trim();
-		if ((!want.length && !query) || !relays.length) return resolve([]);
-		const self = String(selfPubkey || "").toLowerCase();
-		const subId = "glub-q-" + Math.random().toString(36).slice(2, 8);
-		const byId = new Map();
-		let graceTimer = null;
-		let done = false;
-		let opened = 0;
-		let eosed = 0;
-
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(graceTimer);
-			clearTimeout(hardTimer);
-			close();
-			const now = Math.floor(Date.now() / 1000);
-			resolve(
-				[...byId.values()]
-					.filter((n) => !isForgotten(n.id))
-					.filter((n) => !n.expiresAt || n.expiresAt > now)
-					.sort((a, b) => b.createdAt - a.createdAt)
-					.slice(0, limit),
-			);
-		};
-
-		const filter = { kinds: [NOTE_KIND], limit };
-		if (want.length) filter["#t"] = [...new Set([...want, ...raws])];
-		if (query) filter.search = query;
-		if (until > 0) filter.until = Math.floor(until);
-		const req = JSON.stringify(["REQ", subId, filter]);
-		const close = openPool(relays, {
-			onOpen: (ws) => {
-				opened++;
-				ws.send(req);
-			},
-			onFrame: (frame) => {
-				const [type, sid, ev] = frame;
-				if (sid !== subId) return;
-				// a relay that refuses the filter (no NIP-50) is finished, not waited on
-				if (type === "EOSE" || type === "CLOSED") {
-					if (++eosed >= opened) return void finish();
-					if (byId.size && !graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
-					return;
-				}
-				if (type !== "EVENT" || !ev?.id || byId.has(ev.id) || ev.kind !== NOTE_KIND) return;
-				if (want.length) {
-					const has = new Set((ev.tags || []).filter((x) => x[0] === "t").map((x) => String(x[1] || "").toLowerCase()));
-					if (!want.every((t) => has.has(t))) return;
-				}
-				let ok = false;
-				try {
-					ok = verifyEvent(ev);
-				} catch {
-					ok = false;
-				}
-				if (!ok) return;
-				const author = String(ev.pubkey || "").toLowerCase();
-				byId.set(ev.id, noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && author === self }));
-				if (!graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
-			},
-		});
-
-		const hardTimer = setTimeout(finish, timeoutMs);
+export async function fetchNotesBySearch({ tags = [], text = "" } = {}, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0, onPartial } = {}) {
+	const raws = [...new Set((tags || []).map((t) => String(t || "").replace(/^#/, "").trim()).filter(Boolean))];
+	const want = [...new Set(raws.map((t) => t.toLowerCase()))];
+	const query = String(text || "").trim();
+	if ((!want.length && !query) || !relays.length) return [];
+	const self = String(selfPubkey || "").toLowerCase();
+	const byId = new Map();
+	const filter = { kinds: [NOTE_KIND], limit };
+	if (want.length) filter["#t"] = [...new Set([...want, ...raws])];
+	if (query) filter.search = query;
+	if (until > 0) filter.until = Math.floor(until);
+	await collect(relays, [filter], {
+		prefix: "glub-q",
+		timeoutMs,
+		graceMs: GRACE_MS,
+		onEvent(ev) {
+			if (byId.has(ev.id) || ev.kind !== NOTE_KIND) return false;
+			if (want.length) {
+				const has = new Set((ev.tags || []).filter((x) => x[0] === "t").map((x) => String(x[1] || "").toLowerCase()));
+				if (!want.every((t) => has.has(t))) return false;
+			}
+			if (!genuine(ev)) return false;
+			byId.set(ev.id, noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && String(ev.pubkey || "").toLowerCase() === self }));
+			return true;
+		},
+		onAnswer: () => byId.size && onPartial?.(newestFirst(byId, limit)),
 	});
+	return newestFirst(byId, limit);
 }
 
 // one hashtag - kept for its callers; a search for that one tag
@@ -519,52 +402,23 @@ export function fetchNotesByHashtag(tag, opts = {}) {
 // the verified events, never rejects. The caller sorts out which is which.
 const INTERACTION_KINDS = [NOTE_KIND, 5, 7];
 const IDS_PER_FILTER = 100;
-export function fetchNoteInteractions(ids, { relays = [], timeoutMs = FETCH_TIMEOUT_MS, limit = 500 } = {}) {
-	return new Promise((resolve) => {
-		const want = [...new Set((ids || []).map((x) => String(x || "").toLowerCase()))].filter((x) => /^[0-9a-f]{64}$/.test(x));
-		if (!want.length || !relays.length) return resolve([]);
-		const base = "glub-ni-" + Math.random().toString(36).slice(2, 8);
-		const chunks = [];
-		for (let i = 0; i < want.length; i += IDS_PER_FILTER) chunks.push(want.slice(i, i + IDS_PER_FILTER));
-		const subs = new Set(chunks.map((_, i) => `${base}-${i}`));
-		const byId = new Map();
-		let opened = 0;
-		let eosed = 0;
-		let done = false;
-		let graceTimer = null;
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(graceTimer);
-			clearTimeout(hardTimer);
-			close();
-			resolve([...byId.values()]);
-		};
-		const reqs = chunks.map((group, i) => JSON.stringify(["REQ", `${base}-${i}`, { kinds: INTERACTION_KINDS, "#e": group, limit }]));
-		const close = openPool(relays, {
-			onOpen: (ws) => {
-				opened++;
-				for (const req of reqs) ws.send(req);
-			},
-			onFrame: (frame) => {
-				const [type, sid, ev] = frame;
-				if (!subs.has(sid)) return;
-				if (type === "EOSE") {
-					eosed++;
-					if (eosed >= opened * chunks.length) return void finish();
-					if (!graceTimer) graceTimer = setTimeout(finish, GRACE_MS);
-					return;
-				}
-				if (type !== "EVENT" || !ev?.id || byId.has(ev.id) || !INTERACTION_KINDS.includes(ev.kind)) return;
-				let ok = false;
-				try {
-					ok = verifyEvent(ev);
-				} catch {}
-				if (ok) byId.set(ev.id, ev);
-			},
-		});
-		const hardTimer = setTimeout(finish, timeoutMs);
+export async function fetchNoteInteractions(ids, { relays = [], timeoutMs = FETCH_TIMEOUT_MS, limit = 500 } = {}) {
+	const want = [...new Set((ids || []).map((x) => String(x || "").toLowerCase()))].filter((x) => /^[0-9a-f]{64}$/.test(x));
+	if (!want.length || !relays.length) return [];
+	const byId = new Map();
+	const filters = [];
+	for (let i = 0; i < want.length; i += IDS_PER_FILTER) filters.push({ kinds: INTERACTION_KINDS, "#e": want.slice(i, i + IDS_PER_FILTER), limit });
+	await collect(relays, filters, {
+		prefix: "glub-ni",
+		timeoutMs,
+		graceMs: GRACE_MS,
+		onEvent(ev) {
+			if (byId.has(ev.id) || !INTERACTION_KINDS.includes(ev.kind) || !genuine(ev)) return false;
+			byId.set(ev.id, ev);
+			return true;
+		},
 	});
+	return [...byId.values()];
 }
 
 // One person's back catalogue: the same fetch with a filter of one.

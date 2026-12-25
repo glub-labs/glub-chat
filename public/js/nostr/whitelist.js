@@ -70,6 +70,9 @@ let server = new Set();
 let serverAt = 0;
 
 const clean = (pubkey) => {
+	// nearly every caller holds a key that is clean already, and this is asked several
+	// times for every message in the buffer
+	if (typeof pubkey === "string" && pubkey.length === 64 && (local.has(pubkey) || server.has(pubkey))) return pubkey;
 	const s = String(pubkey || "").trim().toLowerCase();
 	return HEX64.test(s) ? s : "";
 };

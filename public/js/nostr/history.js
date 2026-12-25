@@ -6,7 +6,7 @@
 // says what an event IS; app.js draws the page and merges the two.
 
 import { verifyEvent } from "./protocol.js";
-import { openPool } from "./authorNotes.js";
+import { collect } from "./sockets.js";
 import { decodeSide } from "./sidechannel.js";
 
 const FETCH_TIMEOUT_MS = 7000;
@@ -21,47 +21,28 @@ const WIRE_REACT_RE = /^\[react:([^:\]\s]{1,16}):(.+)\]$/u;
 
 // One page of a person's events from `relays`, older than `until` (unix seconds; 0 for
 // the newest), signature-checked and theirs. -> [event]
-export function fetchAuthorPage(pubkey, { relays = [], until = 0, limit = HISTORY_PAGE, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
-	return new Promise((resolve) => {
-		const pk = String(pubkey || "").toLowerCase();
-		if (!/^[0-9a-f]{64}$/.test(pk) || !relays.length) return resolve([]);
-		const sub = "glub-hist-" + Math.random().toString(36).slice(2, 8);
-		const filter = { authors: [pk], kinds: HISTORY_KINDS, limit };
-		if (until > 0) filter.until = until - 1;
-		const byId = new Map();
-		let opened = 0;
-		let eosed = 0;
-		let done = false;
-		let grace = null;
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(grace);
-			clearTimeout(hard);
-			close();
-			resolve([...byId.values()]);
-		};
-		const req = JSON.stringify(["REQ", sub, filter]);
-		const close = openPool(relays, {
-			onOpen: (ws) => {
-				opened++;
-				ws.send(req);
-			},
-			onFrame: ([type, sid, ev]) => {
-				if (sid !== sub) return;
-				if (type === "EOSE") {
-					if (++eosed >= opened) return void finish();
-					if (!grace) grace = setTimeout(finish, GRACE_MS);
-					return;
-				}
-				if (type !== "EVENT" || !ev?.id || byId.has(ev.id) || String(ev.pubkey).toLowerCase() !== pk) return;
-				try {
-					if (verifyEvent(ev)) byId.set(ev.id, ev);
-				} catch {}
-			},
-		});
-		const hard = setTimeout(finish, timeoutMs);
+export async function fetchAuthorPage(pubkey, { relays = [], until = 0, limit = HISTORY_PAGE, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+	const pk = String(pubkey || "").toLowerCase();
+	if (!/^[0-9a-f]{64}$/.test(pk) || !relays.length) return [];
+	const filter = { authors: [pk], kinds: HISTORY_KINDS, limit };
+	if (until > 0) filter.until = until - 1;
+	const byId = new Map();
+	await collect(relays, [filter], {
+		prefix: "glub-hist",
+		timeoutMs,
+		graceMs: GRACE_MS,
+		onEvent(ev) {
+			if (byId.has(ev.id) || String(ev.pubkey).toLowerCase() !== pk) return false;
+			try {
+				if (!verifyEvent(ev)) return false;
+			} catch {
+				return false;
+			}
+			byId.set(ev.id, ev);
+			return true;
+		},
 	});
+	return [...byId.values()];
 }
 
 // What an event is, for a row: { kind, where, text, emoji } - `kind` is one of

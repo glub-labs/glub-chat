@@ -876,8 +876,17 @@ const stripInvisible = (s) => s.replace(INVISIBLE_RE, "");
 const seen = new Set();
 const asciiTerms = [];
 const otherTerms = [];
-let ASCII_RE = null;
+const PLAIN_WORD = /^[a-z0-9]+$/;
+let plainWords = new Set();
+let ASCII_RE = null; // the ascii terms that are not one plain word
 let OTHER_RE = null;
+
+// does lowercased, folded text hold a listed ascii term?
+function hitsAscii(s) {
+	const words = s.match(/[a-z0-9]+/g);
+	if (words) for (const w of words) if (plainWords.has(w)) return true;
+	return !!ASCII_RE && ASCII_RE.test(s);
+}
 
 // One ascii term's pattern, with a word boundary on each END THAT HAS ONE.
 //
@@ -905,7 +914,15 @@ function compile() {
 	// ascii: alternation of per-term patterns, each fenced where it has a word edge
 	// (an ASCII-safe word boundary that also works for terms containing symbols like
 	// "8=D" or "sh|t", and now for ones that BEGIN or END with one).
-	ASCII_RE = asciiTerms.length ? new RegExp(asciiTerms.map(asciiPattern).join("|")) : null;
+	//
+	// A term that is one plain word needs no pattern at all: fenced on both sides, it can
+	// only ever match a whole run of letters and digits, so those are looked up in a set
+	// (see hitsAscii). That is nearly the whole list, and as one alternation it was tried
+	// term by term at every position of every message - the largest single cost of
+	// opening the app on a phone.
+	plainWords = new Set(asciiTerms.filter((t) => PLAIN_WORD.test(t)));
+	const rest = asciiTerms.filter((t) => !PLAIN_WORD.test(t));
+	ASCII_RE = rest.length ? new RegExp(rest.map(asciiPattern).join("|")) : null;
 	// non-ascii: plain substring alternation (CJK/Cyrillic have no ascii boundaries)
 	OTHER_RE = otherTerms.length ? new RegExp(otherTerms.map(escapeRe).join("|")) : null;
 }
@@ -1151,10 +1168,10 @@ export function isProfane(text) {
 	if (!s) return false;
 	if (OTHER_RE && OTHER_RE.test(stripInvisible(s))) return true;
 	const folded = censorSkeleton(s);
-	if (ASCII_RE && ASCII_RE.test(folded)) return true;
+	if (hitsAscii(folded)) return true;
 	// ...and the third form, which is not built at all for text nobody broke up
 	const plain = deobfuscate(folded);
-	return Boolean(plain !== null && ASCII_RE && ASCII_RE.test(plain));
+	return plain !== null && hitsAscii(plain);
 }
 
 // How many terms are live, INCLUDING anything added since load - a count taken from

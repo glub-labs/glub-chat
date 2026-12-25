@@ -66,7 +66,7 @@ import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
 import { createGuildClient, pickGuildRelays, deriveGuild, normalizeGuildName, serializeGuild, deserializeGuild } from "./nostr/guild.js";
 import { uploadToBlossom, uploadReason, UPLOAD_MAX_BYTES, UPLOAD_MAX_MB } from "./nostr/blossom.js";
-import { PROFILE_RELAYS, profileRelayUrls, openPool as openRelaySet } from "./nostr/profileEdit.js";
+import { profileRelayUrls } from "./nostr/profileEdit.js";
 import {
 	setBlockedRelays, isRelayBlocked, blockedRelays, withoutBlockedRelays, relayKey,
 	addLocalRelayBlock, removeLocalRelayBlock, setLocalBlockedRelays, localBlockedRelays, isRelayBlockedLocally,
@@ -273,9 +273,10 @@ import {
 } from "./core/reaction-store.js";
 import { WIRE_PENDING_MAX, WIRE_REACT_MAX, WIRE_REACT_RE, parseWireReaction, wireMatches, wireOn, wirePending, wireToggles } from "./core/wire-reactions.js";
 import { profileChanged, profileFromApi, profileFromRelays } from "./core/profile-fetch.js";
+import { keepFeed, keptFeed, keepProfiles, loadKeptProfiles, stopKeeping } from "./core/keep.js";
 import { imageSizeAttrs, imageSizes, rememberImageSize } from "./core/image-sizes.js";
 import { scanOverlayText, syncScanForStream } from "./ui/scan-watch.js";
-import { noteVideoPoster, posterByVideo, renderAudioPreviews, setHtmlKeepingMedia, videoPlayerHtml } from "./ui/media-html.js";
+import { noteVideoPoster, posterByVideo, renderAudioPreviews, patchRows, setHtmlKeepingMedia, videoPlayerHtml } from "./ui/media-html.js";
 import { payChipHtml, paymentTokens } from "./core/payment-text.js";
 import { acceptedDms, deletedDms, saveAcceptedDms, saveDeletedDms } from "./core/dm-lists.js";
 import { allowOnDisk, ephemeralName, isEphemeralDm, keepOffDisk, onEphemeralChange, readIds, rememberName, rememberRead, setEphemeralDm, wasRead } from "./core/dm-ephemeral.js";
@@ -554,7 +555,8 @@ const STORAGE_CONTACTS_KEY = "glub_contacts";
 let contactTags = []; // our kind-3's tags, exactly as the relays gave them
 let contactContent = ""; // ...and its content (a legacy relay blob for some clients)
 let contactsUpdated = 0; // created_at of the list we hold
-let contactsLoaded = false; // has a relay actually answered us? gates every write
+let contactsLoaded = false; // has a relay actually answered us?
+let contactsSure = false; // ...and was it the full set of relays, not the background two? gates every write
 const contactSet = new Set(); // derived: lowercased pubkeys, for the hot path
 
 // Names we would recognise, and who they belong to. This is what makes an imposter
@@ -816,6 +818,7 @@ function loadContacts({ force = false, background = false } = {}) {
 			if (identity.pk.toLowerCase() !== forPk) return;
 			if (!res.reachedRelays) return; // nobody answered; keep the cache, stay unloaded
 			contactsLoaded = true;
+			if (!background) contactsSure = true;
 			// An older answer than the cache means a relay is behind, not that we lost
 			// follows - keep whichever is newer, exactly as a relay would.
 			if (res.updated >= contactsUpdated) {
@@ -846,9 +849,9 @@ async function setAdded(pubkey, add) {
 	if (!FOLLOW.isPubkey(pk)) return { ok: false, reason: "badkey" };
 	if (pk === identity.pk.toLowerCase()) return { ok: false, reason: "self" };
 
-	if (!contactsLoaded) {
-		await loadContacts();
-		if (!contactsLoaded) {
+	if (!contactsSure) {
+		await loadContacts({ force: true });
+		if (!contactsSure) {
 			// Said HERE rather than at the button, because it is a fact about the
 			// system and not about the tap: any caller that gets refused deserves to
 			// know why, and silence would read as the click not registering.
@@ -1720,6 +1723,7 @@ function revalidateProfile(pubkey, { force = false } = {}) {
 			const changed = profileChanged(profileCache.get(pubkey), profile);
 			profileCache.set(pubkey, profile);
 			profileFetchedAt.set(pubkey, Date.now());
+			keepProfiles();
 			// A resolved profile can be the moment we learn what somebody we added is
 			// CALLED - and until we know that, nobody wearing their name looks wrong.
 			// So the name index is rebuilt here, and only when it was one of ours.
@@ -2047,7 +2051,7 @@ function repaintRefs(match) {
 		if (e.el && !e.system && match(e.text || "")) rerenderEntryEl(e);
 	}
 	if (activeDmPubkey && dmGate.classList.contains("show")) renderDmThread();
-	if (notesGate.classList.contains("show")) renderNotes();
+	renderNotesSoon();
 }
 
 function repaintQuote(id) {
@@ -3468,7 +3472,7 @@ function repaintLinkPreview(url) {
 		if (e.el && !e.system && previewUrls(e.text || "").includes(url)) rerenderEntryEl(e);
 	}
 	if (activeDmPubkey && dmGate.classList.contains("show")) renderDmThread();
-	if (notesGate.classList.contains("show")) renderNotes();
+	renderNotesSoon();
 }
 
 function renderVideoPreviews(entry) {
@@ -4095,14 +4099,10 @@ function keepWlHistory(ev) {
 // source relay, so the geofilter has nothing to judge.
 function restoreWlHistory() {
 	const evs = [...wlHistory.values()].sort((x, y) => x.created_at - y.created_at);
-	for (const ev of evs) {
-		if (!isWhitelisted(ev.pubkey) || seen.has(ev.id)) continue;
-		let ok = false;
-		try {
-			ok = verifyEvent(ev);
-		} catch {}
-		if (ok) ingestEvent(ev, false, "");
-	}
+	return replay(evs, (ev) => {
+		if (!isWhitelisted(ev.pubkey) || seen.has(ev.id)) return;
+		if (verifyEvent(ev)) ingestEvent(ev, false, "");
+	});
 }
 
 // Enforce both caps. The everyday bucket gives up its oldest line - one the current view
@@ -4116,8 +4116,9 @@ function trimBuffer(arrival) {
 	// (see below). A guild is its own room; chrome with no room shares "".
 	const roomOf = (e) => (e.guild ? "g:" + e.guild : e.geo || "");
 	const perRoom = new Map();
+	const inWl = new Set(); // asked once a line, not again for every line that goes
 	for (const e of entries) {
-		if (entryInWlBucket(e)) wl++;
+		if (entryInWlBucket(e)) wl++, inWl.add(e);
 		else if (e !== arrival) perRoom.set(roomOf(e), (perRoom.get(roomOf(e)) || 0) + 1);
 	}
 	let rest = entries.length - wl;
@@ -4150,7 +4151,7 @@ function trimBuffer(arrival) {
 		let firstInBucket = -1;
 		for (let i = 0; i < entries.length; i++) {
 			const e = entries[i];
-			if (e === arrival || entryInWlBucket(e) !== fromWl) continue;
+			if (e === arrival || inWl.has(e) !== fromWl) continue;
 			if (loudest !== null && roomOf(e) !== loudest) continue;
 			if (firstInBucket === -1) firstInBucket = i;
 			if (!e.el) {
@@ -4214,7 +4215,7 @@ function insertEntry(entry) {
 	// and spill as fast as it likes and never take one of them with it. The only thing
 	// that pushes a whitelisted line out is newer whitelisted lines. See wlHistory below
 	// for the half of this that survives a reload.
-	const holdBuffer = !autoScroll && entries.length < (MAX_LINES + WL_LINES) * 2;
+	const holdBuffer = (!autoScroll || replaying > 0) && entries.length < (MAX_LINES + WL_LINES) * 2;
 	if (!holdBuffer) trimBuffer(entry);
 
 	// the moment a cluster crosses into broadcast-spam territory, pull its already-
@@ -5935,6 +5936,7 @@ async function openProfileCard(pubkey) {
 // module.
 const FEED_AUTHORS_MAX = 500; // 5 filters of 100; past this the list is truncated, not sampled
 const FEED_PAGE = 40; // notes on the first page of a feed
+const FEED_PROFILE_FRESH_MS = 12 * 3600_000; // a name kept from an earlier visit is looked up again after this
 const FEED_PROFILE_FETCH = 40; // authors whose names are looked up so the rows read as people
 const followsCache = new Map(); // pubkey -> string[] of pubkeys they follow
 let followFeedToken = 0;
@@ -5978,7 +5980,9 @@ async function lookUpFollowFeed(pubkey) {
 	// ago. Not cached for the same reason: it changes under you.
 	let follows;
 	if (isSelf) {
-		await loadContacts();
+		// the copy kept here opens it at once, and is checked behind it
+		const reading = loadContacts();
+		if (!contactTags.length) await reading;
 		follows = FOLLOW.followsFrom(contactTags).map((f) => f.pubkey);
 	} else {
 		follows = followsCache.get(pk);
@@ -6028,7 +6032,12 @@ async function openFollowFeed({ reuse = false, source = null } = {}) {
 		closeUsers();
 	}
 
-	authorNotesView = { state: "loading", notes: [], pubkey: "", authors, paging: false, done: false, misses: 0, own: pubkey.toLowerCase() === identity.pk.toLowerCase(), live: true, page: FEED_PAGE }; // live: kept current while open, see features/feed-live.js
+	// live: kept current while open, see features/feed-live.js
+	const own = pubkey.toLowerCase() === identity.pk.toLowerCase();
+	const view = (reuse && authorNotesView?.own && authorNotesView) || { state: "loading", notes: [], pubkey: "", paging: false, misses: 0, own };
+	Object.assign(view, { authors, done: false, live: true, page: FEED_PAGE });
+	if (own) view.mode = ownFeedMode();
+	authorNotesView = view;
 	notesGeo = "";
 	toggleNotesMenu(false);
 	notesPanel.classList.add("authorMode");
@@ -6036,38 +6045,57 @@ async function openFollowFeed({ reuse = false, source = null } = {}) {
 	const name = (who || "").trim() || t("profile.someone");
 	notesTitle.innerHTML = feedTitleHtml(name, pubkey);
 	notesGate.classList.add("show");
+	// your own feed starts from where it was left; feed-live.js catches it up from there
+	if (view.notes.length) {
+		view.lapsed = true;
+		renderNotes();
+		return;
+	}
 	renderNotes();
 
-	const view = authorNotesView;
+	// drawn as soon as one relay has answered; the others fill it in
+	const show = (notes) => {
+		const held = new Set(notes.map((n) => n.id));
+		const floor = notes.length >= FEED_PAGE && view.notes.length <= FEED_PAGE ? notes[notes.length - 1].createdAt : 0;
+		const first = view.state === "loading";
+		view.notes = notes.concat(view.notes.filter((n) => !held.has(n.id) && n.createdAt >= floor)).sort((a, b) => b.createdAt - a.createdAt);
+		view.state = "ready";
+		if (authorNotesView !== view) return; // filled in all the same: [BACK] may return to it
+		if (first) renderNotes();
+		else renderNotesSoon();
+		fetchFeedProfiles(view, view.notes);
+	};
 	let notes = [];
 	try {
-		notes = await fetchNotesByAuthors(authors, {
-			relays: authorNotesRelays(),
-			selfPubkey: identity.pk,
-			limit: FEED_PAGE,
-		});
-	} catch {
-		notes = [];
-	}
-	// filled in even if another sheet is up by now: [BACK] may return to this one
-	view.state = "ready";
-	view.notes = notes;
-	if (authorNotesView !== view) return; // closed, or another sheet opened
-	renderNotes();
+		notes = await fetchNotesByAuthors(authors, { relays: authorNotesRelays(), selfPubkey: identity.pk, limit: FEED_PAGE, onPartial: show });
+	} catch {}
+	show(notes);
+	keepOwnFeed(view);
+}
 
-	// The rows name their authors, and most of these people have never typed a word
-	// in this client - so their names are fetched and the list repainted as they
-	// land, the same way the favorites list fills in.
-	if (profilesActive()) {
-		const seen = [];
-		for (const n of notes) if (!seen.includes(n.pubkey)) seen.push(n.pubkey);
-		for (const pk of seen.slice(0, FEED_PROFILE_FETCH)) {
-			if (profileCache.has(pk)) continue;
-			fetchProfile(pk).then(() => {
-				if (authorNotesView !== view) return;
-				renderNotes();
-			});
-		}
+// The first page of your own feed, kept on this device for the next time it is opened.
+function keepOwnFeed(view = authorNotesView) {
+	if (!view?.own || !view.mode || !view.live || !view.notes.length) return;
+	const page = view.notes.slice(0, FEED_PAGE);
+	const quotes = new Set();
+	for (const n of page) {
+		if (n.replyTo?.id) quotes.add(n.replyTo.id);
+		for (const f of findRefs(n.content || "")) if (f.ref.type === "event") quotes.add(f.ref.id);
+	}
+	const raws = [...quotes].map((id) => quotedNotes.get(id)?.raw).filter(Boolean);
+	keepFeed(view.mode, identity.pk, page.map((n) => n.raw).filter(Boolean), raws);
+}
+document.addEventListener("visibilitychange", () => document.hidden && keepOwnFeed());
+
+function keptOwnFeed() {
+	const { events, quotes } = keptFeed(ownFeedMode(), identity.pk);
+	const now = Date.now() / 1000;
+	const note = (ev) => noteFromEvent(ev, { geohash: geohashOf(ev), mine: ev.pubkey === identity.pk });
+	try {
+		for (const ev of quotes) if (!quotedNotes.has(ev.id)) quotedNotes.set(ev.id, note(ev));
+		return events.map(note).filter((n) => !isForgotten(n.id) && (!n.expiresAt || n.expiresAt > now));
+	} catch {
+		return [];
 	}
 }
 
@@ -6105,8 +6133,8 @@ function searchRelaysFor({ text }) {
 	return text ? sea : [...new Set([...authorNotesRelays(), ...sea])];
 }
 
-function fetchSearchPage(search, until = 0) {
-	return fetchNotesBySearch(search, { relays: searchRelaysFor(search), selfPubkey: identity.pk, limit: FEED_PAGE, until });
+function fetchSearchPage(search, until = 0, onPartial) {
+	return fetchNotesBySearch(search, { relays: searchRelaysFor(search), selfPubkey: identity.pk, limit: FEED_PAGE, until, onPartial });
 }
 
 // `replace`: a search typed from a search's own results takes that feed's place rather
@@ -6143,10 +6171,17 @@ async function openSearchFeed(q, { replace = false } = {}) {
 	const view = authorNotesView;
 	let notes = [];
 	try {
-		notes = await fetchSearchPage(view.search);
+		notes = await fetchSearchPage(view.search, 0, (some) => {
+			if (authorNotesView !== view || view.state !== "loading") return;
+			view.state = "ready"; // the first relay's answer, while the rest are on their way
+			view.notes = some;
+			renderNotes();
+			fetchFeedProfiles(view, some);
+		});
 	} catch {
 		notes = [];
 	}
+	if (view.notes.length > notes.length) notes = view.notes; // it was scrolled on from meanwhile
 	view.state = "ready"; // as in openFollowFeed: [BACK] may return to it
 	view.notes = notes;
 	if (authorNotesView !== view) return;
@@ -6166,9 +6201,9 @@ function fetchFeedProfiles(view, notes) {
 	const seen = [];
 	for (const n of notes) if (!seen.includes(n.pubkey)) seen.push(n.pubkey);
 	for (const pk of seen.slice(0, FEED_PROFILE_FETCH)) {
-		if (profileCache.has(pk)) continue;
+		if (profileCache.has(pk) && Date.now() - (profileFetchedAt.get(pk) || 0) < FEED_PROFILE_FRESH_MS) continue;
 		fetchProfile(pk).then(() => {
-			if (authorNotesView === view) renderNotes();
+			if (authorNotesView === view) renderNotesSoon();
 		});
 	}
 }
@@ -6408,7 +6443,13 @@ function renderAddedList() {
 // and a slow or dropped connection produces exactly the same empty answer as a
 // person who has never posted. The reader is the only one who knows which it
 // probably was - so the label stays put and hands them the retry.
-const AUTHOR_NOTES_RELAYS = 14;
+const AUTHOR_NOTES_RELAYS = 12;
+// Where people's posts are, fullest first: measured over 245 people's posts, these held
+// every one that could be found on any of the 45 relays those people say they use.
+const NOTE_RELAYS = [
+	"wss://nos.lol", "wss://relay.primal.net", "wss://relay.ditto.pub", "wss://relay.damus.io",
+	"wss://relay.snort.social", "wss://offchain.pub", "wss://nostr.mom",
+];
 let authorNotesToken = 0; // guards against a slow lookup landing on a later card
 let authorNotesFound = []; // the notes the button would open
 
@@ -6451,7 +6492,7 @@ function ensureAuthorInteractions(view) {
 	fetchNoteInteractions(fresh.map((n) => n.id), { relays: interactionRelays(fresh) }).then((events) => {
 		if (authorNotesView !== view || !events.length) return;
 		ingestAuthorEvents(view, events);
-		renderNotes();
+		renderNotesSoon();
 	});
 }
 
@@ -6594,10 +6635,10 @@ async function postAuthorReply({ content, media, replyTo, cell, expiresInSecs })
 function authorNotesRelays() {
 	const out = [];
 	const seenUrl = new Set();
-	// allRelays is already filtered; PROFILE_RELAYS is a hardcoded set that was never
+	// allRelays is already filtered; NOTE_RELAYS is a hardcoded set that was never
 	// filtered by anything, so it is asked here - a blocked relay is blocked everywhere
 	// or it is not blocked.
-	for (const url of [...PROFILE_RELAYS, ...allRelays.map((r) => r.url)].filter((u) => !isRelayBlocked(u))) {
+	for (const url of [...NOTE_RELAYS, ...allRelays.map((r) => r.url)].filter((u) => !isRelayBlocked(u))) {
 		const u = String(url || "");
 		if (!u || seenUrl.has(u)) continue;
 		seenUrl.add(u);
@@ -7491,8 +7532,7 @@ async function openCacheLogs() {
 		for (const pk of seen.slice(0, 20)) {
 			if (profileCache.has(pk)) continue;
 			fetchProfile(pk).then(() => {
-				if (authorNotesView !== view) return;
-				renderNotes();
+				if (authorNotesView === view) renderNotesSoon();
 			});
 		}
 	}
@@ -8275,7 +8315,7 @@ function ensureNotesClient() {
 			getIdentity: () => identity,
 			onExpired: markNoteGone,
 			getRelays: geoRelaysFor,
-			onChange: renderNotes,
+			onChange: () => renderNotesSoon(),
 			assist: notesAssistBridge,
 		});
 	}
@@ -8345,6 +8385,7 @@ function closeNotes() {
 	notesPanel.classList.remove("threadMode");
 	cancelNoteReply();
 	toggleNotesMenu(false);
+	keepOwnFeed();
 	authorNotesView = null;
 	notesPanel.classList.remove("authorMode");
 	if (notesClient) notesClient.close();
@@ -8517,7 +8558,7 @@ let authorNotesView = null; // { state, notes, pubkey, paging, done } while show
 // had the rest of it silently missing with no way to ask for more. Now the open
 // takes a page and reaching the end takes another.
 const AUTHOR_NOTES_PAGE = 30; // notes per fetch
-const AUTHOR_NOTES_TRIGGER_PX = 220; // how close to the bottom starts the next page
+const AUTHOR_NOTES_TRIGGER_PX = 1600; // how close to the bottom starts the next page: a few screens, so it is there first
 const AUTHOR_NOTES_MISSES_TO_END = 2; // pages that added nothing before we call it done
 
 // Ask for the page behind the oldest note on screen.
@@ -8548,7 +8589,7 @@ async function loadOlderAuthorNotes() {
 
 	const gen = view.gen;
 	view.paging = true;
-	renderNotes();
+	renderNotesSoon();
 
 	let page = [];
 	try {
@@ -8574,13 +8615,13 @@ async function loadOlderAuthorNotes() {
 	if (!fresh.length) {
 		if (++view.misses < AUTHOR_NOTES_MISSES_TO_END) return loadOlderAuthorNotes(); // the one retry
 		view.done = true;
-		renderNotes();
+		renderNotesSoon();
 		return;
 	}
 	view.misses = 0;
 	view.notes = view.notes.concat(fresh).sort((a, b) => b.createdAt - a.createdAt);
-	renderNotes();
-	if (view.search) fetchFeedProfiles(view, fresh);
+	renderNotesSoon();
+	if (view.search || view.authors) fetchFeedProfiles(view, fresh);
 }
 
 // Withdraw one of your own notes from the author view.
@@ -8715,6 +8756,11 @@ async function openFeedFor(pubkey) {
 async function openMenuFeed({ push = true } = {}) {
 	openEmptyFeed(null, { loading: true, push });
 	const pending = authorNotesView;
+	pending.notes = keptOwnFeed();
+	if (pending.notes.length) {
+		pending.state = "ready";
+		renderNotes();
+	}
 	if (ownFeedMode() === "explore") {
 		const follows = await exploreFeedAuthors();
 		if (authorNotesView !== pending) return;
@@ -8734,6 +8780,7 @@ async function openMenuFeed({ push = true } = {}) {
 	if (status === "ok") return void openFollowFeed({ reuse: true });
 	pending.state = "ready";
 	pending.done = true;
+	if (status !== "unreachable") pending.notes = []; // following nobody any more
 	pending.emptyKey = status === "unreachable" ? "notes.feed_unreachable" : "notes.feed_none";
 	renderNotes();
 }
@@ -8917,9 +8964,7 @@ function noteReplyHtml(n, hints) {
 // Tapping one adds yours or takes it back. An author's page has no reaction
 // subscription, so it draws none rather than a misleading empty row.
 // a reaction confirmed (or a new one queued): the faded pill catches up
-noteOutbox.onChange(() => {
-	if (notesGate.classList.contains("show")) renderNotes();
-});
+noteOutbox.onChange(() => renderNotesSoon());
 
 function noteReactionRowHtml(n) {
 	const src = noteReactions();
@@ -9231,7 +9276,56 @@ notesGate.querySelector(".usersHeader").addEventListener("click", (e) => {
 	notesSearch.classList.remove("tucked");
 });
 
-function renderNotes(snapshot) {
+// Something arrived - a name, a quote, a reaction, a page of older posts. Forty of these
+// land in the second after a feed opens, and each used to redraw all of it: they are
+// gathered, and drawn without disturbing a list that is being scrolled.
+const NOTES_SOON_MS = 150;
+let notesSoon = 0;
+let notesDrawnAt = 0;
+function renderNotesSoon() {
+	if (notesSoon) return;
+	const wait = notesScrollInFlight() ? NOTES_SOON_MS * 3 : NOTES_SOON_MS;
+	notesSoon = setTimeout(() => {
+		notesSoon = 0;
+		if (notesGate.classList.contains("show")) renderNotes(null, { gently: true });
+	}, Math.max(16, notesDrawnAt + wait - Date.now()));
+}
+
+// Put the rows on screen. While a finger or a flick is moving the list, a gentle drawing
+// only touches what is below the screen; the rest waits until it has come to rest. A
+// change above the reader moves them, and iOS cannot be corrected mid-flick.
+function drawNoteRows(rows, gently) {
+	if (gently && notesScrollInFlight()) {
+		const bottom = notesList.getBoundingClientRect().bottom;
+		let last = notesList.lastElementChild;
+		while (last && !(last.dataset.noteId && last.getBoundingClientRect().top < bottom)) last = last.previousElementSibling;
+		if (last) patchRows(notesList, rows, { after: last.dataset.noteId });
+		whenNotesRest(() => renderNotesSoon());
+		return;
+	}
+	captureNotesAnchor();
+	// the browser's own anchoring stands aside, or the two corrections add up
+	notesList.style.overflowAnchor = "none";
+	patchRows(notesList, rows);
+	restoreNotesAnchor();
+	notesList.style.overflowAnchor = "";
+}
+
+let notesRest = null; // what to do once the list is still
+function whenNotesRest(fn) {
+	if (notesRest) return void notesRest.add(fn);
+	notesRest = new Set([fn]);
+	const look = () => {
+		if (notesScrollInFlight()) return void setTimeout(look, 60);
+		const due = notesRest;
+		notesRest = null;
+		for (const f of due) f();
+	};
+	setTimeout(look, 60);
+}
+
+function renderNotes(snapshot, { gently = false } = {}) {
+	notesDrawnAt = Date.now();
 	syncFeedMode(); // the following / explore row: your own feed only
 	syncFeedLive();
 	syncNotesSearch();
@@ -9253,7 +9347,7 @@ function renderNotes(snapshot) {
 	// there are seven of them, so the reset lives here where the view can be compared
 	// against the one that was drawn before rather than being remembered at each door.
 	const viewKey = authorNotesView
-		? `a:${authorNotesView.pubkey || ""}:${(authorNotesView.authors || []).join(",")}:${authorNotesView.cacheAddress || ""}:${authorNotesView.search ? authorNotesView.search.query : ""}`
+		? authorNotesView.own ? `a:own:${authorNotesView.mode || ownFeedMode()}` : `a:${authorNotesView.pubkey || ""}:${(authorNotesView.authors || []).join(",")}:${authorNotesView.cacheAddress || ""}:${authorNotesView.search ? authorNotesView.search.query : ""}`
 		: `g:${notesGeo || ""}:${notesThread ? notesThread.rootId : ""}`;
 	if (viewKey !== lastNotesViewKey) {
 		lastNotesViewKey = viewKey;
@@ -9299,18 +9393,15 @@ function renderNotes(snapshot) {
 		// a root this sheet does not hold (an older note, or one from a cell the sheet
 		// does not cover) is looked up the way a parent card is, and drawn as one
 		const hint = replies.find((r) => r.replyTo && r.replyTo.relay)?.replyTo.relay || notesThread.relay || "";
-		let html = root
-			? noteRowHtml(root)
-			: `<div class="noteItem noteRootMissing">` +
+		const rows = [];
+		if (root) rows.push({ key: rootId, html: noteRowHtml(root) });
+		else rows.push({ key: "~root", html: `<div class="noteItem noteRootMissing">` +
 				noteReplyHtml({ replyTo: { id: rootId, root: rootId, relay: hint } }, new Map()) +
-				`</div>`;
-		html += `<div class="usersBarrier notesBarrier">${escapeHtml(t(replies.length === 1 ? "notes.replies_one" : "notes.replies_n", { n: replies.length }))}</div>`;
-		html += replies.length
-			? replies.map((r) => noteRowHtml(r, { thread: rootId })).join("")
-			: `<div class="notesStatus">${escapeHtml(t("notes.thread_empty"))}</div>`;
-		captureNotesAnchor();
-		setHtmlKeepingMedia(notesList, html);
-		restoreNotesAnchor();
+				`</div>` });
+		rows.push({ key: "~count", html: `<div class="usersBarrier notesBarrier">${escapeHtml(t(replies.length === 1 ? "notes.replies_one" : "notes.replies_n", { n: replies.length }))}</div>` });
+		for (const r of replies) rows.push({ key: r.id, html: noteRowHtml(r, { thread: rootId }) });
+		if (!replies.length) rows.push({ key: "~empty", html: `<div class="notesStatus">${escapeHtml(t("notes.thread_empty"))}</div>` });
+		drawNoteRows(rows, gently);
 		return;
 	}
 	if (!notes.length && searching && (snap.notes || []).length) {
@@ -9361,28 +9452,22 @@ function renderNotes(snapshot) {
 			else rows.push(n);
 		}
 	}
-	const row = (n) => noteRowHtml(n, { replies: replyCount.get(n.id) || 0 });
+	const row = (n) => ({ key: n.id, html: noteRowHtml(n, { replies: replyCount.get(n.id) || 0 }) });
 	const local = [];
 	const nearby = [];
 	for (const n of rows) (authorNotesView || n.geohash === notesGeo ? local : nearby).push(n);
-	let html = local.map(row).join("");
+	const drawn = local.map(row);
 	if (nearby.length) {
-		html +=
-			`<div class="usersBarrier notesBarrier">${escapeHtml(t("notes.nearby"))}</div>` +
-			nearby.map(row).join("");
+		drawn.push({ key: "~nearby", html: `<div class="usersBarrier notesBarrier">${escapeHtml(t("notes.nearby"))}</div>` });
+		drawn.push(...nearby.map(row));
 	}
 	// The older end of an author view, in the list rather than floating over it. A
 	// guild's pager puts its hint under the topbar because it pages UPWARD into
 	// content the reader is about to scroll through; this pages downward, so the
 	// foot of the list is where the reader is already looking.
-	if (authorNotesView) html += authorNotesFootHtml();
-	// The rebuild is what loses the reader's place, so it is bracketed: where were we
-	// before the wipe, and put us back after it. Unconditional - unlike the media
-	// correction below - because no browser can anchor across an innerHTML that
-	// destroys the node it was anchored to.
-	captureNotesAnchor();
-	setHtmlKeepingMedia(notesList, html);
-	restoreNotesAnchor();
+	const foot = authorNotesView ? authorNotesFootHtml() : "";
+	if (foot) drawn.push({ key: "~foot", html: foot });
+	drawNoteRows(drawn, gently);
 	scheduleNoteZaps((snap.notes || []).filter((n) => !justArrived(n.id)));
 }
 
@@ -9469,7 +9554,7 @@ function scheduleNoteZaps(notes) {
 			noteZaps.set(z.noteId, cur);
 			changed = true;
 		}
-		if (changed && notesGate.classList.contains("show")) renderNotes();
+		if (changed) renderNotesSoon();
 	}, 400);
 }
 
@@ -9643,7 +9728,9 @@ async function renderProfileZaps(pubkey) {
 const notesAnchor = { id: "", offset: 0 };
 let lastNotesViewKey = ""; // which sheet the list is currently showing; see renderNotes
 let notesLastScrollAt = 0;
-const notesScrollInFlight = () => Date.now() - notesLastScrollAt < SCROLL_SETTLE_MS;
+const NOTES_SETTLE_MS = 220; // long enough that a busy moment is not taken for the end of a flick
+let notesTouch = 0; // when a finger went down, while it is
+const notesScrollInFlight = () => (notesTouch && Date.now() - notesTouch < 10_000) || Date.now() - notesLastScrollAt < NOTES_SETTLE_MS;
 
 // The topmost row still touching the view, and how far above the fold it starts.
 //
@@ -9657,15 +9744,18 @@ function captureNotesAnchor() {
 		return;
 	}
 	const viewTop = notesList.getBoundingClientRect().top;
-	for (const el of notesList.querySelectorAll("[data-note-id]")) {
-		const rect = el.getBoundingClientRect();
-		if (rect.bottom > viewTop) {
-			notesAnchor.id = el.getAttribute("data-note-id") || "";
-			notesAnchor.offset = rect.top - viewTop;
-			return;
-		}
+	// the rows are in order down the page, so the first one still showing is found by halves
+	const rows = notesList.children;
+	let lo = 0;
+	let hi = rows.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (rows[mid].getBoundingClientRect().bottom > viewTop) hi = mid;
+		else lo = mid + 1;
 	}
-	notesAnchor.id = "";
+	while (rows[lo] && !rows[lo].dataset.noteId) lo++;
+	notesAnchor.id = rows[lo]?.dataset.noteId || "";
+	if (rows[lo]) notesAnchor.offset = rows[lo].getBoundingClientRect().top - viewTop;
 }
 
 function restoreNotesAnchor() {
@@ -9814,7 +9904,7 @@ async function translateTappedNote(ctx = actionContext) {
 	const out = await translateText(ctx.content, {
 		onProgress: (pct) => {
 			state.pct = pct;
-			renderNotes();
+			renderNotesSoon();
 		},
 	});
 	if (out.ok) noteTranslations.set(id, { text: out.text, detected: out.detected });
@@ -13178,6 +13268,7 @@ function walletHeldSats() {
 }
 
 function panic() {
+	stopKeeping(); // nothing kept for the next visit may be written back
 	const anon = randomAnonName();
 	outbox.wipe(); // first: nothing queued may be sent, or written back, after this
 	walletModLoaded?.wipeWallet(); // ...and the wallet: gone, and a claim in flight cannot save it back
@@ -15225,9 +15316,28 @@ notesList.addEventListener("scroll", () => {
 // or more after the finger lands, and a picture finishing inside that gap could still
 // get a write in at the very start of a flick - the worst possible moment. Passive, so
 // the gesture pays nothing for them.
-for (const ev of ["touchstart", "touchmove", "touchend"]) {
-	notesList.addEventListener(ev, () => { notesLastScrollAt = Date.now(); }, { passive: true });
-}
+// A finger resting on the list still holds it, though nothing moves; a tap does not, once
+// it is over, or what the tap does could not keep the reader's place.
+notesList.addEventListener("touchstart", (e) => {
+	notesTouch = Date.now();
+	let moved = false;
+	// on what was touched, not the list: a row redrawn meanwhile takes its events with it
+	const on = e.target;
+	const move = () => {
+		moved = true;
+		notesTouch = notesLastScrollAt = Date.now();
+	};
+	const end = () => {
+		notesTouch = 0;
+		if (moved) notesLastScrollAt = Date.now();
+		on.removeEventListener("touchmove", move);
+		on.removeEventListener("touchend", end);
+		on.removeEventListener("touchcancel", end);
+	};
+	on.addEventListener("touchmove", move, { passive: true });
+	on.addEventListener("touchend", end, { passive: true });
+	on.addEventListener("touchcancel", end, { passive: true });
+}, { passive: true });
 
 // A picture's height is unknown until it loads, so every one is a layout shift waiting
 // to happen. Two separate jobs on the way in, and the order matters:
@@ -15250,10 +15360,17 @@ notesList.addEventListener(
 		const img = e.target;
 		if (img && img.tagName === "IMG" && img.naturalWidth) {
 			rememberImageSize(img.getAttribute("src"), img.naturalWidth, img.naturalHeight);
+			// it keeps its reserved box (see #notesList [data-img-guess] in style.css) until
+			// taking its own shape cannot move a list that is being scrolled
 			if (img.dataset.imgGuess) {
-				delete img.dataset.imgGuess;
-				img.setAttribute("width", img.naturalWidth);
-				img.setAttribute("height", img.naturalHeight);
+				const shape = () => {
+					delete img.dataset.imgGuess;
+					img.setAttribute("width", img.naturalWidth);
+					img.setAttribute("height", img.naturalHeight);
+					if (manualScrollAnchoring) restoreNotesAnchor();
+				};
+				if (notesScrollInFlight() && img.getBoundingClientRect().top < notesList.getBoundingClientRect().bottom) whenNotesRest(shape);
+				else shape();
 			}
 		}
 		if (manualScrollAnchoring) restoreNotesAnchor();
@@ -16312,6 +16429,44 @@ async function refreshAdminStatus({ force = false } = {}) {
 // included - so a compromised api can only withhold reactions, never invent
 // them. `live` false keeps them off the rate buckets: a day of catch-up
 // arriving at once is not a flood.
+// A BACKLOG, A SLICE AT A TIME. Each event costs a signature check and a line, and a
+// couple of thousand of them in one loop held a phone frozen for seconds at launch, taps
+// and all. This hands the page back between slices, so it scrolls and answers while the
+// backlog fills in; live messages may arrive in the middle, which `seen` already covers.
+// The buffer's cap is enforced once at the end instead of after every line.
+const REPLAY_SLICE_MS = 10;
+let replaying = 0;
+const breathe = (() => {
+	// a message, not a timer: timers are held to one a second in a background tab
+	const ch = new MessageChannel();
+	const waiting = [];
+	ch.port1.onmessage = () => waiting.shift()?.();
+	return () => new Promise((resolve) => {
+		waiting.push(resolve);
+		ch.port2.postMessage(0);
+	});
+})();
+async function replay(events, each) {
+	replaying++;
+	try {
+		let from = performance.now();
+		for (const ev of events) {
+			if (performance.now() - from > REPLAY_SLICE_MS) {
+				await breathe();
+				from = performance.now();
+			}
+			try {
+				each(ev);
+			} catch (e) {
+				console.warn("replay", e);
+			}
+		}
+	} finally {
+		replaying--;
+		if (!replaying && autoScroll) trimBuffer(null);
+	}
+}
+
 async function mirrorSideChannel(geo = "") {
 	if (liveSource !== "assist") return;
 	try {
@@ -16323,10 +16478,9 @@ async function mirrorSideChannel(geo = "") {
 		if (!res.ok) return;
 		const data = await res.json();
 		if (!data || !Array.isArray(data.events)) return;
-		for (const ev of data.events) {
-			if (!verifyEvent(ev)) continue;
-			ingestSideEvent(ev, false);
-		}
+		await replay(data.events, (ev) => {
+			if (verifyEvent(ev)) ingestSideEvent(ev, false);
+		});
 	} catch {} // no api reachable: live-only, exactly as before
 }
 
@@ -16337,11 +16491,11 @@ async function mirrorBuffer() {
 		const data = await res.json();
 		if (!Array.isArray(data.events)) return;
 
-		for (const ev of data.events) {
+		await replay(data.events, (ev) => {
 			// historical: a mirrored buffer is a compressed replay, not live traffic
 			const from = takeRelay(ev);
 			if (!seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, false, from);
-		}
+		});
 		// fewer than we asked for => we've mirrored the api's entire buffer, so
 		// mark the start of available history.
 		if (data.events.length < BUFFER_FETCH) showBeginningBarrier(data.events);
@@ -16376,12 +16530,12 @@ async function mirrorChannel(geo) {
 		if (!res.ok) return;
 		const data = await res.json();
 		if (!Array.isArray(data.events)) return;
-		for (const ev of data.events) {
+		await replay(data.events, (ev) => {
 			// historical, like the global mirror: a replay is not live traffic and must
 			// not spend anybody's rate-limit tokens
 			const from = takeRelay(ev);
 			if (!seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, false, from);
-		}
+		});
 		channelMirrored.add(geo);
 		// the reactions belonging to those messages, once the messages are on screen
 		mirrorSideChannel(geo);
@@ -19012,6 +19166,7 @@ function applyIdentity(next) {
 	contactContent = "";
 	contactsUpdated = 0;
 	contactsLoaded = false;
+	contactsSure = false;
 	contactsLoading = null;
 	rebuildContacts();
 	saveCachedContacts(); // the cache is keyed by pubkey; overwrite the old identity's
@@ -21163,7 +21318,10 @@ setInterval(() => {
 }, BOTKEYS_REFRESH_MS);
 
 
+loadKeptProfiles();
 loadCachedContacts();
+// whom your feed is about, looked up before you open it
+setTimeout(() => !MAP_ONLY && ownFeedMode() === "explore" && loadCuratedAuthors(), 3000);
 {
 	let started = false;
 	const readList = () => {

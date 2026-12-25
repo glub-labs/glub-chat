@@ -5691,6 +5691,13 @@ html.fxOff .c4Disc.c4Win {
 	border: 1px solid var(--chrome-border);
 }
 
+/* a feed's picture whose shape is not known yet: a definite box, held after it has loaded
+   until the list is still (see the "load" handler on #notesList in app.js) */
+#notesList .chatImagePreview[data-img-guess] {
+	width: min(100%, 420px);
+	aspect-ratio: 4 / 3;
+}
+
 .chatImagePreviewCensored {
 	filter: blur(18px) brightness(0.55);
 	transform: scale(1.04);
@@ -7851,26 +7858,42 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
    thing and sending it - so it should be the same object. */
 /* search on a feed: one quiet line above the list. Tucked by height, not hidden,
    so it slides away as you scroll down and back as you scroll up. */
+/* It floats over the top of the list, which leaves room for it: tucking it away used to
+   resize the list in the middle of a scroll and shove everything being read with it. */
+#notesPanel {
+	--notes-search-h: calc(22px * var(--font-scale, 1) + 16px);
+}
 .notesSearch {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	max-height: 48px;
-	margin: 0 0 8px;
+	position: relative;
+	z-index: 6;
+	flex: none;
+	box-sizing: border-box;
+	height: var(--notes-search-h);
+	margin: 0 0 calc(-16px - var(--notes-search-h)); /* gives back its height and the panel's gap */
 	padding: 0 10px;
 	border: 1px solid var(--chrome-border);
 	border-radius: 8px;
 	overflow: hidden;
-	transition: max-height 0.18s ease, opacity 0.18s ease, margin 0.18s ease;
+	background: linear-gradient(var(--field-bg), var(--field-bg)), color-mix(in srgb, var(--bg) 90%, transparent);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	transition: transform 0.18s ease, opacity 0.18s ease;
 }
 .notesSearch[hidden] {
 	display: none;
 }
+.notesSearch:not([hidden]) ~ .notesList {
+	padding-top: calc(var(--notes-search-h) + 10px);
+}
+.notesSearch:not([hidden]):not(.tucked) + .feedNew .feedNewBar {
+	top: calc(var(--notes-search-h) + 6px);
+}
 .notesSearch.tucked {
-	max-height: 0;
-	margin: 0;
+	transform: translateY(-60%);
 	opacity: 0;
-	border-width: 0;
 	pointer-events: none;
 }
 .notesSearch:focus-within {

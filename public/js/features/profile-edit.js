@@ -41,6 +41,7 @@ const profileEditFile = document.getElementById("profileEditFile");
 let profileEditLoaded = false; // has the form been prefilled this session?
 export let profileEditLoadedPk = null; // the identity that prefill belongs to
 export let loadedProfileContent = {}; // the full kind-0 json we merge onto at save
+let profileRead = false; // ...and it is what the relays hold, not just what could not be found
 let profilePicUrl = ""; // current avatar url (prefilled / freshly uploaded)
 let profileBannerUrl = ""; // current banner url
 let profileUploadTarget = null; // "picture" | "banner" while the file dialog is open
@@ -86,16 +87,21 @@ async function loadProfileEdit() {
 	// else's profile under this key, and told the mint warning there was a profile
 	// here when there is not.
 	loadedProfileContent = {};
+	profileRead = false;
 	fillProfileEditForm({});
 	setProfileEditStatus(t("settings.profile_loading"));
 	let content = {};
+	let read = false;
 	try {
 		const res = await fetchProfileMetadata(identity.pk);
 		content = res.content || {};
+		read = res.reached;
 	} catch {
 		content = {};
 	}
 	if (profileEditLoadedPk !== identity.pk) return; // identity changed mid-fetch
+	if (profileRead) return; // saved meanwhile, which read it itself
+	profileRead = read;
 	loadedProfileContent = content;
 	fillProfileEditForm(content);
 	setProfileEditStatus("");
@@ -165,11 +171,27 @@ async function saveProfile() {
 
 	// merge onto whatever we loaded (preserving keys we don't surface); a cleared
 	// text field deletes its key rather than writing an empty string.
+	//
+	// If it could not be read when the form opened, it is read now: an empty box then
+	// means "never shown", not "cleared", and with nothing to go by nothing is published.
+	const shown = profileRead;
+	if (!shown) {
+		const pk = identity.pk;
+		const res = await fetchProfileMetadata(pk).catch(() => null);
+		if (!res?.reached || pk !== identity.pk) {
+			setProfileEditStatus(t("settings.profile_save_failed"), "error");
+			profileSaveBusy = false;
+			profileEditSave.disabled = false;
+			return;
+		}
+		loadedProfileContent = res.content;
+		profileRead = true;
+	}
 	const merged = { ...loadedProfileContent };
 	const setOrDel = (key, val) => {
 		const v = (val || "").trim();
 		if (v) merged[key] = v;
-		else delete merged[key];
+		else if (shown) delete merged[key];
 	};
 	setOrDel("name", profileEditName.value);
 	setOrDel("about", profileEditAbout.value);
@@ -177,9 +199,9 @@ async function saveProfile() {
 	setOrDel("nip05", profileEditNip05.value);
 	setOrDel("website", profileEditWebsite.value);
 	if (profilePicUrl) merged.picture = profilePicUrl;
-	else delete merged.picture;
+	else if (shown) delete merged.picture;
 	if (profileBannerUrl) merged.banner = profileBannerUrl;
-	else delete merged.banner;
+	else if (shown) delete merged.banner;
 
 	try {
 		const event = makeProfileEvent({

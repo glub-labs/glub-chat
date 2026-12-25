@@ -12,6 +12,9 @@
 // plus a couple of high-reach general relays for propagation to other clients.
 
 import { verifyEvent, METADATA_KIND } from "./protocol.js";
+import { collect, openPool } from "./sockets.js";
+
+export { openPool }; // contacts.js and app.js have it from here
 
 export const PROFILE_RELAYS = [
 	"wss://purplepag.es", // the api reads these three (api/profiles.mjs) - keep them first
@@ -42,93 +45,32 @@ const FETCH_GRACE_MS = 700; // once we have a hit, wait briefly for a newer one
 const PUBLISH_TIMEOUT_MS = 7000; // stop waiting for relay OKs after this
 const PUBLISH_SETTLE_MS = 1500; // ...but resolve early this long after the first OK
 
-// open sockets to every relay; `onOpen(ws)` fires per socket as it connects and
-// `onFrame(frame, ws)` for each parsed array frame. returns a close() that tears
-// them all down. errors are swallowed (a dead relay just never contributes).
-//
-// Exported for contacts.js, which does the same dance for the kind-3 follow list:
-// same relays, same "newest replaceable event wins" read, same publish-and-count-
-// the-OKs write. One socket pool rather than two identical ones.
-export function openPool(relays, { onOpen, onFrame }) {
-	const sockets = [];
-	for (const url of relays) {
-		let ws;
-		try {
-			ws = new WebSocket(url);
-		} catch {
-			continue;
-		}
-		sockets.push(ws);
-		ws.addEventListener("open", () => onOpen?.(ws));
-		ws.addEventListener("error", () => {});
-		ws.addEventListener("message", (msg) => {
-			let frame;
-			try {
-				frame = JSON.parse(msg.data);
-			} catch {
-				return;
-			}
-			if (Array.isArray(frame)) onFrame?.(frame, ws);
-		});
-	}
-	return () => {
-		for (const ws of sockets) {
-			try {
-				ws.close();
-			} catch {}
-		}
-	};
-}
-
 // fetch your newest kind-0 and hand back its parsed content object (the JSON
-// directory), plus the created_at of the event it came from (or 0). Resolves {}
-// if you've never published a profile. Signature-verified; the highest
-// created_at across relays wins. Never rejects - a total miss just resolves {}.
-export function fetchProfileMetadata(pubkey, { relays = defaultRelays() } = {}) {
-	return new Promise((resolve) => {
-		if (!/^[0-9a-f]{64}$/.test(pubkey || "")) return resolve({ content: {}, updated: 0 });
-
-		const subId = "glub-prof-" + Math.random().toString(36).slice(2, 8);
-		let best = null; // newest verified kind-0 event
-		let graceTimer = null;
-		let done = false;
-
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(graceTimer);
-			clearTimeout(hardTimer);
-			close();
-			let content = {};
-			if (best) {
-				try {
-					content = JSON.parse(best.content) || {};
-				} catch {
-					content = {};
-				}
-			}
-			resolve({ content: content && typeof content === "object" ? content : {}, updated: best?.created_at || 0 });
-		};
-
-		const req = JSON.stringify(["REQ", subId, { kinds: [METADATA_KIND], authors: [pubkey], limit: 1 }]);
-		const close = openPool(relays, {
-			onOpen: (ws) => ws.send(req),
-			onFrame: (frame) => {
-				const [type, sid, ev] = frame;
-				if (sid !== subId) return;
-				if (type === "EVENT" && ev && ev.kind === METADATA_KIND && ev.pubkey === pubkey) {
-					if ((!best || ev.created_at > best.created_at) && verifyEvent(ev)) {
-						best = ev;
-						if (!graceTimer) graceTimer = setTimeout(finish, FETCH_GRACE_MS);
-					}
-				} else if (type === "EOSE" && best && !graceTimer) {
-					graceTimer = setTimeout(finish, FETCH_GRACE_MS);
-				}
-			},
-		});
-
-		const hardTimer = setTimeout(finish, FETCH_TIMEOUT_MS);
+// directory), plus the created_at of the event it came from (or 0). Signature-verified;
+// the highest created_at across relays wins. Never rejects. `reached` is whether the
+// answer can be believed: found, or most of the relays said there is none. Saving a
+// profile on top of one that could not be read would erase what is in it.
+export async function fetchProfileMetadata(pubkey, { relays = defaultRelays() } = {}) {
+	if (!/^[0-9a-f]{64}$/.test(pubkey || "")) return { content: {}, updated: 0, reached: false };
+	let best = null; // newest verified kind-0 event
+	const { asked, answered } = await collect(relays, [{ kinds: [METADATA_KIND], authors: [pubkey], limit: 1 }], {
+		prefix: "glub-prof",
+		timeoutMs: FETCH_TIMEOUT_MS,
+		graceMs: FETCH_GRACE_MS,
+		patient: true,
+		onEvent(ev) {
+			if (ev.kind !== METADATA_KIND || ev.pubkey !== pubkey) return false;
+			if (best && ev.created_at <= best.created_at) return true;
+			if (!verifyEvent(ev)) return false;
+			best = ev;
+			return true;
+		},
 	});
+	let content = {};
+	try {
+		content = best ? JSON.parse(best.content) : {};
+	} catch {}
+	return { content: content && typeof content === "object" ? content : {}, updated: best?.created_at || 0, reached: !!best || (answered > 0 && answered * 2 >= asked) };
 }
 
 // broadcast a signed kind-0 to the profile relays. Resolves { accepted } - the
@@ -165,4 +107,53 @@ export function publishProfileMetadata(event, { relays = defaultRelays() } = {})
 
 		const hardTimer = setTimeout(finish, PUBLISH_TIMEOUT_MS);
 	});
+}
+
+// Many people's profiles, asked for together. A feed names forty people at once, and one
+// question per person was forty subscriptions on every profile relay: those that come
+// within a moment of each other go out as one. Resolves like fetchProfileMetadata, plus
+// `reached` - whether any relay answered at all, since silence is not "has no profile".
+const BATCH_WAIT_MS = 30;
+const BATCH_MAX = 100;
+let batch = null; // pubkey -> [resolve]
+export function fetchProfileBatched(pubkey) {
+	const pk = String(pubkey || "").toLowerCase();
+	if (!/^[0-9a-f]{64}$/.test(pk)) return Promise.resolve({ content: {}, updated: 0, reached: true });
+	return new Promise((resolve) => {
+		if (!batch) {
+			batch = new Map();
+			const mine = batch;
+			setTimeout(() => {
+				if (batch === mine) batch = null;
+				runBatch(mine);
+			}, BATCH_WAIT_MS);
+		}
+		if (!batch.has(pk)) batch.set(pk, []);
+		batch.get(pk).push(resolve);
+		if (batch.size >= BATCH_MAX) batch = null; // full: its timer still runs it
+	});
+}
+
+async function runBatch(asked) {
+	const best = new Map();
+	const { answered } = await collect(defaultRelays(), [{ kinds: [METADATA_KIND], authors: [...asked.keys()] }], {
+		prefix: "glub-profs",
+		timeoutMs: FETCH_TIMEOUT_MS,
+		graceMs: FETCH_GRACE_MS,
+		onEvent(ev) {
+			if (ev.kind !== METADATA_KIND || !asked.has(ev.pubkey)) return false;
+			if ((best.get(ev.pubkey)?.created_at || 0) >= ev.created_at || !verifyEvent(ev)) return false;
+			best.set(ev.pubkey, ev);
+			return true;
+		},
+	});
+	for (const [pk, resolves] of asked) {
+		const ev = best.get(pk);
+		let content = {};
+		try {
+			content = ev ? JSON.parse(ev.content) : {};
+		} catch {}
+		const out = { content: content && typeof content === "object" ? content : {}, updated: ev?.created_at || 0, reached: answered > 0 };
+		for (const resolve of resolves) resolve(out);
+	}
 }

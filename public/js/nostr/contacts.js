@@ -26,6 +26,7 @@
 
 import { verifyEvent } from "./protocol.js";
 import { openPool, PROFILE_RELAYS } from "./profileEdit.js";
+import { collect } from "./sockets.js";
 import { isPubkey } from "./follows.js";
 
 // the list algebra lives in follows.js and is re-exported here so callers have one
@@ -76,54 +77,32 @@ export function backgroundRelays() {
 // between "this person follows nobody" and "we could not ask", which are the same
 // empty list and must never be treated the same way by a writer: publishing an edit
 // on top of a list we failed to fetch is how you delete somebody's follows.
-export function fetchContactList(pubkey, { relays = defaultRelays() } = {}) {
-	return new Promise((resolve) => {
-		const pk = String(pubkey || "").toLowerCase();
-		if (!isPubkey(pk)) return resolve({ tags: [], content: "", updated: 0, reachedRelays: 0 });
-
-		const subId = "glub-cont-" + Math.random().toString(36).slice(2, 8);
-		let best = null;
-		let reached = 0; // relays that answered us at all (EVENT or EOSE)
-		let graceTimer = null;
-		let done = false;
-
-		const finish = () => {
-			if (done) return;
-			done = true;
-			clearTimeout(graceTimer);
-			clearTimeout(hardTimer);
-			close();
-			resolve({
-				tags: Array.isArray(best?.tags) ? best.tags : [],
-				content: typeof best?.content === "string" ? best.content : "",
-				updated: best?.created_at || 0,
-				reachedRelays: reached,
-			});
-		};
-
-		const req = JSON.stringify(["REQ", subId, { kinds: [CONTACTS_KIND], authors: [pk], limit: 1 }]);
-		const close = openPool(relays, {
-			onOpen: (ws) => ws.send(req),
-			onFrame: (frame) => {
-				const [type, sid, ev] = frame;
-				if (sid !== subId) return;
-				if (type === "EVENT" && ev && ev.kind === CONTACTS_KIND && String(ev.pubkey || "").toLowerCase() === pk) {
-					reached++;
-					if ((!best || ev.created_at > best.created_at) && verifyEvent(ev)) {
-						best = ev;
-						if (!graceTimer) graceTimer = setTimeout(finish, FETCH_GRACE_MS);
-					}
-				} else if (type === "EOSE") {
-					// an EOSE with no event is a real answer: this person has no list.
-					// It is what separates "empty" from "unreachable".
-					reached++;
-					if (!graceTimer) graceTimer = setTimeout(finish, best ? FETCH_GRACE_MS : 0);
-				}
-			},
-		});
-
-		const hardTimer = setTimeout(finish, FETCH_TIMEOUT_MS);
+//
+// Nobody having it is only believed from most of the relays asked: the first to answer
+// used to settle it, so one relay that never held the list could make it look empty.
+export async function fetchContactList(pubkey, { relays = defaultRelays() } = {}) {
+	const pk = String(pubkey || "").toLowerCase();
+	if (!isPubkey(pk)) return { tags: [], content: "", updated: 0, reachedRelays: 0 };
+	let best = null;
+	const { asked, answered } = await collect(relays, [{ kinds: [CONTACTS_KIND], authors: [pk], limit: 1 }], {
+		prefix: "glub-cont",
+		timeoutMs: FETCH_TIMEOUT_MS,
+		graceMs: FETCH_GRACE_MS,
+		patient: true,
+		onEvent(ev) {
+			if (ev.kind !== CONTACTS_KIND || String(ev.pubkey || "").toLowerCase() !== pk) return false;
+			if (best && ev.created_at <= best.created_at) return true;
+			if (!verifyEvent(ev)) return false;
+			best = ev;
+			return true;
+		},
 	});
+	return {
+		tags: Array.isArray(best?.tags) ? best.tags : [],
+		content: typeof best?.content === "string" ? best.content : "",
+		updated: best?.created_at || 0,
+		reachedRelays: best ? Math.max(1, answered) : answered * 2 >= asked ? answered : 0,
+	};
 }
 
 // Broadcast a signed kind-3. Resolves { accepted } - relays that answered OK-true.

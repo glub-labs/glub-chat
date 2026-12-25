@@ -25,7 +25,7 @@ function readCuratedCache() {
 // relays. A failed read keeps whatever was cached, however old - an empty curated feed
 // because a relay blinked would look like the feature had broken.
 export function loadCuratedAuthors() {
-	if (curatedLoading) return curatedLoading;
+	if (curatedLoading) return curatedList ? Promise.resolve(curatedList) : curatedLoading;
 	const cached = readCuratedCache();
 	if (cached && !curatedList) curatedList = cached.keys;
 	if (cached && Date.now() - (cached.at || 0) < CURATED_FRESH_MS) return Promise.resolve(curatedList);
@@ -47,5 +47,6 @@ export function loadCuratedAuthors() {
 		.finally(() => {
 			curatedLoading = null;
 		});
-	return curatedLoading;
+	// a list from the other day will do while it is read again
+	return curatedList ? Promise.resolve(curatedList) : curatedLoading;
 }

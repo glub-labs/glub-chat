@@ -1,6 +1,6 @@
 // Reading somebody's profile, from the api or straight from relays.
 
-import { fetchProfileMetadata } from "../nostr/profileEdit.js";
+import { fetchProfileBatched } from "../nostr/profileEdit.js";
 import { API_BASE } from "./config.js";
 
 // `undefined` means "couldn't tell" and `null` means "looked, nobody home" -
@@ -48,7 +48,8 @@ function safeProfileUrl(raw, max = 512) {
 }
 
 export async function profileFromRelays(pubkey) {
-	const { content, updated } = await fetchProfileMetadata(pubkey);
+	const { content, updated, reached } = await fetchProfileBatched(pubkey);
+	if (!reached) return undefined; // nobody answered: ask again another time
 	const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 	const name = str(content.display_name || content.displayName || content.name, 64);
 	const about = str(content.about, 2000);

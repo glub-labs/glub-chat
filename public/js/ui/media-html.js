@@ -102,9 +102,9 @@ if (videoFrameObserver && typeof MutationObserver === "function") {
 // seconds. A new <img> blinks while it decodes, and a new <video> comes up black and
 // reloads its first frame (and one that was PLAYING stops). That was the flicker.
 //
-// So the old players are carried over: before the html is replaced, the media
-// elements are set aside by what they are (row, kind, url, and which copy of that url
-// in the row), and each one the new html draws again is swapped back in for its fresh
+// So a row that has not changed is not touched (see patchRows), and one that has carries
+// its old players over: the media elements are matched by what they are (row, kind, url, and which copy of that url
+// in the row), and each one the new row draws again is swapped in for its fresh
 // twin - same bytes on screen, same playback position, no reload. A picture whose
 // state changed (revealed, hidden again - its class says which) is drawn new, which
 // is exactly the case where the old one would be wrong.
@@ -120,16 +120,22 @@ function keptMediaKey(el, seen) {
 	return `${base}|${n}`;
 }
 
-export function setHtmlKeepingMedia(container, html) {
+export function setHtmlKeepingMedia(el, html) {
+	const fresh = document.createElement(el.tagName);
+	fresh.innerHTML = html;
+	carryMedia(el, fresh);
+	el.replaceChildren(...fresh.childNodes);
+}
+
+function carryMedia(from, to) {
 	const kept = new Map();
 	const before = new Map();
-	for (const el of container.querySelectorAll(KEEP_MEDIA_SEL)) {
+	for (const el of from.querySelectorAll(KEEP_MEDIA_SEL)) {
 		kept.set(keptMediaKey(el, before), { el, cls: el.className, playing: el.tagName !== "IMG" && !el.paused });
 	}
-	container.innerHTML = html;
 	if (!kept.size) return;
 	const after = new Map();
-	for (const el of [...container.querySelectorAll(KEEP_MEDIA_SEL)]) {
+	for (const el of [...to.querySelectorAll(KEEP_MEDIA_SEL)]) {
 		const key = keptMediaKey(el, after);
 		const old = kept.get(key);
 		if (!old) continue;
@@ -139,4 +145,61 @@ export function setHtmlKeepingMedia(container, html) {
 		// taking a playing element out of the page pauses it; it carries on from where it was
 		if (old.playing) old.el.play?.().catch(() => {});
 	}
+}
+
+// --- drawing a list by its rows ------------------------------------------------------
+//
+// `rows` is [{ key, html }]. A row whose html is what it was last drawn from is left
+// alone, node and all; the others are built, and carry their players over as above.
+//
+// `after`: a row's key. That row and everything above it stay exactly as they are, and
+// only what follows is brought up to date - for a list somebody is in the middle of
+// scrolling. Returns false when that cannot be done, with nothing changed.
+const drawnFrom = new WeakMap(); // element -> { key, html }
+
+export function patchRows(container, rows, { after = "" } = {}) {
+	let at = container.firstChild;
+	if (after) {
+		const from = rows.findIndex((r) => r.key === after);
+		while (at && drawnFrom.get(at)?.key !== after) at = at.nextSibling;
+		if (from < 0 || !at) return false;
+		at = at.nextSibling;
+		rows = rows.slice(from + 1);
+		// one of these is above the line already: it would be on screen twice
+		const below = new Set(rows.map((r) => r.key));
+		for (let el = container.firstChild; el && el !== at; el = el.nextSibling) if (below.has(drawnFrom.get(el)?.key)) return false;
+	}
+	const wanted = new Set(rows.map((r) => r.key));
+	const have = new Map();
+	for (let el = at; el; ) {
+		const next = el.nextSibling;
+		const key = drawnFrom.get(el)?.key;
+		if (key && wanted.has(key) && !have.has(key)) have.set(key, el);
+		else {
+			if (el === at) at = next;
+			el.remove();
+		}
+		el = next;
+	}
+	const build = document.createElement("template");
+	for (const { key, html } of rows) {
+		const old = have.get(key);
+		have.delete(key);
+		if (old && drawnFrom.get(old).html === html) {
+			if (old === at) at = at.nextSibling;
+			else container.insertBefore(old, at);
+			continue;
+		}
+		build.innerHTML = html;
+		const made = build.content.firstElementChild;
+		if (!made) continue;
+		drawnFrom.set(made, { key, html });
+		container.insertBefore(made, at);
+		if (old) {
+			carryMedia(old, made);
+			if (old === at) at = at.nextSibling;
+			old.remove();
+		}
+	}
+	return true;
 }

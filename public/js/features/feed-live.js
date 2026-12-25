@@ -39,6 +39,7 @@ let stopWatch = null;
 let pending = new Map(); // id -> note, arrived and not shown
 let fresh = null; // after a long absence: the newest page, when it no longer meets the list
 let batchTimer = 0;
+let batchAt = 0; // when it goes off
 let retryTimer = 0;
 let settleTimer = 0;
 let hiddenTimer = 0;
@@ -101,7 +102,13 @@ function stop() {
 }
 
 async function catchUp(view, mine) {
-	const page = await fetchNotesByAuthors(view.authors, { relays: authorNotesRelays(), selfPubkey: identity.pk, limit: view.page }).catch(() => []);
+	// a first answer that reaches back to what the list holds can go in while the rest come
+	const onPartial = (page) => {
+		if (mine !== run || !view.notes.length || page[page.length - 1].createdAt > view.notes[0].createdAt) return;
+		for (const n of page) hold(n);
+		queue(0);
+	};
+	const page = await fetchNotesByAuthors(view.authors, { relays: authorNotesRelays(), selfPubkey: identity.pk, limit: view.page, onPartial }).catch(() => []);
 	if (mine !== run) return;
 	if (!page.length) {
 		// a list that has posts cannot have none: nobody answered
@@ -131,7 +138,11 @@ function take(n) {
 }
 
 function queue(ms) {
-	if (!batchTimer) batchTimer = setTimeout(flush, ms);
+	const at = Date.now() + ms;
+	if (batchTimer && batchAt <= at) return;
+	clearTimeout(batchTimer);
+	batchAt = at;
+	batchTimer = setTimeout(flush, ms);
 }
 
 const showable = (n) => !isBlocked(n.pubkey) && !noteReplyDead(n);
@@ -173,7 +184,10 @@ function letIn() {
 	view.notes = notes;
 	renderNotes();
 	const ids = new Set(added.map((n) => n.id));
-	for (const el of notesList.querySelectorAll("[data-note-id]")) if (ids.has(el.dataset.noteId)) el.classList.add("noteArrived");
+	for (const el of notesList.querySelectorAll("[data-note-id]")) if (ids.has(el.dataset.noteId)) {
+		el.classList.add("noteArrived");
+		setTimeout(() => el.classList.remove("noteArrived"), 600); // rows are kept: it must not play again
+	}
 	fetchFeedProfiles(view, added);
 }
 
