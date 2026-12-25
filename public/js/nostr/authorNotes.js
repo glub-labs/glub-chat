@@ -19,6 +19,7 @@ import { verifyEvent, NOTE_KIND, COMMENT_KIND, QUOTABLE_KINDS, noteExpiration, g
 import { stripFormat } from "../format.js";
 import { isForgotten } from "./notes.js";
 import { collect, openPool } from "./sockets.js";
+import { isTagSpam } from "./spam.js";
 
 export { openPool }; // for the callers that have always had it from here
 
@@ -361,34 +362,62 @@ export const SEARCH_RELAYS = ["wss://search.nos.today", "wss://relay.ditto.pub"]
 //   text   free text, sent as a NIP-50 search to the relays given (which should be
 //          SEARCH_RELAYS). Ranking and word matching are the relay's: the results are
 //          its answer to the question, not something re-filtered here.
-export async function fetchNotesBySearch({ tags = [], text = "" } = {}, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", until = 0, onPartial } = {}) {
+//
+// Posts stuffed with tags are left out (see spam.js), unless they are yours or by somebody
+// in `known`. On some tags they are most of a page, so when dropping them leaves little,
+// the page behind is asked for too: a page of nothing but spam read as the end. Past
+// SEARCH_ROUNDS of that, the answer's `reached` says where to carry on from.
+const SEARCH_ENOUGH = 12;
+const SEARCH_ROUNDS = 4;
+export async function fetchNotesBySearch({ tags = [], text = "" } = {}, { relays = [], limit = MAX_NOTES, timeoutMs = FETCH_TIMEOUT_MS, selfPubkey = "", known = null, until = 0, onPartial } = {}) {
 	const raws = [...new Set((tags || []).map((t) => String(t || "").replace(/^#/, "").trim()).filter(Boolean))];
 	const want = [...new Set(raws.map((t) => t.toLowerCase()))];
 	const query = String(text || "").trim();
 	if ((!want.length && !query) || !relays.length) return [];
 	const self = String(selfPubkey || "").toLowerCase();
 	const byId = new Map();
-	const filter = { kinds: [NOTE_KIND], limit };
-	if (want.length) filter["#t"] = [...new Set([...want, ...raws])];
-	if (query) filter.search = query;
-	if (until > 0) filter.until = Math.floor(until);
-	await collect(relays, [filter], {
-		prefix: "glub-q",
-		timeoutMs,
-		graceMs: GRACE_MS,
-		onEvent(ev) {
-			if (byId.has(ev.id) || ev.kind !== NOTE_KIND) return false;
-			if (want.length) {
-				const has = new Set((ev.tags || []).filter((x) => x[0] === "t").map((x) => String(x[1] || "").toLowerCase()));
-				if (!want.every((t) => has.has(t))) return false;
-			}
-			if (!genuine(ev)) return false;
-			byId.set(ev.id, noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && String(ev.pubkey || "").toLowerCase() === self }));
-			return true;
-		},
-		onAnswer: () => byId.size && onPartial?.(newestFirst(byId, limit)),
-	});
-	return newestFirst(byId, limit);
+	let from = Math.floor(until) || 0;
+	let more = true;
+	for (let round = 0; round < SEARCH_ROUNDS; round++) {
+		const spam = new Map(); // id -> when
+		const real = new Set();
+		const filter = { kinds: [NOTE_KIND], limit };
+		if (want.length) filter["#t"] = [...new Set([...want, ...raws])];
+		if (query) filter.search = query;
+		if (from > 0) filter.until = from;
+		await collect(relays, [filter], {
+			prefix: "glub-q",
+			timeoutMs,
+			graceMs: GRACE_MS,
+			onEvent(ev) {
+				if (byId.has(ev.id) || spam.has(ev.id) || ev.kind !== NOTE_KIND) return false;
+				if (want.length) {
+					const has = new Set((ev.tags || []).filter((x) => x[0] === "t").map((x) => String(x[1] || "").toLowerCase()));
+					if (!want.every((t) => has.has(t))) return false;
+				}
+				const author = String(ev.pubkey || "").toLowerCase();
+				if (author !== self && !known?.has(author) && isTagSpam(ev)) {
+					spam.set(ev.id, Number(ev.created_at) || 0);
+					return false;
+				}
+				if (!genuine(ev)) return false;
+				byId.set(ev.id, noteFromEvent(ev, { geohash: geohashOf(ev), mine: !!self && author === self }));
+				real.add(ev.id);
+				return true;
+			},
+			onAnswer: () => byId.size && onPartial?.(newestFirst(byId, limit)),
+		});
+		more = spam.size > 0 && byId.size < SEARCH_ENOUGH;
+		if (!more) break;
+		// as far back as one full page of everything reached, spam and all
+		const times = [...spam.values(), ...[...real].map((id) => byId.get(id).createdAt)].sort((a, b) => b - a).slice(0, limit);
+		const reached = times[times.length - 1];
+		if (!(reached > 0)) break;
+		from = from && reached >= from ? from - 1 : reached;
+	}
+	const notes = newestFirst(byId, limit);
+	if (more && from > 0) notes.reached = from; // still in the spam: the next page starts here
+	return notes;
 }
 
 // one hashtag - kept for its callers; a search for that one tag

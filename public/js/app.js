@@ -6136,7 +6136,7 @@ function searchRelaysFor({ text }) {
 }
 
 function fetchSearchPage(search, until = 0, onPartial) {
-	return fetchNotesBySearch(search, { relays: searchRelaysFor(search), selfPubkey: identity.pk, limit: FEED_PAGE, until, onPartial });
+	return fetchNotesBySearch(search, { relays: searchRelaysFor(search), selfPubkey: identity.pk, known: new Set(FOLLOW.follows(contactTags)), limit: FEED_PAGE, until, onPartial });
 }
 
 // `replace`: a search typed from a search's own results takes that feed's place rather
@@ -6185,10 +6185,12 @@ async function openSearchFeed(q, { replace = false } = {}) {
 	}
 	if (view.notes.length > notes.length) notes = view.notes; // it was scrolled on from meanwhile
 	view.state = "ready"; // as in openFollowFeed: [BACK] may return to it
+	view.reached = notes.reached || 0;
 	view.notes = notes;
 	if (authorNotesView !== view) return;
 	renderNotes();
 	fetchFeedProfiles(view, notes);
+	if (view.reached) loadOlderAuthorNotes(); // too few to scroll by, and more behind the spam
 }
 
 // tapping a #tag in a feed
@@ -8594,7 +8596,8 @@ async function loadOlderAuthorNotes() {
 	if (!view || view.paging || view.done) return;
 	if (!view.search && (!authors || !authors.length)) return;
 	const oldest = view.notes[view.notes.length - 1];
-	if (!oldest) return;
+	if (!oldest && !view.reached) return;
+	const until = Math.min(oldest?.createdAt || Infinity, view.reached || Infinity);
 
 	const gen = view.gen;
 	view.paging = true;
@@ -8603,12 +8606,12 @@ async function loadOlderAuthorNotes() {
 	let page = [];
 	try {
 		page = view.search
-			? await fetchSearchPage(view.search, oldest.createdAt)
+			? await fetchSearchPage(view.search, until)
 			: await fetchNotesByAuthors(authors, {
 					relays: authorNotesRelays(),
 					selfPubkey: identity.pk,
 					limit: view.authors ? FEED_PAGE : AUTHOR_NOTES_PAGE,
-					until: oldest.createdAt,
+					until,
 				});
 	} catch {
 		page = [];
@@ -8618,6 +8621,7 @@ async function loadOlderAuthorNotes() {
 	if (authorNotesView !== view) return;
 	if (view.gen !== gen) return; // the list was replaced meanwhile; this page is not behind it
 	view.paging = false;
+	view.reached = page.reached || 0;
 
 	const held = new Set(view.notes.map((n) => n.id));
 	const fresh = page.filter((n) => !held.has(n.id));
