@@ -17524,6 +17524,7 @@ let liveBorrowedSockets = false;
 // one being shown has been asked for, an empty list means "not heard back yet", not
 // "nobody is streaming", and says so.
 let liveSearched = null;
+let liveRedialAt = 0; // when silent relays were last dialled again, ms
 
 function liveModeKey() {
 	return liveRaw() ? "raw" : "curated";
@@ -17573,11 +17574,14 @@ function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 		if (!asked) return finish();
 		// relays that never answer must not hold this open forever
 		timer = setTimeout(finish, 6000);
-		// Not a word from ANY of them: the connections are dead and do not know it, as when a
-		// phone puts the app to sleep. Dial again; each is asked as it opens.
+		// Not a word from most of them: those connections are dead and do not know it, as when
+		// a phone puts the app to sleep. Dial again; each is asked as it opens. Not over and
+		// over, though: on a slow line it is the answers that are late.
+		const at = Date.now();
 		silence = setTimeout(() => {
-			if (done.size || got) return;
-			pool.redial();
+			if (done.size >= asked / 2 || at - liveRedialAt < 20_000) return;
+			liveRedialAt = at;
+			pool.redialSilent(at);
 			clearTimeout(timer);
 			timer = setTimeout(finish, 6000);
 		}, 2500);

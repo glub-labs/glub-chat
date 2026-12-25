@@ -350,9 +350,12 @@ export class RelayPool {
 		this._connect(url);
 	}
 
-	// Every connection dialled again: for a caller that asked them all and heard nothing.
-	redial() {
-		for (const [url, ws] of [...this.sockets]) if (ws.readyState !== WebSocket.CONNECTING) this._replace(url, ws);
+	// Dial again every connection not heard from since `at`: for a caller that asked them
+	// all then, and got next to nothing back.
+	redialSilent(at) {
+		for (const [url, ws] of [...this.sockets]) {
+			if (ws.readyState !== WebSocket.CONNECTING && !(ws._heard >= at)) this._replace(url, ws);
+		}
 		this.onStatusChange();
 	}
 
