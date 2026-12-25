@@ -16672,6 +16672,7 @@ async function resyncAfterWake() {
 			// gone stale still reports OPEN, so "is it connected" cannot be asked -
 			// and reopening costs one request.
 			openAssistStream();
+			pool.checkAlive(); // sends and the live streams page still go by the sockets
 			await mirrorBuffer(); // the actual catch-up: everything we missed, deduped
 			// ...and the room you are in, in the depth the api holds for it - the global
 			// buffer balances channels against each other and can leave a busy room's
@@ -17545,12 +17546,14 @@ function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 		const done = new Set(); // relays that have answered or refused
 		let got = 0;
 		let timer = null; // declared before finish, which runs at once when nothing was asked
+		let silence = null;
 		const finish = () => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
 			pool.closeSub(subId);
-			resolve({ asked, got });
+			clearTimeout(silence);
+			resolve({ asked, got, heard: done.size > 0 || got > 0 });
 		};
 		const heard = (url) => {
 			done.add(url);
@@ -17570,6 +17573,14 @@ function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 		if (!asked) return finish();
 		// relays that never answer must not hold this open forever
 		timer = setTimeout(finish, 6000);
+		// Not a word from ANY of them: the connections are dead and do not know it, as when a
+		// phone puts the app to sleep. Dial again; each is asked as it opens.
+		silence = setTimeout(() => {
+			if (done.size || got) return;
+			pool.redial();
+			clearTimeout(timer);
+			timer = setTimeout(finish, 6000);
+		}, 2500);
 	});
 }
 
@@ -17625,13 +17636,14 @@ async function refreshLive({ quiet = false } = {}) {
 		// curator's follow list that never arrives used to hold up every later refresh.
 		const curation = liveCuration();
 		curation.then(renderLiveSoon, () => {});
-		const [{ asked, got }, curated] = await Promise.all([
+		const [{ asked, got, heard }, curated] = await Promise.all([
 			fetchLive([{ kinds: [LIVE_KIND], limit: LIVE_FETCH }], { onGot: renderLiveSoon }),
 			withTimeout(curation, LIVE_CURATION_MS, null),
 		]);
 		if (!liveOpen) return;
 		// without the list there is nothing to say about who on it is streaming
-		const known = mode === "raw" || (!!liveCuratedSet && (liveListKnown || liveShown().length > 0));
+		// (nor when no relay answered at all)
+		const known = heard && (mode === "raw" || (!!liveCuratedSet && (liveListKnown || liveShown().length > 0)));
 		if (known) liveSearched = mode;
 		// switched between curated and unfiltered while this was out: that list hasn't
 		// been asked for yet, so ask now rather than call it empty

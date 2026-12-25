@@ -254,6 +254,7 @@ export class RelayPool {
 		ws.addEventListener("error", () => {});
 
 		ws.addEventListener("message", (msg) => {
+			ws._heard = Date.now();
 			let frame;
 			try {
 				frame = JSON.parse(msg.data);
@@ -336,6 +337,48 @@ export class RelayPool {
 		}
 	}
 
+	// Swap a dead socket for a new one now. close() alone is not enough: on a connection
+	// whose other end is gone it waits for a goodbye that never comes, a minute or more in
+	// some browsers, and the relay stays unreachable for all of it.
+	_replace(url, ws) {
+		if (this.sockets.get(url) !== ws) return;
+		ws._gen = -1; // its own late close event must not dial a second one
+		this.sockets.delete(url);
+		try {
+			ws.close();
+		} catch {}
+		this._connect(url);
+	}
+
+	// Every connection dialled again: for a caller that asked them all and heard nothing.
+	redial() {
+		for (const [url, ws] of [...this.sockets]) if (ws.readyState !== WebSocket.CONNECTING) this._replace(url, ws);
+		this.onStatusChange();
+	}
+
+	// Which connections are still there? Asks each for next to nothing and replaces those
+	// that stay silent. What resync() does for sockets that are read from, for the ones
+	// only held for sending: they carry no subscription whose silence would show.
+	checkAlive(answerMs = 4000) {
+		const at = Date.now();
+		const gen = this.gen;
+		const id = "glub-alive";
+		const held = [...this.sockets].filter(([, ws]) => ws.readyState !== WebSocket.CONNECTING);
+		for (const [, ws] of held) {
+			try {
+				ws.send(JSON.stringify(["REQ", id, { kinds: [0], limit: 1 }]));
+			} catch {}
+		}
+		setTimeout(() => {
+			if (gen !== this.gen) return;
+			for (const [url, ws] of held) {
+				if (ws.readyState !== WebSocket.OPEN || !(ws._heard >= at)) this._replace(url, ws);
+				else ws.send(JSON.stringify(["CLOSE", id]));
+			}
+			this.onStatusChange();
+		}, answerMs);
+	}
+
 	// Re-ask every relay for its recent window. Called when the tab comes back
 	// after being hidden, where messages go missing two different ways:
 	//
@@ -360,7 +403,7 @@ export class RelayPool {
 		for (const [url, ws] of [...this.sockets]) {
 			if (ws.readyState === WebSocket.CONNECTING) continue; // already on its way
 			if (ws.readyState !== WebSocket.OPEN) {
-				ws.close(); // CLOSING/CLOSED: let the close handler's reconnect run
+				this._replace(url, ws);
 				continue;
 			}
 			// The replay has to arrive as BACKLOG, not as live traffic. `live` is what
@@ -381,9 +424,7 @@ export class RelayPool {
 				if (gen !== this.gen) return; // channel switched under us
 				if (this.sockets.get(url) !== ws) return; // already replaced
 				if (ws._eosed) return; // it answered; healthy
-				try {
-					ws.close();
-				} catch {}
+				this._replace(url, ws);
 			}, answerMs);
 		}
 		// top up anything the pool has quietly lost rather than waiting out the
