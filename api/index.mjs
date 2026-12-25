@@ -554,6 +554,15 @@ app.get("/api/cell", ipBucket({ capacity: 30, refillPerSec: 2 }), (req, res) => 
 	res.json({ ok: true, cell, source: cellReasonForIp(req.ip) });
 });
 
+// the relay list as this server last read it, for a client that cannot get it from GitHub
+// (see public/js/core/relay-source.js) - in the same form
+app.get("/api/relays.csv", (req, res) => {
+	const rows = aggregator.relayList();
+	if (!rows.length) return res.status(503).end();
+	res.set("cache-control", "public, max-age=3600").type("text/csv");
+	res.send("Relay URL,Latitude,Longitude\n" + rows.map((r) => `${r.url},${r.lat},${r.lon}`).join("\n") + "\n");
+});
+
 app.get("/api/health", (req, res) => {
 	// deliberately no admin code here: /api/health is public, and the code's whole
 	// security model is that reading it requires terminal access

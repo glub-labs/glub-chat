@@ -1,5 +1,5 @@
 import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, setStoredName } from "./nostr/identity.js";
-import { fetchRelayList } from "./nostr/relayList.js";
+import { freshRelays, keptRelays, likelyFirst } from "./core/relay-source.js";
 import { RelayPool } from "./nostr/relayPool.js";
 import {
 	buildChatEvent,
@@ -7698,10 +7698,17 @@ let notesGeo = null; // the exact channel the sheet is open on (splits local vs 
 // the right answer - so it lives here now instead, where every caller gets it.
 // Without this, opening notes in #🥩 threw straight through the open, and the
 // sheet sat on "loading notes..." for ever.
+// Nearest first. The five bitchat itself uses for the place keep their lead, since that is
+// where its people are; past those, relays that are probably down go to the back.
+function nearestFirst(geohash) {
+	const near = sortRelaysByGeohash(allRelays, geohash);
+	return [...near.slice(0, PUBLISH_NEAREST), ...likelyFirst(near.slice(PUBLISH_NEAREST))].map((r) => r.url);
+}
+
 function geoRelaysFor(geohash) {
 	if (!allRelays.length) return [];
 	try {
-		return sortRelaysByGeohash(allRelays, geohash).map((r) => r.url);
+		return nearestFirst(geohash);
 	} catch {
 		// no geography to sort by: take breadth instead, exactly as a guild does
 		return allRelays.map((r) => r.url);
@@ -16722,6 +16729,45 @@ function setRelayLimit(n) {
 	} catch {}
 }
 
+function useRelays(relays) {
+	// The FULL list, blocked relays included. A relay we refuse to read from is still
+	// part of the network's geography, and leaving it out would shift every other
+	// relay's rank - so two readers with different blocklists would disagree about
+	// how near a relay is to a channel. The ranking has to be a fact about the
+	// network, not about our settings.
+	setRelayGeo(relays);
+	allRelaysFull = likelyFirst(relays);
+	allRelays = withoutBlockedRelays(allRelaysFull);
+}
+
+// Get the relay list, and keep trying until there is one. Whoever was left waiting for it
+// is connected when it comes; connections already made are left alone.
+const RELAYS_RETRY_MS = 10_000;
+let relaysLoading = null;
+let relaysRetry = 0;
+let relaysFailed = false; // said once, not every ten seconds
+function loadRelays() {
+	relaysLoading ||= (async () => {
+		try {
+			const relays = await freshRelays();
+			const none = !allRelays.length;
+			useRelays(relays);
+			relaysFailed = false;
+			if (none && booted) liveSource === "assist" ? retargetBroadcast() : enterRelayMode();
+		} catch (err) {
+			if (allRelays.length) return;
+			if (!relaysFailed) appendSystem(t(themedKey("system.relay_failed"), { error: err.message }));
+			relaysFailed = true;
+			clearTimeout(relaysRetry);
+			relaysRetry = setTimeout(loadRelays, RELAYS_RETRY_MS);
+		} finally {
+			relaysLoading = null;
+		}
+	})();
+	return relaysLoading;
+}
+let booted = false; // the launch below connects by itself
+
 function enterRelayMode({ quiet = false } = {}) {
 	const say = quiet ? () => {} : appendSystem;
 	const limit = getRelayLimit();
@@ -16730,6 +16776,7 @@ function enterRelayMode({ quiet = false } = {}) {
 	closeAssistStream();
 	if (!allRelays.length) {
 		renderTopbar();
+		loadRelays(); // it connects when there are some
 		return;
 	}
 	// we only reach here when we're actually on relays (assist off, or assist on
@@ -16753,7 +16800,7 @@ function enterRelayMode({ quiet = false } = {}) {
 		}
 		let sorted;
 		try {
-			sorted = sortRelaysByGeohash(allRelays, focusedGeo).map((r) => r.url);
+			sorted = nearestFirst(focusedGeo);
 		} catch (err) {
 			// Reached only if something is actually wrong, since the channel has already
 			// been established to be a location. Same fallback - a reader still needs a
@@ -16999,23 +17046,16 @@ function hideSplash() {
 	// Nothing to restore - disconnects are per-session by design (see
 	// STORAGE_RELAY_BLOCK_KEY). This only clears what an older build wrote.
 	forgetStoredRelayBlocks();
-	const blocklistReady = fetch("/data/relay-blacklist.json", { cache: "no-store" })
+	const blocklistReady = fetch("/data/relay-blacklist.json", { cache: "no-store", signal: AbortSignal.timeout(4000) })
 		.then((r) => (r.ok ? r.json() : null))
 		.then((d) => setBlockedRelays(Array.isArray(d) ? d : (d && d.relays) || []))
 		.catch(() => 0);
-	try {
-		const [relays] = await Promise.all([fetchRelayList(), blocklistReady]);
-		// The FULL list, blocked relays included. A relay we refuse to read from is still
-		// part of the network's geography, and leaving it out would shift every other
-		// relay's rank - so two readers with different blocklists would disagree about
-		// how near a relay is to a channel. The ranking has to be a fact about the
-		// network, not about our settings.
-		setRelayGeo(relays);
-		allRelaysFull = relays;
-		allRelays = withoutBlockedRelays(relays);
-	} catch (err) {
-		appendSystem(t(themedKey("system.relay_failed"), { error: err.message }));
-	}
+	await blocklistReady;
+	const kept = keptRelays();
+	if (kept.length) useRelays(kept);
+	const loading = loadRelays();
+	// with a copy from last time there is nothing to wait for
+	if (!kept.length) await loading;
 
 	// The censor additions, if the server has any. Fetched rather than bundled, which
 	// is what makes /censor work at all: the file is written server-side and picked up
@@ -17046,6 +17086,7 @@ function hideSplash() {
 	// is why the first pass is immediate rather than delayed: the pool expands in
 	// stages (expandAfterMs), so a probe answered in a second or two costs a handful
 	// of connections, not the full set.
+	booted = true;
 	enterRelayMode();
 	startAssistMaintain();
 	// the whitelist's kept history, back on screen before anything new arrives

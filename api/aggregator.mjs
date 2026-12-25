@@ -911,5 +911,6 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 		return closed;
 	}
 
-	return { start, stats, ingest, ingestNote, handleDeletion, publish, broadcast, handleFrame, trackPresence, presenceFor, dropRelay, refreshRelays: loadAndConnect };
+	const relayList = () => [...relayCoords].map(([url, c]) => ({ url, ...c }));
+	return { start, stats, relayList, ingest, ingestNote, handleDeletion, publish, broadcast, handleFrame, trackPresence, presenceFor, dropRelay, refreshRelays: loadAndConnect };
 }

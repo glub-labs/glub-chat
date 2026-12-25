@@ -1,4 +1,4 @@
-const DEFAULT_RELAY_CSV_URL =
+export const DEFAULT_RELAY_CSV_URL =
 	"https://raw.githubusercontent.com/permissionlesstech/bitchat/main/relays/online_relays_gps.csv";
 
 function normalizeRelayUrl(raw) {
@@ -22,9 +22,12 @@ export function canonicalHost(url) {
 		.replace(/:443$/, "");
 }
 
+const FETCH_TIMEOUT_MS = 10_000;
+
 // returns [{ url, lat, lon }], deduped by url
 export async function fetchRelayList(url = DEFAULT_RELAY_CSV_URL) {
-	const res = await fetch(url);
+	// a request that is never answered must not be waited on for ever: a whole launch was
+	const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 	if (!res.ok) throw new Error(`relay list fetch failed: HTTP ${res.status}`);
 
 	const text = await res.text();
