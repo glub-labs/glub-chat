@@ -7604,6 +7604,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 .notesList {
 	flex: 1;
 	min-height: 0;
+	overscroll-behavior: contain;
 	overflow: hidden auto;
 	display: flex;
 	flex-direction: column;
@@ -11108,6 +11109,7 @@ b {
 .dmThread {
 	flex: 1;
 	min-height: 0;
+	overscroll-behavior: contain;
 	overflow-y: auto;
 	overflow-x: hidden;
 	display: flex;

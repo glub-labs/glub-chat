@@ -273,6 +273,7 @@ import {
 } from "./core/reaction-store.js";
 import { WIRE_PENDING_MAX, WIRE_REACT_MAX, WIRE_REACT_RE, parseWireReaction, wireMatches, wireOn, wirePending, wireToggles } from "./core/wire-reactions.js";
 import { profileChanged, profileFromApi, profileFromRelays } from "./core/profile-fetch.js";
+import { watchForUpdate } from "./features/self-update.js";
 import { keepFeed, keptFeed, keepProfiles, loadKeptProfiles, stopKeeping } from "./core/keep.js";
 import { imageSizeAttrs, imageSizes, rememberImageSize } from "./core/image-sizes.js";
 import { scanOverlayText, syncScanForStream } from "./ui/scan-watch.js";
@@ -12849,15 +12850,16 @@ dmThread.addEventListener("scroll", () => {
 function renderDmThread({ pin = false } = {}) {
 	const conv = conversations.get(activeDmPubkey);
 	if (!conv) return;
-	// measured BEFORE the wipe: innerHTML resets scrollTop, so a reader who was part
-	// way up would be thrown to the top by a message arriving from someone else.
-	// Distance from the BOTTOM rather than the top, because what was added is below
-	// them and it is the bottom that moved.
-	const fromBottom = dmThread.scrollHeight - dmThread.scrollTop - dmThread.clientHeight;
+	// a reader part way up keeps the message they are on where it is, whatever came in
 	const hold = !pin && !dmPinned;
-	dmThread.innerHTML = conv.messages.map((m) => dmMessageHtml(m, conv.pubkey)).join("");
-	if (hold) dmThread.scrollTop = Math.max(0, dmThread.scrollHeight - dmThread.clientHeight - fromBottom);
-	else scrollDmToBottom();
+	const top = dmThread.getBoundingClientRect().top;
+	const at = hold ? [...dmThread.children].find((el) => el.getBoundingClientRect().bottom > top) : null;
+	const y = at ? at.getBoundingClientRect().top : 0;
+	patchRows(dmThread, conv.messages.map((m) => ({ key: `${conv.pubkey}:${m.id}`, html: dmMessageHtml(m, conv.pubkey) })));
+	if (!hold) return void scrollDmToBottom();
+	const now = at && (at.isConnected ? at : dmThread.querySelector(`[data-dm-id="${cssEscape(at.dataset.dmId || "")}"]`));
+	const drift = now ? now.getBoundingClientRect().top - y : 0;
+	if (Math.abs(drift) >= 1) dmThread.scrollTop += drift;
 }
 
 // send read receipts for any of their messages we haven't acked yet - but only
@@ -21317,6 +21319,18 @@ setInterval(() => {
 	});
 }, BOTKEYS_REFRESH_MS);
 
+
+// Only from the bare chat, with nothing typed, playing, or that a reload would forget.
+if (!MAP_ONLY) {
+	watchForUpdate({
+		busy: () =>
+			!!document.querySelector('[id$="Gate"].show, #viewerGate:not([hidden])') ||
+			[...document.querySelectorAll("textarea, input")].some((el) => el === document.activeElement || (el.id === "chatInput" && el.value.trim())) ||
+			[...document.querySelectorAll("video, audio")].some((m) => !m.paused) ||
+			!!liveTuned || !!focusedGuild || pending.size > 0 || mutedChannels.size > 0 || !autoScroll ||
+			[...conversations.values()].some((c) => c.messages.length && isEphemeralDm(c.pubkey)),
+	});
+}
 
 loadKeptProfiles();
 loadCachedContacts();
