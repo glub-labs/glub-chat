@@ -8976,7 +8976,7 @@ function draftNoteAtScope(len) {
 		(pos) => {
 			const gh = encodeGeohash(pos.coords.latitude, pos.coords.longitude, len);
 			openNotesForGeo(gh);
-			notesInput.focus();
+			focusUnlessTouch(notesInput);
 		},
 		() => {
 			// keep whatever cell was open; surface the failure in the composer hint
@@ -13166,6 +13166,35 @@ dmThread.addEventListener("scroll", () => {
 	dmPinned = dmAtBottom();
 });
 
+// Following the newest message, except under a finger: a scrollTop written mid-drag takes
+// the scroll away from it, and the first pixels of one still count as "at the bottom".
+// What was skipped is made up once the finger is gone, if it never left the bottom.
+let dmFinger = false;
+let dmFollowOwed = false;
+function followDmBottom() {
+	if (dmFinger) dmFollowOwed = true;
+	else scrollDmToBottom();
+}
+dmThread.addEventListener("touchstart", (e) => {
+	dmFinger = true;
+	// on what was touched, not the list: a row redrawn under the finger still gets its
+	// own lift, but no longer sits in the list to pass it on
+	const on = e.target;
+	const lift = (up) => {
+		if (up.touches.length) return;
+		on.removeEventListener("touchend", lift);
+		on.removeEventListener("touchcancel", lift);
+		dmFinger = false;
+		setTimeout(() => {
+			if (dmFinger || !dmFollowOwed) return;
+			dmFollowOwed = false;
+			if (dmPinned) scrollDmToBottom();
+		}, SCROLL_SETTLE_MS);
+	};
+	on.addEventListener("touchend", lift);
+	on.addEventListener("touchcancel", lift);
+}, { passive: true });
+
 function renderDmThread({ pin = false } = {}) {
 	const conv = conversations.get(activeDmPubkey);
 	if (!conv) return;
@@ -13175,7 +13204,8 @@ function renderDmThread({ pin = false } = {}) {
 	const at = hold ? [...dmThread.children].find((el) => el.getBoundingClientRect().bottom > top) : null;
 	const y = at ? at.getBoundingClientRect().top : 0;
 	patchRows(dmThread, conv.messages.map((m) => ({ key: `${conv.pubkey}:${m.id}`, html: dmMessageHtml(m, conv.pubkey) })));
-	if (!hold) return void scrollDmToBottom();
+	if (pin) return void scrollDmToBottom();
+	if (!hold) return void followDmBottom();
 	const now = at && (at.isConnected ? at : dmThread.querySelector(`[data-dm-id="${cssEscape(at.dataset.dmId || "")}"]`));
 	const drift = now ? now.getBoundingClientRect().top - y : 0;
 	if (Math.abs(drift) >= 1) dmThread.scrollTop += drift;
@@ -13311,11 +13341,21 @@ function openDmConversation(pubkey) {
 	// a thread you have just opened always starts at the newest message, whatever the
 	// pin was left on by the last conversation
 	dmPinned = true;
+	dmFinger = dmFollowOwed = false;
 	renderDmThread({ pin: true });
 	markConversationRead(conv);
 	updateDmPill();
 	syncMediaBtn(); // the thread has its own "+"
-	setTimeout(() => dmInput.focus(), 0);
+	focusUnlessTouch(dmInput);
+}
+
+// Ready to type, for somebody with a keyboard in front of them. Never on a touch screen:
+// a focus that no tap asked for raises no keyboard on iOS but leaves the box focused, and
+// the list above it then would not scroll until the box had been tapped and left again.
+// Whatever the last screen left focused is let go for the same reason.
+function focusUnlessTouch(input) {
+	if (TOUCH_KEYBOARD?.matches) document.activeElement?.blur?.();
+	else setTimeout(() => input.focus(), 0);
 }
 
 // exiting a conversation drops back to the DM contacts list (not straight to
@@ -21619,7 +21659,7 @@ function fitViewport() {
 	// This runs on every visualViewport resize and scroll, which on a phone is more or
 	// less continuously, so unconditionally re-pinning here made a thread with history
 	// impossible to read: every attempt to scroll up was undone within the frame.
-	if (activeDmPubkey && dmGate.classList.contains("show") && dmPinned) scrollDmToBottom();
+	if (activeDmPubkey && dmGate.classList.contains("show") && dmPinned) followDmBottom();
 }
 
 if (window.visualViewport) {
