@@ -4364,6 +4364,9 @@ html.retro .flairScan {
 	/* a script's letters sit small on their body: up a size to match the text beside
 	   it, on a line height of its own so the row does not grow */
 	font-size: 1.2em;
+	/* ...and never a theme's own correction on top: fallout lifts its small pixel face
+	   to a set x-height, which blows a script's tiny one up to twice the size */
+	font-size-adjust: none;
 	line-height: 1;
 	letter-spacing: 0.01em;
 }
