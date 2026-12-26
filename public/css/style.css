@@ -13340,6 +13340,11 @@ b {
 	overflow-wrap: anywhere;
 }
 
+.liveFrom .liveHostBtn {
+	text-align: start;
+	color: var(--muted); /* the underline too: quieter than the host's name above it */
+}
+
 .liveNote {
 	font-size: calc(12px * var(--font-scale, 1));
 	color: #ff9f0a;

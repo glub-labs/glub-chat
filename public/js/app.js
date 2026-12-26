@@ -11298,8 +11298,7 @@ function onDmAck({ senderPubkey, messageID, kind }) {
 // Same popup, same buttons, each showing only its own part, with the rail on the card's
 // edge to step through them (see #actionRail). Every opener still sets every button
 // first; this only hides what is not about the part being looked at. A stream's chat
-// works the same way, and so do notes, a nostr feed and a dm thread. A stream's host,
-// tapped on its page, is only a person: whole, with no rail.
+// works the same way, and so do notes, a nostr feed and a dm thread.
 //
 // The relay label is not part of any of them: it stands on the card in all three.
 const ACTION_SECTIONS = {
@@ -18590,7 +18589,7 @@ function renderLiveDetail() {
 
 	const rows = [];
 	if (s.summary) rows.push(`<p class="liveSummary">${escapeHtml(s.summary)}</p>`);
-	// the host's name is a door to the person - see openLiveHostPopup
+	// the host's name is a door to the person
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.host"))}</span><b><button type="button" class="liveHostBtn" data-live-host="${escapeHtml(s.presenter)}">${escapeHtml(liveHostName(s.presenter))}</button></b></div>`);
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.status"))}</span><b class="liveState ${escapeHtml(state)}">${escapeHtml(t("live.state_" + state))}</b></div>`);
 	if (state === "live") {
@@ -18613,7 +18612,8 @@ function renderLiveDetail() {
 	if (s.hashtags.length) rows.push(`<div class="liveTags">${s.hashtags.map((x) => escapeHtml("#" + x)).join(" ")}</div>`);
 	// Where it came from, and the address it lives at - the same instinct as the relay
 	// label on a chat message: a thing you are being shown should say where it is from.
-	rows.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span><code>${escapeHtml(s.address)}</code></div>`);
+	// The address names one signed event, and tapping it shows that event.
+	rows.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span>${s.raw ? `<button type="button" class="liveHostBtn" data-live-json title="${escapeHtml(t("actions.json_title"))}"><code>${escapeHtml(s.address)}</code></button>` : `<code>${escapeHtml(s.address)}</code>`}</div>`);
 
 	liveMeta.innerHTML = `<h3 class="liveDetailTitle">${escapeHtml(s.title || t("live.untitled"))}</h3>${rows.join("")}`;
 	mountLiveStage(s, state);
@@ -18872,41 +18872,17 @@ function liveMsgFromEvent(e) {
 	return row ? liveChatMsgs.find((m) => m.id === row.dataset.liveId) || null : null;
 }
 
+liveMeta.addEventListener("click", (e) => {
+	const host = e.target.closest("[data-live-host]");
+	if (host) return openMentionedProfile(host.getAttribute("data-live-host"));
+	const s = e.target.closest("[data-live-json]") && liveOpened ? liveStream(liveOpened) : null;
+	if (s && s.raw) showJsonView(s.raw, relayHost(s.relay));
+});
+
 // THE FEED'S POPUP, for a line in a stream's room. openActionPopup builds it exactly
 // as it would for a feed line - title, relay row, json, whitelist, hide - and this then
 // sets the verbs that differ, every one of them explicitly, because those buttons are
 // shared and a button left alone shows whatever the last popup decided.
-// The host, from the stream's info page: the action popup about a PERSON rather than a
-// message - their profile, the two list decisions, and (in developer mode) the signed
-// stream announcement this page was read from. Everything that acts on a message
-// (reply, translate, react, copy, the emotes) has nothing to act on here.
-function openLiveHostPopup(pubkey) {
-	const s = liveOpened ? liveStream(liveOpened) : null;
-	openActionPopup(pubkey, null);
-	if (!actionContext) return;
-	actionContext.live = liveOpened || "";
-	actionContext.geo = "";
-	actionContext.guild = "";
-	actionContext.raw = s && s.raw ? s.raw : null; // "json" shows the 30311 itself
-	actionContext.relay = "";
-	const isSelf = isSelfPubkey(pubkey);
-	for (const b of [actionReply, actionTranslate, actionReact, actionHug, actionSlap, actionCopy, actionSaveMedia, actionEdit, actionDelete, actionHide, actionJoinGeo, actionNavigate, actionRebroadcast, actionDisconnectRelay]) b.hidden = true;
-	actionPreview.hidden = true;
-	actionProfile.hidden = false; // the reason to tap a host at all
-	syncJsonAction();
-	syncWhitelistAction(pubkey, isSelf);
-	syncWhitelistAdminAction(pubkey, isSelf);
-	actionBlock.hidden = isSelf;
-	syncZapAction(pubkey, isSelf);
-	redrawActionRelayRow();
-	actionGate.classList.add("show");
-}
-
-liveMeta.addEventListener("click", (e) => {
-	const btn = e.target.closest("[data-live-host]");
-	if (btn) openLiveHostPopup(btn.getAttribute("data-live-host"));
-});
-
 function openLiveActionPopup(m, section = "msg") {
 	const entry = liveChatEntry(m);
 	openActionPopup(m.pubkey, entry); // whole: its parts are split at the end, once every button is set
