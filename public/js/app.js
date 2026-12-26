@@ -948,7 +948,7 @@ function refreshNameVerdicts() {
 		const verdict = nameVerdict(entry.pubkey, entry.who);
 		// The registry decides two things about a line, not one: whether the name is
 		// somebody else's, and whether a gated flair may be worn. Both are answered from
-		// the same map, so both are re-answered here - a patron whose sol was dropped
+		// the same map, so both are re-answered here - a patron whose flair was dropped
 		// because the cache had not loaded yet gets it back on the read that fixes it,
 		// rather than on their next message.
 		const flair = flairFor(entry.pubkey, entry.flairClaim || "");
@@ -1646,7 +1646,7 @@ function setFlair(v) {
 // color they will never send in. It sits on .msg exactly as the renderer puts it
 // there, so a template that colors a run still overrides it and one that doesn't
 // still falls back to it.
-function formatPreviewHtml(tpl, { flair = getFlair() } = {}) {
+function formatPreviewHtml(tpl, { flair = outgoingFlair() } = {}) {
 	const color = pubkeyColor(identity.pk || "");
 	const inner =
 		`<span class="msg" style="color:${color}">` +

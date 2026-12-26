@@ -30,7 +30,7 @@ const KNOWN = new Set(FLAIRS);
 // This is a whitelist of NAMES rather than a flag on each flair, because the question
 // "which flairs are gated" gets asked from three places - the picker, the send path and
 // the renderer - and one list they all read cannot drift the way three booleans would.
-const GATED = new Set(["sol"]);
+const GATED = new Set(["sol", "theatre"]);
 
 export function flairIsGated(raw) {
 	return GATED.has(flairName(raw));
