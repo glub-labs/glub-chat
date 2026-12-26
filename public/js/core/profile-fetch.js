@@ -13,6 +13,54 @@ export async function profileFromApi(pubkey, force) {
 	return data.profile || null;
 }
 
+// The same answers, for everybody asked about in the same moment, in one request: a feed
+// or a chat being drawn names dozens of people at once, and a request each kept the ones
+// on screen waiting behind the rest. Each answer is handed over as its line arrives.
+const ASK_WAIT_MS = 20;
+const ASK_MAX = 50; // what /api/profiles takes at a time
+const ASK_TIMEOUT_MS = 15_000; // well past the server's own limit: a dead connection, not a slow one
+let asking = new Map(); // pubkey -> resolve
+let askTimer = null;
+
+export function profileFromApiSoon(pubkey) {
+	return new Promise((resolve) => {
+		asking.set(pubkey, resolve);
+		if (asking.size >= ASK_MAX) sendAsk();
+		else askTimer ||= setTimeout(sendAsk, ASK_WAIT_MS);
+	});
+}
+
+async function sendAsk() {
+	clearTimeout(askTimer);
+	askTimer = null;
+	const want = asking;
+	asking = new Map();
+	const take = (line) => {
+		if (!line) return;
+		const got = JSON.parse(line);
+		const resolve = want.get(got.pubkey);
+		want.delete(got.pubkey);
+		resolve?.(got.unsure ? undefined : got.profile || null);
+	};
+	try {
+		const res = await fetch(`${API_BASE}/api/profiles?pubkeys=${[...want.keys()].join(",")}`, { cache: "no-store", signal: AbortSignal.timeout?.(ASK_TIMEOUT_MS) });
+		if (res.ok) {
+			const reader = res.body.getReader();
+			const text = new TextDecoder();
+			let rest = "";
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				const lines = (rest + text.decode(value, { stream: true })).split("\n");
+				rest = lines.pop();
+				lines.forEach(take);
+			}
+			take(rest);
+		}
+	} catch {}
+	for (const resolve of want.values()) resolve(undefined); // no word on these: couldn't tell
+}
+
 // The same kind-0 the api would have fetched, read from the profile relays directly.
 // Shaped to match the api's response so nothing downstream can tell which path it came
 // from - plus `picture` and `banner`, which the api's shape does not carry because it

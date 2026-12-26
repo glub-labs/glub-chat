@@ -274,7 +274,7 @@ import {
 	scheduleSaveReactions,
 } from "./core/reaction-store.js";
 import { WIRE_PENDING_MAX, WIRE_REACT_MAX, WIRE_REACT_RE, parseWireReaction, wireMatches, wireOn, wirePending, wireToggles } from "./core/wire-reactions.js";
-import { profileChanged, profileFromApi, profileFromRelays } from "./core/profile-fetch.js";
+import { profileChanged, profileFromApi, profileFromApiSoon, profileFromRelays } from "./core/profile-fetch.js";
 import { watchForUpdate } from "./features/self-update.js";
 import { keepFeed, keptFeed, keepProfiles, loadKeptProfiles, stopKeeping } from "./core/keep.js";
 import { imageSizeAttrs, imageSizes, rememberImageSize } from "./core/image-sizes.js";
@@ -1719,10 +1719,13 @@ function fetchProfile(pubkey, { force = false } = {}) {
 function revalidateProfile(pubkey, { force = false } = {}) {
 	const promise = (async () => {
 		try {
-			const profile = apiAvailable ? await profileFromApi(pubkey, force) : await profileFromRelays(pubkey);
+			const profile = !apiAvailable ? await profileFromRelays(pubkey) : force ? await profileFromApi(pubkey, true) : await profileFromApiSoon(pubkey);
 			// a transient failure keeps whatever we already had rather than wiping it,
 			// and leaves the entry stale so a later call retries
-			if (profile === undefined) return profileCache.has(pubkey) ? profileCache.get(pubkey) : null;
+			if (profile === undefined) {
+				askProfileAgain(pubkey);
+				return profileCache.has(pubkey) ? profileCache.get(pubkey) : null;
+			}
 			const changed = profileChanged(profileCache.get(pubkey), profile);
 			profileCache.set(pubkey, profile);
 			profileFetchedAt.set(pubkey, Date.now());
@@ -1744,6 +1747,21 @@ function revalidateProfile(pubkey, { force = false } = {}) {
 	})();
 	profileInflight.set(pubkey, promise);
 	return promise;
+}
+
+// Nobody could say who this is just now (relays busy, a server that has only just
+// started). Whoever asked has drawn "anon" and will not ask again, so once more by
+// itself, after the server's own wait, and the name is drawn where it is missing.
+const PROFILE_AGAIN_MS = 16_000;
+const profileAskedAgain = new Set();
+function askProfileAgain(pubkey) {
+	if (profileAskedAgain.has(pubkey) || profileCache.has(pubkey)) return;
+	profileAskedAgain.add(pubkey);
+	setTimeout(async () => {
+		if (profileCache.has(pubkey) || !(await fetchProfile(pubkey))) return;
+		repaintProfile(pubkey);
+		if (notesGate.classList.contains("show")) renderNotesSoon();
+	}, PROFILE_AGAIN_MS);
 }
 
 // a profile changed under us (via background revalidation) - repaint the surfaces
@@ -3831,6 +3849,14 @@ function renderEntryDom(entry, animate = false) {
 	if (nextEl) terminal.insertBefore(div, nextEl);
 	else terminal.appendChild(div);
 	observeLine(div, entry);
+	// inline avatar: if profiles are on and we don't know this author yet, fetch their
+	// profile and repaint the line once it (maybe) has an avatar. Asked when a line is
+	// DRAWN, not when it arrives: a backlog holds hundreds of people nobody is looking at.
+	if (!entry.system && !entry.action && entry.pubkey && profilesActive() && !profileCache.has(entry.pubkey)) {
+		fetchProfile(entry.pubkey).then((p) => {
+			if (p && p.hasAvatar && entry.el) rerenderEntryEl(entry);
+		});
+	}
 	// a live arrival, now in the document: a theme may animate it (matrix-neo decodes it)
 	if (animate) themeEvent("line", { el: div, mine: !!entry.mine, system: !!entry.system });
 }
@@ -4578,15 +4604,6 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	// ...and if it named you somewhere you aren't looking, say so. After insertEntry,
 	// because the answer depends on whether the row ended up visible.
 	notePing(entry, live);
-
-	// inline avatar: if profiles are on and we don't know this author yet, fetch
-	// their profile and repaint the line once it (maybe) has an avatar. concurrent
-	// messages from the same author share one request via fetchProfile.
-	if (!entry.action && profilesActive() && !profileCache.has(ev.pubkey)) {
-		fetchProfile(ev.pubkey).then((p) => {
-			if (p && p.hasAvatar && entry.el) rerenderEntryEl(entry);
-		});
-	}
 }
 
 // pubkey -> their latest message entry in `geo`. Pass `withinMs` to keep only

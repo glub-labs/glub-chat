@@ -923,6 +923,20 @@ app.get("/api/presence", (req, res) => {
 // cached. the raw picture url stays server-side (the browser fetches the image
 // via /api/avatar so its IP never reaches the image host); we only report whether
 // an avatar exists. null when no profile is found.
+const profileWire = (profile) =>
+	profile
+		? {
+				name: profile.name,
+				about: profile.about,
+				nip05: profile.nip05,
+				website: profile.website,
+				lud16: profile.lud16,
+				hasAvatar: !!profile.picture,
+				hasBanner: !!profile.banner,
+				updated: profile.updated, // revision token; the client appends it to image urls to bust stale avatars/banners
+			}
+		: null;
+
 app.get("/api/profile", async (req, res) => {
 	const pubkey = String(req.query.pubkey || "").toLowerCase();
 	if (!/^[0-9a-f]{64}$/.test(pubkey)) {
@@ -938,20 +952,30 @@ app.get("/api/profile", async (req, res) => {
 		return;
 	}
 	res.set("Cache-Control", force ? "no-store" : "public, max-age=60");
-	res.json({
-		profile: profile
-			? {
-					name: profile.name,
-					about: profile.about,
-					nip05: profile.nip05,
-					website: profile.website,
-					lud16: profile.lud16,
-					hasAvatar: !!profile.picture,
-					hasBanner: !!profile.banner,
-					updated: profile.updated, // revision token; the client appends it to image urls to bust stale avatars/banners
-			  }
-			: null,
-	});
+	res.json({ profile: profileWire(profile) });
+});
+
+// The same for a page full of people in one request (?pubkeys=a,b,c). One line of json
+// each, sent as each is known: the one nobody has heard of takes seconds to be sure
+// about, and must not hold up the names of the rest. `unsure` is the 503 above.
+const PROFILES_PER_ASK = 50;
+app.get("/api/profiles", ipBucket({ capacity: 60, refillPerSec: 5 }), async (req, res) => {
+	const asked = String(req.query.pubkeys || "").toLowerCase().split(",").filter((pk) => /^[0-9a-f]{64}$/.test(pk));
+	const pubkeys = [...new Set(asked)].slice(0, PROFILES_PER_ASK);
+	if (!pubkeys.length) {
+		res.status(400).json({ error: "bad pubkeys" });
+		return;
+	}
+	res.set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+	res.flushHeaders();
+	await Promise.all(
+		pubkeys.map(async (pubkey) => {
+			const profile = await profiles.get(pubkey).catch(() => null);
+			const sure = !!profile || profiles.isSure(pubkey);
+			if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(sure ? { pubkey, profile: profileWire(profile) } : { pubkey, unsure: true }) + "\n");
+		}),
+	);
+	res.end();
 });
 
 // proxy a profile image (avatar or banner) by pubkey (privacy: keeps the
