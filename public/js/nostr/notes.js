@@ -504,9 +504,11 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 	// toggle. Taking it back is a kind 5 for the reaction event, tagged with the place
 	// so the people watching it get the retraction on the same subscription.
 	// Returns "added" | "removed" | "" (refused).
-	function react(noteId, rawEmoji) {
+	// `shown` is the note itself, for a thread's first note that is on screen but not ours
+	// to hold: another cell's, or older than the sheet
+	function react(noteId, rawEmoji, shown = null) {
 		const emoji = normalizeReaction(rawEmoji);
-		const note = notes.find((n) => n.id === noteId);
+		const note = notes.find((n) => n.id === noteId) || shown;
 		if (!emoji || !note) return "";
 		const cell = String(note.geohash || geohash || "").toLowerCase();
 		if (!cell) return "";

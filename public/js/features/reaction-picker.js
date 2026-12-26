@@ -59,7 +59,7 @@ export function noteReactedByMe(noteId, emoji) {
 // than a refusal.
 export function reactOnNote(noteId, emoji) {
 	const src = noteReactions();
-	const done = src ? src.react(noteId, emoji) : "";
+	const done = src ? src.react(noteId, emoji, noteById(noteId)) : "";
 	if (done) {
 		if (noteReactedByMe(noteId, emoji)) rememberReaction(emoji);
 		renderNotes();

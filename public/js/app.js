@@ -9072,14 +9072,16 @@ function lookUpReplyTarget(target, hints) {
 // other end of the "N replies" under a note, and drawn as the same thing. The note itself
 // used to stand here in a box, often taller than the reply. One line whatever is known so
 // far, so nothing moves when the name arrives.
+function replyTargetName(target, hints) {
+	const parent = noteById(target.id) || lookUpReplyTarget(target, hints);
+	return clipText(parent ? noteAuthorName(parent) : quotedNotes.get(target.id) === QUOTE_MISSING ? t("profile.someone") : "...", 24);
+}
 function noteReplyLineHtml(n, hints) {
 	const target = n.replyTo;
 	if (!target || !target.id) return "";
-	const parent = noteById(target.id) || lookUpReplyTarget(target, hints);
-	const name = parent ? noteAuthorName(parent) : quotedNotes.get(target.id) === QUOTE_MISSING ? t("profile.someone") : "...";
 	return (
 		`<button type="button" class="noteThreadBtn noteReplyLine" data-note-thread="${escapeHtml(target.root || target.id)}" data-thread-from="${escapeHtml(n.id)}">` +
-		`&#8618; ${escapeHtml(t("notes.replying_to", { name: clipText(name, 24) }))}</button>`
+		`&#8618; ${escapeHtml(t("notes.replying_to", { name: replyTargetName(target, hints) }))}</button>`
 	);
 }
 
@@ -9203,8 +9205,7 @@ function noteRowHtml(n, ctx = {}) {
 	let replyHtml = "";
 	if (!inThread) replyHtml = noteReplyLineHtml(n, noteHints);
 	else if (n.replyTo && n.replyTo.id && n.replyTo.id !== ctx.thread) {
-		const parent = noteById(n.replyTo.id);
-		replyHtml = `<div class="noteReplyingTo">&#8618; ${escapeHtml(t("notes.replying_to", { name: parent ? noteAuthorName(parent) : "..." }))}</div>`;
+		replyHtml = `<div class="noteReplyingTo">&#8618; ${escapeHtml(t("notes.replying_to", { name: replyTargetName(n.replyTo, noteHints) }))}</div>`;
 	}
 	// OUR OWN REPLIES CARRY THE QUOTE TWICE - once as the e tag this card is drawn
 	// from, once as the "> @user: ..." line in the body, so that clients which read no
@@ -9526,12 +9527,12 @@ function renderNotes(snapshot, { gently = false } = {}) {
 	if (notesThread) {
 		const pool = authorNotesView ? notes.concat(otherReplies) : notes;
 		const rootId = notesThread.rootId;
-		const root = pool.find((n) => n.id === rootId);
+		const root = pool.find((n) => n.id === rootId) || fetchedNote(rootId);
 		const replies = pool
 			.filter((n) => n.id !== rootId && n.replyTo && n.replyTo.root === rootId)
 			.sort((a, b) => a.createdAt - b.createdAt);
 		// a root this sheet does not hold (an older note, or one from a cell the sheet
-		// does not cover) is looked up the way a parent card is, and drawn as one
+		// does not cover) is looked up; this stands in until it is found, or if it is not
 		const hint = replies.find((r) => r.replyTo && r.replyTo.relay)?.replyTo.relay || notesThread.relay || "";
 		const rows = [];
 		if (root) rows.push({ key: rootId, html: noteRowHtml(root) });
@@ -9942,8 +9943,17 @@ function authorNotesFootHtml() {
 function noteById(id) {
 	const snap = authorNotesView || (notesClient ? notesClient.getState() : null);
 	const hit = snap ? (snap.notes || []).find((n) => n.id === id) : null;
-	// on a person's page, the replies other people left are notes too
-	return hit || (authorNotesView?.extras?.replies.get(id) ?? null);
+	// on a person's page, the replies other people left are notes too - and in a thread,
+	// its first note is, wherever it had to be fetched from
+	return hit || authorNotesView?.extras?.replies.get(id) || (notesThread?.rootId === id ? fetchedNote(id) : null);
+}
+
+// A note this sheet does not hold - from another cell, or too old for it - once it has
+// been looked up by id. Drawn as a note like any other, it can be swiped, tapped and
+// answered like one, which the card that used to stand for it could not.
+function fetchedNote(id) {
+	const note = quotedNotes.get(id);
+	return note && typeof note === "object" && !isBlocked(note.pubkey) && !goneNotes.has(id) ? note : null;
 }
 
 // tapping a note opens the same action popup as a chat message, scoped to notes
