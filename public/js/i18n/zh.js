@@ -262,6 +262,7 @@ export default {
 		dm: "私信",
 		reply: "回复",
 		block: "屏蔽",
+		unblock: "解除屏蔽",
 		save_media: "保存",
 		profile: "资料",
 		json: "json",

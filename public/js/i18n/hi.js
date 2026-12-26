@@ -261,6 +261,7 @@ export default {
 		dm: "सीधा संदेश",
 		reply: "जवाब",
 		block: "ब्लॉक",
+		unblock: "अनब्लॉक करें",
 		save_media: "सहेजें",
 		profile: "प्रोफ़ाइल",
 		json: "json",

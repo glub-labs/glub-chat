@@ -169,7 +169,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=177" />
+		<link rel="stylesheet" href="/css/style.css?v=178" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1186,6 +1186,10 @@
 					     blocking them are the same kind of control - the one on this card you might
 					     regret - so they are the same red outline rather than two reds that drift. -->
 					<button id="profileRemove" class="actionBtn profileAction danger" type="button" data-i18n="added.remove" hidden>unfollow</button>
+					<!-- Last, as the red ones are on the message popup. Also the only door for
+					     somebody who has said nothing: a stream's host, a name in a follow list.
+					     On somebody already blacklisted it is the undo. -->
+					<button id="profileBlock" class="actionBtn profileAction danger" type="button" data-i18n="actions.block" hidden>blacklist npub</button>
 					<button id="profileClose" class="actionCancel" type="button" data-i18n="profile.close">close</button>
 					<!-- ...and the card's own one, docked below the frame like the name gate's
 					     links rather than inside it: "close" is a control on this card, "back"
@@ -1966,6 +1970,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=312"></script>
+		<script type="module" src="/js/app.js?v=313"></script>
 	</body>
 </html>

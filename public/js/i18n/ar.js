@@ -269,6 +269,7 @@ export default {
 		dm: "رسالة مباشرة",
 		reply: "رد",
 		block: "حظر",
+		unblock: "رفع الحظر",
 		save_media: "حفظ",
 		profile: "الملف",
 		json: "json",

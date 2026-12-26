@@ -1133,6 +1133,7 @@ const profileAdded = document.getElementById("profileAdded");
 const profileFeed = document.getElementById("profileFeed");
 const profileAdd = document.getElementById("profileAdd");
 const profileRemove = document.getElementById("profileRemove");
+const profileBlock = document.getElementById("profileBlock");
 const profileWhitelist = document.getElementById("profileWhitelist");
 const profileWhitelistAdmin = document.getElementById("profileWhitelistAdmin");
 const addedGate = document.getElementById("addedGate");
@@ -6406,6 +6407,13 @@ function updateAddedButtons() {
 	// adding yourself is not a thing, and neither is removing yourself
 	profileAdd.hidden = isSelf || added;
 	profileRemove.hidden = isSelf || !added;
+	// one slot, two states, like the pair above: whichever is not a no-op. data-i18n is
+	// what carries the label, so a change of language re-reads the right one.
+	const blocked = isBlocked(pk);
+	profileBlock.hidden = isSelf;
+	profileBlock.classList.toggle("danger", !blocked);
+	profileBlock.setAttribute("data-i18n", blocked ? "actions.unblock" : "actions.block");
+	profileBlock.textContent = t(blocked ? "actions.unblock" : "actions.block");
 	syncProfileFaces(); // following them is what clears their pictures
 	// `favorites` is NOT set here any more: whether this person has a follow list to
 	// show is a question for the follow lookup (see syncFollowControls), and this
@@ -12883,6 +12891,22 @@ function blockPubkey(pubkey, theirName) {
 	}
 }
 
+// ...and the way back, for /unblock and the profile card
+function unblockPubkey(pubkey) {
+	const pk = pubkey.toLowerCase();
+	const who = blockedName(pk);
+	blockedPubkeys.delete(pk);
+	blockedNames.delete(pk);
+	saveBlocks();
+	saveBlockNames();
+	rerenderTerminal();
+	if (usersGate.classList.contains("show")) openUsers();
+	if (liveRoomAddress) renderLiveChat();
+	if (notesGate.classList.contains("show")) renderNotes(); // their notes and reactions come back
+	restoreUnblockedDms();
+	appendSystem(t("system.unblocked", { name: who, tag: pk.slice(-4) }));
+}
+
 // translate the tapped message into your reading language, on-device, and
 // render the result under it. a second tap on an already-translated message
 // hides the translation (clean toggle).
@@ -15791,6 +15815,14 @@ profileAdd.addEventListener("click", () => {
 profileRemove.addEventListener("click", () => {
 	if (openProfilePubkey) toggleAdded(openProfilePubkey, false);
 });
+// The card stays open and the button flips: that is the answer, and the way back.
+profileBlock.addEventListener("click", () => {
+	const pk = openProfilePubkey;
+	if (!pk) return;
+	if (isBlocked(pk)) unblockPubkey(pk);
+	else blockPubkey(pk, displayNameForPubkey(pk));
+	updateAddedButtons();
+});
 // The list opens OVER the card rather than replacing it, so closing it puts you back
 // on the person whose list you were reading - which is where you were.
 // The card stays OPEN, unlike the popup - a popup is a menu that has done its job, and
@@ -18430,6 +18462,8 @@ function liveVideo() {
 	return livePlayerBox.querySelector("video");
 }
 
+const LIVE_PEOPLE = 12; // how many of a stream's people its page names
+
 function openLiveStream(address) {
 	liveOpened = address;
 	liveTab = "info"; // a stream opens on what it is; the chat is one tap away
@@ -18438,8 +18472,11 @@ function openLiveStream(address) {
 	// the host has a kind-0 somewhere more often than not, and "anon" over a stream
 	// with a name on every other client is a small wrongness worth one lookup
 	const s = liveStream(address);
-	if (s && !profileCache.has(s.presenter)) {
-		fetchProfile(s.presenter).then(() => {
+	// (...and the people on it with them, as many as the page lists)
+	if (!s) return;
+	for (const pk of new Set([s.presenter, ...s.participants.slice(0, LIVE_PEOPLE).map((pp) => pp.pubkey)])) {
+		if (profileCache.has(pk)) continue;
+		fetchProfile(pk).then(() => {
 			if (liveOpen && liveOpened === address) renderLive();
 			syncLiveBanner();
 		});
@@ -18589,7 +18626,7 @@ function renderLiveDetail() {
 
 	const rows = [];
 	if (s.summary) rows.push(`<p class="liveSummary">${escapeHtml(s.summary)}</p>`);
-	// the host's name is a door to the person
+	// a name is a door to the person: the host's here, everybody else's below
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.host"))}</span><b><button type="button" class="liveHostBtn" data-live-host="${escapeHtml(s.presenter)}">${escapeHtml(liveHostName(s.presenter))}</button></b></div>`);
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.status"))}</span><b class="liveState ${escapeHtml(state)}">${escapeHtml(t("live.state_" + state))}</b></div>`);
 	if (state === "live") {
@@ -18604,8 +18641,8 @@ function renderLiveDetail() {
 	// rather than calling the others confirmed.
 	if (s.participants.length) {
 		const who = s.participants
-			.slice(0, 12)
-			.map((pp) => `<span class="livePerson">${escapeHtml(liveHostName(pp.pubkey))}${pp.role ? `<i>${escapeHtml(pp.role)}</i>` : ""}${pp.vouched ? "" : `<em>${escapeHtml(t("live.invited"))}</em>`}</span>`)
+			.slice(0, LIVE_PEOPLE)
+			.map((pp) => `<span class="livePerson"><button type="button" class="liveHostBtn" data-live-host="${escapeHtml(pp.pubkey)}">${escapeHtml(liveHostName(pp.pubkey))}</button>${pp.role ? `<i>${escapeHtml(pp.role)}</i>` : ""}${pp.vouched ? "" : `<em>${escapeHtml(t("live.invited"))}</em>`}</span>`)
 			.join("");
 		rows.push(`<div class="livePeople">${who}</div>`);
 	}
@@ -20655,17 +20692,7 @@ const COMMANDS = [
 				appendSystem(t("system.unblock_notblocked", { who: raw }));
 				return;
 			}
-			const who = blockedName(found);
-			blockedPubkeys.delete(found);
-			blockedNames.delete(found);
-			saveBlocks();
-			saveBlockNames();
-			rerenderTerminal();
-			if (usersGate.classList.contains("show")) openUsers();
-			if (liveRoomAddress) renderLiveChat();
-			if (notesGate.classList.contains("show")) renderNotes(); // their notes and reactions come back
-			restoreUnblockedDms();
-			appendSystem(t("system.unblocked", { name: who, tag: found.slice(-4) }));
+			unblockPubkey(found);
 		},
 	},
 	{

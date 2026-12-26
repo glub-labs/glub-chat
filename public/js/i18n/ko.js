@@ -267,6 +267,7 @@ export default {
 		dm: "다이렉트 메시지",
 		reply: "답장",
 		block: "차단",
+		unblock: "차단 해제",
 		save_media: "저장",
 		profile: "프로필",
 		json: "json",

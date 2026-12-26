@@ -13342,7 +13342,7 @@ b {
 
 .liveFrom .liveHostBtn {
 	text-align: start;
-	color: var(--muted); /* the underline too: quieter than the host's name above it */
+	text-decoration: none; /* a plain readout, not a link: whoever wants the event will try it */
 }
 
 .liveNote {

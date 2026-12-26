@@ -261,6 +261,7 @@ export default {
 		dm: "личное сообщение",
 		reply: "ответить",
 		block: "заблокировать",
+		unblock: "разблокировать",
 		save_media: "сохранить",
 		profile: "профиль",
 		json: "json",

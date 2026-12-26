@@ -276,6 +276,7 @@ export default {
 		// punishment. It still acts on the KEY, not the display name - a name is worn by
 		// anybody who types it, and blocking one would be blocking a string.
 		block: "blacklist npub",
+		unblock: "unblacklist npub",
 		// No host in the label: the relay caption is the first row of the same card, and
 		// saying it twice made the widest button in the popup. "disconnect" rather than
 		// "block" because it lasts for the session and a reload brings it back.
