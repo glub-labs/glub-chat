@@ -462,7 +462,7 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 			}
 			if (frame[0] !== "EVENT" || frame[1] !== "glub-dm") return;
 			dlog("<- 1059", frame[2]?.id?.slice(0, 10), "wrapPk", frame[2]?.pubkey?.slice(0, 8), backlog ? "backlog" : "live", "@", url.replace(/^wss?:\/\//, ""));
-			enqueueWrap(frame[2], backlog);
+			enqueueWrap(frame[2], backlog, url);
 		});
 	}
 
@@ -478,14 +478,14 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 	const unwrapQueue = [];
 	let unwrapTimer = null;
 
-	function enqueueWrap(ev, historical) {
+	function enqueueWrap(ev, historical, relay) {
 		if (!ev?.id || ev.kind !== GIFT_WRAP_KIND) return;
 		if (seenWraps.has(ev.id)) return; // cheap dedup before spending queue space
 		if (unwrapQueue.length >= UNWRAP_QUEUE_MAX) {
 			stats.throttled += 1;
 			return;
 		}
-		unwrapQueue.push({ ev, historical });
+		unwrapQueue.push({ ev, historical, relay });
 		if (!unwrapTimer) {
 			unwrapTimer = setInterval(drainUnwraps, UNWRAP_TICK_MS);
 			drainUnwraps(); // first batch immediately - normal traffic never waits
@@ -494,8 +494,8 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 
 	function drainUnwraps() {
 		for (let i = 0; i < UNWRAP_PER_TICK && unwrapQueue.length; i++) {
-			const { ev, historical } = unwrapQueue.shift();
-			handleWrap(ev, historical);
+			const { ev, historical, relay } = unwrapQueue.shift();
+			handleWrap(ev, historical, relay);
 		}
 		if (!unwrapQueue.length) {
 			clearInterval(unwrapTimer);
@@ -503,7 +503,7 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 		}
 	}
 
-	async function handleWrap(ev, historical) {
+	async function handleWrap(ev, historical, relay) {
 		if (seenWraps.has(ev.id)) return; // may have been unwrapped while queued
 		stats.wrapsSeen += 1;
 		if (!verifyEvent(ev)) {
@@ -562,6 +562,7 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 				timestamp: opened.timestamp,
 				authenticated: opened.authenticated,
 				historical,
+				relay,
 			});
 		} else {
 			onAck?.({ senderPubkey: opened.senderPubkey, messageID: dm.messageID, kind: dm.kind });

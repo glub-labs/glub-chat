@@ -18,7 +18,8 @@ import { validatedDifficulty } from "./pow.js";
 import { verifyEvent, NOTE_KIND, COMMENT_KIND, QUOTABLE_KINDS, noteExpiration, getName, getClient, glubMeta, replyTarget, eventRelayHints, noteMedia, notePlayable, isUrgentNote, videoPosters } from "./protocol.js";
 import { stripFormat } from "../format.js";
 import { isForgotten } from "./notes.js";
-import { collect, openPool } from "./sockets.js";
+import { collect, openPool, relayOf } from "./sockets.js";
+import { isRelayBlocked } from "./relayblock.js";
 import { isTagSpam } from "./spam.js";
 
 export { openPool }; // for the callers that have always had it from here
@@ -107,6 +108,7 @@ export function noteFromEvent(ev, { geohash = "", mine = false } = {}) {
 		// go without. Both openers come through here (an author's page and a quoted
 		// nevent), so both carry it.
 		raw: ev,
+		relay: relayOf(ev), // the relay label on its popup; "" for one kept on this device
 	};
 }
 
@@ -320,7 +322,7 @@ export function watchNotesByAuthors(pubkeys, { relays = [], since = 0, selfPubke
 				onFrame: (frame) => {
 					if (!subs.has(frame[1])) return;
 					heard = Math.floor(Date.now() / 1000);
-					if (!stopped && frame[0] === "EVENT") onEvent(frame[2]);
+					if (!stopped && frame[0] === "EVENT" && !isRelayBlocked(url)) onEvent(frame[2]);
 				},
 				onGone: () => {
 					if (stopped) return;

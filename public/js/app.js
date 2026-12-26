@@ -3129,7 +3129,10 @@ function messageInnerHtml(entry) {
 	// it in the middle of "<@name#tag>" - and a sender's own /format template can put
 	// anything at all around that, so the mark landed somewhere different on every
 	// line that used one. The end of the row is the one position no template controls.
-	return body + timeTag(entry.ts) + verdictMark(entry.pubkey, entry.who) + ackTag(entry);
+	//
+	// The two are one object: the mark is about the line the time closes, and left to
+	// wrap by itself it sat alone on a row of its own. So they go down together.
+	return body + ` <span class="stamp">${timeTag(entry.ts).trim()}${verdictMark(entry.pubkey, entry.who)}</span>` + ackTag(entry);
 }
 
 // whether a message is currently hidden by text-censorship (setting on, content
@@ -9946,7 +9949,7 @@ function noteById(id) {
 // tapping a note opens the same action popup as a chat message, scoped to notes
 // (translate/copy/mention/dm/block). bails on the delete button + links so those
 // keep their own behavior, and on a text selection.
-function openNoteActionPopup(note) {
+function openNoteActionPopup(note, section = "msg") {
 	const pubkey = note.pubkey;
 	// the same answer the row is captioned with - a popup naming the author
 	// differently from the line you tapped to open it is its own small lie
@@ -10035,6 +10038,7 @@ function openNoteActionPopup(note) {
 	const tr = noteTranslations.get(note.id);
 	setTranslateAction(tr && tr.text);
 	syncZapAction(pubkey, isSelf);
+	startActionParts(section, { ts: note.createdAt }, noteContent);
 	actionGate.classList.add("show");
 }
 
@@ -11134,7 +11138,7 @@ function closePingList() {
 // on reload). We still populate the conversation so DM history is preserved, but
 // we don't count it as unread or fire a notification - otherwise every reload
 // would re-announce the last day of DMs as "N new".
-function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }) {
+function onDmMessage({ senderPubkey, messageID, content, timestamp, historical, relay = "" }) {
 	if (!historical) themeEvent("message", { mine: false, dm: true });
 	// a dm is addressed to you by definition - but a side-channel envelope is not a
 	// line, and a blocked sender gets no say in what your phone does
@@ -11185,7 +11189,7 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical }
 	conv.name = displayNameForPubkey(senderPubkey); // refresh in case we now know them
 	rememberName(senderPubkey, conv.name);
 	if (conv.messages.some((m) => m.id === messageID)) return; // dedup
-	conv.messages.push({ id: messageID, mine: false, content, ts: timestamp, status: "recv" });
+	conv.messages.push({ id: messageID, mine: false, content, ts: timestamp, status: "recv", relay });
 	const ephemeral = isEphemeralDm(senderPubkey);
 	if (ephemeral) keepOffDisk({ id: messageID, content });
 	claimWireReactions({ geo: `dm:${String(senderPubkey).toLowerCase()}`, id: messageID }); // bitchat reactions that beat it here
@@ -11284,7 +11288,8 @@ function onDmAck({ senderPubkey, messageID, kind }) {
 // Same popup, same buttons, each showing only its own part, with the rail on the card's
 // edge to step through them (see #actionRail). Every opener still sets every button
 // first; this only hides what is not about the part being looked at. A stream's chat
-// works the same way. Notes and dms open it whole, with no rail.
+// works the same way, and so do notes, a nostr feed and a dm thread. A stream's host,
+// tapped on its page, is only a person: whole, with no rail.
 //
 // The relay label is not part of any of them: it stands on the card in all three.
 const ACTION_SECTIONS = {
@@ -12992,7 +12997,7 @@ function dmMessageHtml(m, peer = "") {
 // and not "in the middle of a conversation with them" - which reads differently
 // once you have eleven threads from strangers, where the middle of the conversation
 // is exactly where you are when you decide.
-function openDmActionPopup(id) {
+function openDmActionPopup(id, section = "msg") {
 	const conv = conversations.get(activeDmPubkey);
 	if (!conv) return;
 	const msg = conv.messages.find((m) => m.id === id);
@@ -13016,6 +13021,7 @@ function openDmActionPopup(id) {
 		rich: "",
 		entryId: null,
 		dmId: msg.id,
+		relay: msg.relay || "",
 	};
 	actionTitle.innerHTML = `<span class="actionWho">${handleHtml(who, pubkey)}</span>`;
 	redrawActionRelayRow();
@@ -13046,11 +13052,17 @@ function openDmActionPopup(id) {
 	actionHide.hidden = true;
 	actionDelete.hidden = true;
 	actionEdit.hidden = true;
+	// sealed: there is no public event to show or send again. And dms use a relay list of
+	// their own, which disconnecting does not touch - the label is only told, not offered.
+	actionJson.hidden = true;
+	actionRebroadcast.hidden = true;
+	actionDisconnectRelay.hidden = true;
 	// same gate as chat: translation has to be able to run here, and there has to be
 	// something to translate
 	actionTranslate.hidden = !translateAvailable() || !said.trim();
 	setTranslateAction(msg.translation && !msg.translationHidden);
 	syncZapAction(pubkey, isSelf);
+	startActionParts(section, { ts: msg.ts }, said);
 	actionGate.classList.add("show");
 }
 
@@ -14716,7 +14728,8 @@ dmThread.addEventListener("click", (e) => {
 	if (e.target.closest("a, video, audio, .videoPreview, .voicePreview")) return; // players keep their taps too
 	if (String(window.getSelection() || "").length) return;
 	const bubble = e.target.closest("[data-dm-id]");
-	if (bubble) openDmActionPopup(bubble.getAttribute("data-dm-id"));
+	// a bubble draws no name to tap: the person is a step up from the words
+	if (bubble) openDmActionPopup(bubble.getAttribute("data-dm-id"), e.target.closest(".dmMeta") ? "time" : "msg");
 });
 
 // On a touch keyboard the return key is a plain newline: only the drawn send
@@ -15708,7 +15721,9 @@ notesList.addEventListener("click", (e) => {
 	const item = e.target.closest("[data-note-id]");
 	if (!item) return;
 	const note = noteById(item.getAttribute("data-note-id"));
-	if (note) openNoteActionPopup(note);
+	// the same three taps as a chat line
+	const part = e.target.closest(".noteTime") ? "time" : e.target.closest(".noteAuthor") ? "name" : "msg";
+	if (note) openNoteActionPopup(note, part);
 });
 // tap a user row to open their nostr profile card (when profiles are on)
 // Tapping a row opens that person's nostr profile card - which is where the npub

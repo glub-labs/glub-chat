@@ -34,6 +34,11 @@ const address = (url) => {
 	}
 };
 
+// WHICH RELAY HANDED OVER AN EVENT, by the event object itself: every copy is parsed
+// fresh, so each knows its own relay, and nothing between here and a note has to carry it.
+const heardFrom = new WeakMap();
+export const relayOf = (ev) => heardFrom.get(ev) || "";
+
 class Link {
 	constructor(key) {
 		this.key = key;
@@ -76,6 +81,7 @@ class Link {
 		}
 		if (!Array.isArray(frame)) return;
 		const [type, id] = frame;
+		if (type === "EVENT" && frame[2] && typeof frame[2] === "object") heardFrom.set(frame[2], this.key);
 		const user = type === "OK" ? this.sent.get(id) : this.subs.get(id);
 		if (type === "OK") this.sent.delete(id);
 		if (type === "CLOSED") this.free(id);

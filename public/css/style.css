@@ -5491,6 +5491,14 @@ html.fxOff .c4Disc.c4Win {
 	font-size: 0.8em;
 }
 
+/* the timestamp and the verdict mark after it, never parted by a line break */
+.stamp {
+	white-space: nowrap;
+}
+.stamp .nameMark {
+	margin-left: 0; /* the space between them is gap enough */
+}
+
 /* a text-censored message: reads like a muted system aside, tap to reveal.
    inherits .ts sizing/color; italic + pointer signal it's a placeholder. */
 .censoredMsg {

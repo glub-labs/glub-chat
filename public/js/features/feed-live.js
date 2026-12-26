@@ -124,7 +124,12 @@ async function catchUp(view, mine) {
 }
 
 function hold(n) {
-	if (!on || pending.has(n.id) || on.notes.some((x) => x.id === n.id)) return;
+	if (!on || pending.has(n.id)) return;
+	const held = on.notes.find((x) => x.id === n.id);
+	if (held) {
+		held.relay ||= n.relay; // kept from last time, so it had no relay to name until now
+		return;
+	}
 	if (n.createdAt > nowS() + FUTURE_S) return;
 	// older than everything loaded: that is the pager's to fetch, in its turn
 	const oldest = on.notes[on.notes.length - 1];
