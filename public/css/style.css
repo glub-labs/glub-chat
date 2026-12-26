@@ -9283,6 +9283,16 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	font-weight: 400;
 }
 
+/* listed, not on offer (see patronGroupHtml) */
+.settingSelect option:disabled {
+	color: var(--muted);
+}
+
+.patronLocked {
+	opacity: 0.4;
+	filter: grayscale(1);
+}
+
 /* --- the visual section's two live controls --------------------------------
    A settingSub is a settingRow that needed more than one line: same left edge, same
    type, but stacked, because a picker and a preview cannot sit in a label's right

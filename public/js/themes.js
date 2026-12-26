@@ -84,6 +84,7 @@ export const THEMES = [
 		// art deco: a 1950s main street at night - one of three street photographs, picked
 		// at random each launch, under gold-leaf chrome and a frosted feed (see css/themes/art-deco.css).
 		name: "art-deco",
+		patron: true,
 		// the neon of the street: the hotel's pink, through the bulbs' amber, to the
 		// gold of the marquee - 330..60, warm and lit
 		band: { hue: 15, spread: 90, sat: 62, bri: 97 },
@@ -148,6 +149,7 @@ export const THEMES = [
 		// dune part two, giedi prime: the black sun's infrared monochrome - a
 		// world with no color at all. everyone is a shade of gray; you burn white.
 		name: "giedi-prime",
+		patron: true,
 		// No hue, and that is the point - the black sun scenes have no colour in them
 		// at all, so widening a band here would be a different film. The variety has
 		// to be LIGHT, which is exactly what the infrared photography does with it:
@@ -162,6 +164,7 @@ export const THEMES = [
 		// her: theodore's coral-and-cream world; you answer in samantha's calm
 		// dusty blue. (light theme)
 		name: "her-light",
+		patron: true,
 		// 332..56: theodore's red shirt at the bottom, the coral of the whole film in
 		// the middle, and the warm ochre of the LA smog at the top. Saturation up and
 		// lightness varying downward, for the reason spelled out on lumon below -
@@ -175,6 +178,7 @@ export const THEMES = [
 		// severance: lumon's milky office light and MDR terminal teal; you are
 		// kier's burnt orange. (light theme)
 		name: "lumon-light",
+		patron: true,
 		// 163..237: the MDR terminal's teal at one end and the severed floor's cold
 		// blue at the other.
 		//
@@ -235,6 +239,12 @@ let active = THEMES.find((t) => t.name === DEFAULT_THEME) || THEMES[0];
 
 export function themeNames() {
 	return THEMES.map((t) => t.name);
+}
+
+// A `patron` theme is for glub.chat nip-05 holders, like the gated flairs (flair.js).
+// Listed for everybody, so it is known to exist; app.js decides who may wear it.
+export function themeIsGated(name) {
+	return !!THEMES.find((t) => t.name === name)?.patron;
 }
 
 // The active theme's identity - with its `light` variant merged in while the system is

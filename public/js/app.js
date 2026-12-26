@@ -94,7 +94,7 @@ import { setDirect as wotSetDirect, adopt as wotAdopt, pending as wotPending, is
 import { isWhitelisted, whitelistSource, serverAllows, serverCount, localAllowCount, toggleWhitelist, setFavoriteSource, loadLocalWhitelist, loadCachedServerWhitelist, refreshServerWhitelist, SERVER_REFRESH_MS } from "./nostr/whitelist.js";
 import { derivedForm } from "./censor.js";
 import { fetchConditions, wmoDescribe, geocodePlace, parseLatLon } from "./weather.js";
-import { THEMES, themeNames, activeTheme, applyTheme, persistTheme, initTheme, hexToRgb, themeReady, themeEvent, themeSoundOn, setThemeSound } from "./themes.js";
+import { THEMES, DEFAULT_THEME, themeNames, themeIsGated, activeTheme, applyTheme, persistTheme, initTheme, hexToRgb, themeReady, themeEvent, themeSoundOn, setThemeSound } from "./themes.js";
 import { NAMED_PREFIX, isNamedChannel, namedNameOf } from "./channelkey.js";
 import { stripFormat, hasFormat, renderFormat, renderRunSplittingEmoji, templatePaintsMsg } from "./format.js";
 import { SIDE_KIND, encodeSide, decodeSide, buildSideEvent, targetTag, EDIT_TYPE, encodeEditData, decodeEditData } from "./nostr/sidechannel.js";
@@ -4846,6 +4846,14 @@ function syncProfilesRow() {
 // these two are: you pick a flair by watching it move, and you tune a template by
 // watching your own line change.
 
+// What only a patron may pick, under a heading of its own at the foot of a list: there
+// for everybody to see, and grayed out by the browser for whoever may not have it.
+function patronGroupHtml(names, current) {
+	const locked = flairEligible(identity.pk) ? "" : " disabled";
+	const opts = names.map((n) => `<option value="${escapeHtml(n)}"${n === current ? " selected" : locked}>${escapeHtml(n)}</option>`);
+	return `<optgroup label="${escapeHtml(t("settings.patron_group"))}">${opts.join("")}</optgroup>`;
+}
+
 // A list to choose from, and one chip showing what you chose.
 //
 // This was nine chips in a row, every one of them animating, and it was the right
@@ -4865,14 +4873,15 @@ function syncProfilesRow() {
 // with a rule and a heading and no styling of ours to be overridden by the native
 // picker on a phone.
 function renderFlairPicks() {
-	const current = getFlair();
+	const current = outgoingFlair();
 	const opt = (v, label) => `<option value="${escapeHtml(v)}"${v === current ? " selected" : ""}>${escapeHtml(label)}</option>`;
 	const sorted = [...FLAIRS].sort((a, b) => a.localeCompare(b));
 	flairSelect.innerHTML =
 		opt("", t("flair.off_label")) +
 		`<optgroup label="${escapeHtml(t("settings.flair_pick_group"))}">` +
-		sorted.map((f) => opt(f, f)).join("") +
-		`</optgroup>`;
+		sorted.filter((f) => !flairIsGated(f)).map((f) => opt(f, f)).join("") +
+		`</optgroup>` +
+		patronGroupHtml(sorted.filter(flairIsGated), current);
 	renderFlairPreview(current);
 }
 
@@ -4913,7 +4922,7 @@ flairSelect.addEventListener("change", () => {
 	const picked = flairSelect.value || "";
 	if (flairIsGated(picked) && !flairEligible(identity.pk)) {
 		appendSystem(t("flair.gated", { flair: flairName(picked) }));
-		flairSelect.value = getFlair();
+		flairSelect.value = outgoingFlair();
 		renderFlairPreview(flairSelect.value || "");
 		return;
 	}
@@ -4966,20 +4975,58 @@ function renderLangSelect() {
 // Every theme, the current one selected. The options are the themes' OWN names -
 // "bitchat", "tron-legacy" - and are deliberately not translated: they are the
 // themes' own identifiers. Left in the order themes.js declares them: the default
-// first, then a to z.
+// first, then a to z - and the patrons' own after those.
 function renderThemeSelect() {
 	const current = activeTheme().name;
-	themeSelect.innerHTML = themeNames()
-		.map((n) => `<option value="${escapeHtml(n)}"${n === current ? " selected" : ""}>${escapeHtml(n)}</option>`)
-		.join("");
+	themeSelect.innerHTML =
+		themeNames()
+			.filter((n) => !themeIsGated(n))
+			.map((n) => `<option value="${escapeHtml(n)}"${n === current ? " selected" : ""}>${escapeHtml(n)}</option>`)
+			.join("") + patronGroupHtml(themeNames().filter(themeIsGated), current);
+}
+
+// The registry has just been READ (or our key has just changed): what the lists offer
+// follows it, and a patron's theme on somebody who is not one goes back to the default.
+//
+// Only ever on a list that came from the server and has people in it. A theme is what
+// the whole app is painted in, so an outage must not repaint a patron's - the opposite
+// call from flairFor, where being unsure costs a few plain lines.
+let claimsRead = false;
+let patronBefore = null;
+function claimsArrived(res) {
+	if (!res.ok) return;
+	claimsRead = res.count > 0;
+	refreshNameVerdicts();
+	syncPatronPicks();
+}
+function syncPatronPicks() {
+	const patron = flairEligible(identity.pk);
+	const on = activeTheme().name;
+	if (claimsRead && !patron && themeIsGated(on)) {
+		wearTheme(DEFAULT_THEME);
+		appendSystem(t("flair.gated", { flair: on }), SYSTEM_TTL_LONG_MS);
+	}
+	if (patron === patronBefore) return; // a list somebody may have open is left alone
+	patronBefore = patron;
+	renderThemeSelect();
+	syncFlairPickRow();
 }
 
 themeSelect.addEventListener("change", () => {
 	const name = themeSelect.value;
+	if (themeIsGated(name) && !flairEligible(identity.pk)) {
+		appendSystem(t("flair.gated", { flair: name }));
+		renderThemeSelect();
+		return;
+	}
+	wearTheme(name, { picked: true });
+});
+
+function wearTheme(name, { picked = false } = {}) {
 	const fontBefore = renderedFontStack(); // a theme can bring its own face (fallout)
 	// applyTheme returns null for a name it does not know and changes nothing, so
 	// the box is put back to what is actually on rather than left lying
-	if (!applyTheme(name, { picked: true })) {
+	if (!applyTheme(name, { picked })) {
 		renderThemeSelect();
 		return;
 	}
@@ -5012,7 +5059,7 @@ themeSelect.addEventListener("change", () => {
 	renderThemeSelect();
 	// the face changes when the theme's own sheet lands, not before
 	themeReady().then(() => settleFontChange(fontBefore));
-});
+}
 
 langSelect.addEventListener("change", async () => {
 	await setLocaleOverride(langSelect.value);
@@ -19428,6 +19475,7 @@ function applyIdentity(next) {
 	rebuildContacts();
 	saveCachedContacts(); // the cache is keyed by pubkey; overwrite the old identity's
 	refreshNameVerdicts();
+	syncPatronPicks();
 	loadContacts();
 }
 
@@ -20654,25 +20702,23 @@ const COMMANDS = [
 			const raw = arg.trim().toLowerCase();
 			const esc = escapeHtml;
 			if (!raw) {
-				const current = getFlair();
-				const chips = FLAIRS.map((f) => flairChipHtml(f, f)).join(" ");
+				const current = outgoingFlair();
+				const chips = (gated) => FLAIRS.filter((f) => flairIsGated(f) === gated).map((f) => flairChipHtml(f, f)).join(" ");
 				pushSystem(
 					[
 						`<span class="ts">${esc(t("flair.header"))}</span>`,
 						"",
-						chips,
+						chips(false),
+						"",
+						// ...and the patrons' own, apart from the rest and grayed for whoever
+						// cannot have them, so the answer arrives with the menu instead of after
+						// picking something off it.
+						`<span class="ts">── ${esc(t("settings.patron_group"))} ──</span>`,
+						`<span class="${flairEligible(identity.pk) ? "" : "patronLocked"}">${chips(true)}</span>`,
 						"",
 						current
 							? `<span class="ts">${esc(t("flair.current", { flair: current }))}</span>`
 							: `<span class="ts">${esc(t("flair.none"))}</span>`,
-						// ...and which of the chips above you cannot actually have. Said in the
-						// listing rather than only on refusal, so the answer arrives with the menu
-						// instead of after picking something off it. Absent entirely when you are
-						// entitled to everything, which is a holder's case and would otherwise be a
-						// standing line about a rule that never applies to them.
-						...FLAIRS.filter((f) => flairIsGated(f) && !flairEligible(identity.pk)).map(
-							(f) => `<span class="ts">${esc(t("flair.gated", { flair: f }))}</span>`,
-						),
 						`<span class="ts">${esc(t("flair.usage"))}</span>`,
 					].join("\n"),
 					SYSTEM_TTL_LONG_MS,
@@ -20923,6 +20969,7 @@ function watchForPatron(pk, domain) {
 		if (now?.patron) {
 			appendSystem(t("system.donate_done", { id: `${now.name}@${now.domain || domain}` }), SYSTEM_TTL_LONG_MS);
 			syncPatronRow();
+			refreshClaims({ base: API_BASE, force: true }).then(claimsArrived); // unlock what is theirs now
 			return;
 		}
 		setTimeout(tick, 6000);
@@ -21134,7 +21181,8 @@ function flairArgProvider(value, caret) {
 	if (!m) return null;
 	const query = m[1].toLowerCase();
 	const current = getFlair();
-	const names = [...FLAIRS, "off"];
+	const names = [...FLAIRS.filter((f) => !flairIsGated(f)), "off", ...FLAIRS.filter(flairIsGated)];
+	const locked = (n) => flairIsGated(n) && !flairEligible(identity.pk);
 	// once the argument IS a whole name there is nothing left to complete, so don't
 	// keep a popup open over the composer for a row that would be a no-op.
 	if (names.includes(query)) return null;
@@ -21147,7 +21195,8 @@ function flairArgProvider(value, caret) {
 			html:
 				(n === "off"
 					? `<strong>${escapeHtml(n)}</strong>`
-					: `<span class="${flairClass(n)} flairChip"><strong>${escapeHtml(n)}</strong></span>`) +
+					: `<span class="${flairClass(n)} flairChip${locked(n) ? " patronLocked" : ""}"><strong>${escapeHtml(n)}</strong></span>`) +
+				(locked(n) ? ` <span class="sfx">- ${escapeHtml(t("settings.patron_group"))}</span>` : "") +
 				(n === current ? ` <span class="sfx">- ${escapeHtml(t("system.theme_current"))}</span>` : ""),
 		}));
 	return { start: caret - m[1].length, end: caret, items };
@@ -21489,13 +21538,9 @@ updatePlaceholder();
 // the request corrects them a moment later; a failure leaves the cache standing and
 // marks nobody it cannot vouch for.
 loadCachedClaims();
-refreshClaims({ base: API_BASE }).then((res) => {
-	if (res.ok) refreshNameVerdicts();
-});
+refreshClaims({ base: API_BASE }).then(claimsArrived);
 setInterval(() => {
-	refreshClaims({ base: API_BASE }).then((res) => {
-		if (res.ok) refreshNameVerdicts();
-	});
+	refreshClaims({ base: API_BASE }).then(claimsArrived);
 }, CLAIMS_REFRESH_MS);
 // The touch timestamps decide what survives the cap on the next reload, and they are
 // written on a slow timer because claimOwner runs once per rendered name - a json round

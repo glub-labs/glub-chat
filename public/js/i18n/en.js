@@ -129,6 +129,7 @@ export default {
 		theme_label: "theme",
 		flair_pick_label: "effect",
 		flair_pick_group: "effects",
+		patron_group: "patrons only",
 		flair_pick_description: "which ambient effect your own chat lines carry. tap one to try it; pick none to go back to a plain line. everyone running this client sees it on your messages.",
 		format_label: "line format",
 		format_description: "the template your own chat lines are drawn from. {name}, {tag} and {msg} are filled in; everything else is decoration. \"&\" codes set color and style, the same as /format, with a preview above as you type.",
