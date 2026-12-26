@@ -7766,6 +7766,16 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	text-underline-offset: 2px;
 }
 
+/* "replying to @x" above a reply: the same thing from the other end */
+.noteReplyLine {
+	max-width: 100%;
+	margin: 2px 0 0;
+	overflow: hidden;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* a note's reaction pills, under its body - the chat pills, on their own line */
 .noteReactions {
 	margin-top: 4px;

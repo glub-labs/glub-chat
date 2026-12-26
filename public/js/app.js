@@ -8466,7 +8466,8 @@ function navReset() {
 function navBack() {
 	const place = navTrail.pop();
 	// the thread being left, if any: stepping out of one lands on ITS post, not the top
-	const leaving = notesThread ? notesThread.rootId : "";
+	// (opened from a reply, that post may not be here: back to where you were instead)
+	const leaving = notesThread && !notesThread.from ? notesThread.rootId : "";
 	// Synced AFTER the move, not before: what the button should say depends on where
 	// you land, and restorePlace is what puts you there.
 	if (place) {
@@ -8958,15 +8959,37 @@ function noteReplyDead(n, { placeSheet = false, held = null } = {}) {
 	return false;
 }
 
-function noteReplyHtml(n, hints) {
-	const target = n.replyTo;
-	if (!target || !target.id) return "";
-	// a reply to something already on this screen needs no card: the reader can see it
+// Asked for once, whichever of the two below wants it
+function lookUpReplyTarget(target, hints) {
 	const ref = { id: target.id, relays: target.relay ? [target.relay] : [] };
 	if (!quotedNotes.has(target.id) && replyLookups < MAX_REPLY_LOOKUPS) {
 		replyLookups++;
 		ensureQuotedNote(ref, hints);
 	}
+	const state = quotedNotes.get(target.id);
+	return state && state !== QUOTE_PENDING && state !== QUOTE_MISSING ? state : null;
+}
+
+// What a reply in a list says above its words: one line, that opens the conversation - the
+// other end of the "N replies" under a note, and drawn as the same thing. The note itself
+// used to stand here in a box, often taller than the reply. One line whatever is known so
+// far, so nothing moves when the name arrives.
+function noteReplyLineHtml(n, hints) {
+	const target = n.replyTo;
+	if (!target || !target.id) return "";
+	const parent = noteById(target.id) || lookUpReplyTarget(target, hints);
+	const name = parent ? noteAuthorName(parent) : quotedNotes.get(target.id) === QUOTE_MISSING ? t("profile.someone") : "...";
+	return (
+		`<button type="button" class="noteThreadBtn noteReplyLine" data-note-thread="${escapeHtml(target.root || target.id)}" data-thread-from="${escapeHtml(n.id)}">` +
+		`&#8618; ${escapeHtml(t("notes.replying_to", { name: clipText(name, 24) }))}</button>`
+	);
+}
+
+// a thread's first note when this sheet does not hold it, as a card
+function noteReplyHtml(n, hints) {
+	const target = n.replyTo;
+	if (!target || !target.id) return "";
+	lookUpReplyTarget(target, hints);
 	const state = quotedNotes.get(target.id);
 	const inner =
 		state && state !== QUOTE_PENDING && state !== QUOTE_MISSING
@@ -9074,14 +9097,13 @@ function noteRowHtml(n, ctx = {}) {
 	const noteCardFor = linkCardResolver(n.id, n.pubkey);
 	const noteHints = new Map(n.hints || []);
 	const noteQuoteFor = quoteResolver(noteHints);
-	// What this note is answering (NIP-10), drawn above the body the way every other
-	// nostr client draws it. Without this a reply read as a standalone thought, which
+	// What this note is answering (NIP-10), named above the body. Without this a reply read as a standalone thought, which
 	// is how "Yeah okay sure, by that logic though..." ended up looking like somebody
 	// talking to themselves in a location channel.
 	// Inside a thread the thread IS the context, so there is no parent card - only
 	// bitchat's "replying to @x" line on a reply aimed at another reply.
 	let replyHtml = "";
-	if (!inThread) replyHtml = noteReplyHtml(n, noteHints);
+	if (!inThread) replyHtml = noteReplyLineHtml(n, noteHints);
 	else if (n.replyTo && n.replyTo.id && n.replyTo.id !== ctx.thread) {
 		const parent = noteById(n.replyTo.id);
 		replyHtml = `<div class="noteReplyingTo">&#8618; ${escapeHtml(t("notes.replying_to", { name: parent ? noteAuthorName(parent) : "..." }))}</div>`;
@@ -9091,10 +9113,10 @@ function noteRowHtml(n, ctx = {}) {
 	// tags still show a reader what is being answered. Printing both puts the same
 	// sentence on screen twice, one above the other.
 	//
-	// Dropped only when the card actually RESOLVED. While the parent is still loading,
-	// or when nobody has it, the card is a chip that names no text at all - and the
-	// quote line in the body is then the only record of what was answered, so it stays.
-	const parentDrawn = !!(n.replyTo && n.replyTo.id && (inThread || /class="quoteCard/.test(replyHtml)));
+	// Dropped only once the note it answers is in hand, and so there to be read a tap
+	// away. While that is loading, or when nobody has it, the quote line in the body is
+	// the only record of what was answered, so it stays.
+	const parentDrawn = !!(n.replyTo && n.replyTo.id && (inThread || noteById(n.replyTo.id) || typeof quotedNotes.get(n.replyTo.id) === "object"));
 	// clips from the text AND from the note's imeta tags, each url once: a client that
 	// sends both (Damus puts a video's url in the text and in an imeta tag) gets one
 	// player, not two. The text's copy is still what stripShownMedia takes out of the body.
@@ -9399,7 +9421,7 @@ function renderNotes(snapshot, { gently = false } = {}) {
 	// a person's page: their notes, plus what other people said back (fetched once
 	// the page is in - see ensureAuthorInteractions)
 	if (authorNotesView) ensureAuthorInteractions(authorNotesView);
-	const otherReplies = authorNotesView?.extras ? [...authorNotesView.extras.replies.values()].filter((n) => !isBlocked(n.pubkey) && !noteReplyDead(n)) : [];
+	const otherReplies = authorNotesView?.extras ? [...authorNotesView.extras.replies.values()].filter((n) => !heldIds.has(n.id) && !isBlocked(n.pubkey) && !noteReplyDead(n)) : [];
 	// One thread: its root, then every reply in it oldest first, so it reads down
 	// like the conversation it was.
 	if (notesThread) {
@@ -12492,14 +12514,51 @@ function setThreadReplyTarget(note) {
 // (notesThread / notesSheetTitle are declared up top, beside focusedGeo: the sheet's
 // render reads them, and it can run before this point in the module has.)
 
-function openNoteThread(rootId, { target = null, push = true } = {}) {
+// A thread opened from a reply whose first note is not on the page: a feed holds replies
+// only to the notes in it, so that note and the rest of the answers are fetched. They go
+// where the page's other replies are, which is where the thread, its reactions and
+// [delete] look.
+function loadThread(view, rootId, reply) {
+	const ex = authorExtras(view);
+	if (view.notes.some((n) => n.id === rootId) || ex.asked.has(rootId)) return;
+	ex.asked.add(rootId);
+	const hint = reply?.replyTo?.relay;
+	const relays = [...new Set([...(hint && !isRelayBlocked(hint) ? [hint] : []), ...interactionRelays(reply ? [reply] : [])])];
+	const keep = (root) => {
+		if (!root || authorNotesView !== view || ex.replies.has(rootId) || view.notes.some((n) => n.id === rootId)) return;
+		ex.replies.set(rootId, root);
+		if (notesThread?.rootId === rootId) {
+			// what openNoteThread would have known: an answer goes to the same place
+			notesThread.rootPubkey = root.pubkey;
+			if (root.geohash && !notesThread.geo) {
+				notesThread.geo = root.geohash;
+				notesTitle.innerHTML = `${escapeHtml(t("notes.thread"))} <span class="notesTitleGeo">#${escapeHtml(root.geohash)}</span>`;
+			}
+		}
+		renderNotesSoon();
+		if (profilesActive() && !profileCache.has(root.pubkey)) fetchProfile(root.pubkey).then(() => renderNotesSoon());
+	};
+	const known = quotedNotes.get(rootId);
+	if (known && typeof known === "object") keep(known);
+	else fetchEventById(rootId, { relays, selfPubkey: identity.pk }).then(keep);
+	fetchNoteInteractions([rootId], { relays }).then((events) => {
+		if (authorNotesView !== view) return;
+		if (!events.length) return void ex.asked.delete(rootId); // nobody answered: ask again next time
+		ingestAuthorEvents(view, events);
+		renderNotesSoon();
+		fetchFeedProfiles(view, [...ex.replies.values()].filter((n) => n.replyTo?.root === rootId));
+	});
+}
+
+function openNoteThread(rootId, { target = null, push = true, from = "" } = {}) {
 	if (!rootId || !notesGate.classList.contains("show")) return;
 	const root = noteById(rootId);
 	// recorded BEFORE the switch, so [BACK] returns to the place's sheet
 	if (push) navPush();
 	if (!notesThread) notesSheetTitle = notesTitle.innerHTML;
 	const geo = String((root && root.geohash) || (target && target.geohash) || (authorNotesView ? "" : notesGeo) || "").toLowerCase();
-	notesThread = { rootId, geo, rootPubkey: root?.pubkey || "", relay: root?.relay || "" };
+	const reply = from ? noteById(from) : null;
+	notesThread = { rootId, geo, rootPubkey: root?.pubkey || "", relay: root?.relay || "", from };
 	notesTitle.innerHTML = escapeHtml(t("notes.thread")) + (geo ? ` <span class="notesTitleGeo">#${escapeHtml(geo)}</span>` : "");
 	cancelNoteReply();
 	if (target) setThreadReplyTarget(target);
@@ -12508,6 +12567,12 @@ function openNoteThread(rootId, { target = null, push = true } = {}) {
 	// thread on it has one, because a reply has somewhere to go
 	notesPanel.classList.add("threadMode");
 	syncBackButtons();
+	if (authorNotesView) loadThread(authorNotesView, rootId, reply);
+	if (from) {
+		// it is read from its first note down
+		notesAnchor.id = "";
+		notesList.scrollTop = 0;
+	}
 	renderNotes();
 }
 
@@ -15438,7 +15503,7 @@ notesList.addEventListener("click", (e) => {
 	const threadBtn = e.target.closest("[data-note-thread]");
 	if (threadBtn) {
 		e.stopPropagation();
-		openNoteThread(threadBtn.getAttribute("data-note-thread"));
+		openNoteThread(threadBtn.getAttribute("data-note-thread"), { from: threadBtn.getAttribute("data-thread-from") || "" });
 		return;
 	}
 	// a reaction pill: yours goes on, or comes off if it was already there
