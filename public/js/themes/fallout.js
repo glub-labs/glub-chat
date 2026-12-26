@@ -79,8 +79,10 @@ function click() {
 //     moment of each sound, so flipping it needs no wiring;
 //   - nothing plays while the page is hidden: a suspended context would save the sounds
 //     up and fire them all at once on return;
-//   - "ambient" audio session where the browser has one (safari): it mixes under the
-//     reader's music instead of stopping it, and obeys the phone's silent switch;
+//   - navigator.audioSession is left ALONE. It is one setting for the whole page, not for
+//     these sounds: "ambient" here once put every live stream and voice note behind the
+//     iphone's silent switch too. Left on auto, safari already treats synthesised sound
+//     as ambient by itself, and gives a playing stream what a stream needs;
 //   - a browser will not start audio before the reader has touched the page. The first
 //     touch or key while this theme is on wakes the context; until then a crackle is
 //     simply skipped.
@@ -95,9 +97,6 @@ function audio() {
 	if (!audioCtx) {
 		const AC = window.AudioContext || window.webkitAudioContext;
 		if (!AC) return null;
-		try {
-			if (navigator.audioSession) navigator.audioSession.type = "ambient";
-		} catch {}
 		try {
 			audioCtx = new AC();
 		} catch {
