@@ -98,7 +98,7 @@ import { THEMES, DEFAULT_THEME, themeNames, themeIsGated, activeTheme, applyThem
 import { NAMED_PREFIX, isNamedChannel, namedNameOf } from "./channelkey.js";
 import { stripFormat, hasFormat, renderFormat, renderRunSplittingEmoji, templatePaintsMsg } from "./format.js";
 import { SIDE_KIND, encodeSide, decodeSide, buildSideEvent, targetTag, EDIT_TYPE, encodeEditData, decodeEditData } from "./nostr/sidechannel.js";
-import { FLAIRS, flairName, flairIsGated, flairClass, flairLimit, flairVars, flairHasFx, flairFxInner, flairOverlayInner } from "./flair.js";
+import { FLAIRS, flairName, flairIsGated, flairClass, flairLimit, flairAges, flairVars, flairHasFx, flairFxInner, flairOverlayInner } from "./flair.js";
 import { nip98Header } from "./nostr/nip98.js";
 import { CURATED_ALWAYS, CURATED_MAX, chunkAuthors } from "./curated.js";
 import { waitFor, withTimeout, createRetry } from "./retry.js";
@@ -3564,7 +3564,7 @@ function observeLine(el, entry) {
 function unobserveLine(el) {
 	if (!el) return;
 	unwatchTranslateLine(el);
-	flairVisible.delete(el);
+	if (flairVisible.delete(el)) queueFlairBudget(); // the next newest takes over
 	if (flairObserver) flairObserver.unobserve(el);
 	if (lineResizeObserver) lineResizeObserver.unobserve(el);
 }
@@ -3745,6 +3745,25 @@ terminal.addEventListener(
 	true,
 );
 
+// How far a row has settled, for the flairs that do (see flairAges): 0 for the newest one
+// drawn, a step more for each above it. `rows` is [element, flair], newest first.
+// A row eases between steps, but only once it has been given one: a backlog is drawn
+// already settled, not as a wall of signs going out.
+function ageFlairs(rows) {
+	const seen = new Map();
+	for (const [el, flair] of rows) {
+		const last = flairAges(flair);
+		if (!last) continue;
+		const n = seen.get(flair) || 0;
+		seen.set(flair, n + 1);
+		const age = String(Math.min(n, last));
+		if (el.dataset.flairAge === age) continue;
+		el.classList.toggle("flairAging", !!el.dataset.flairAged);
+		el.dataset.flairAge = age;
+		el.dataset.flairAged = "1";
+	}
+}
+
 // coalesce to one pass per frame: a scroll can fire dozens of observer callbacks
 function queueFlairBudget() {
 	if (flairBudgetQueued) return;
@@ -3777,10 +3796,12 @@ function applyFlairBudget() {
 	const box = terminal.getBoundingClientRect();
 	const onScreen = [];
 	const nearby = [];
+	const flaired = [];
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
 		const el = entry.el;
 		if (!el || !entry.flair) continue;
+		flaired.push([el, entry.flair]);
 		if (quietAll || !flairVisible.has(el)) {
 			el.classList.add("flairQuiet");
 			continue;
@@ -3789,10 +3810,13 @@ function applyFlairBudget() {
 		(r.bottom > box.top && r.top < box.bottom ? onScreen : nearby).push(entry);
 	}
 
+	ageFlairs(flaired);
+
 	// each flair spends its own allowance, so a screenful of stars never crowds out
 	// the plume rows and a flood of plume never starves anything else
 	const used = new Map();
 	const claim = (entry) => {
+		if (Number(entry.el.dataset.flairAge) > 0) return false; // settled: its motor is off
 		const cap = flairLimit(entry.flair);
 		if (!cap) return true; // 0 = unlimited
 		const n = used.get(entry.flair) || 0;
@@ -3845,6 +3869,8 @@ function renderEntryDom(entry, animate = false) {
 	// animating at full cost for that frame is exactly what this is here to stop.
 	// Whichever of them the budget picks is un-parked immediately after.
 	if (div.classList.contains("flair")) div.classList.add("flairQuiet");
+	if (flairAges(entry.flair)) div.dataset.flairAge = animate ? "0" : String(flairAges(entry.flair));
+	if (animate) div.dataset.flairAged = "1";
 
 	if (nextEl) terminal.insertBefore(div, nextEl);
 	else terminal.appendChild(div);
@@ -18677,6 +18703,7 @@ function renderLiveChat() {
 	// as from the feed. Your own lines are exempt from the relay rule, as they are there.
 	const shown = liveChatMsgs.filter((m) => m.system || (!isBlocked(m.pubkey) && (isSelfPubkey(m.pubkey) || !m.relay || !isRelayBlocked(m.relay))));
 	liveChatList.innerHTML = shown.map(liveChatHtml).join("");
+	ageFlairs(shown.map((m, i) => [liveChatList.children[i], m.system ? "" : liveChatEntry(m).flair]).reverse());
 	if (stick) liveChatList.scrollTop = liveChatList.scrollHeight;
 	liveChatStick = false;
 }

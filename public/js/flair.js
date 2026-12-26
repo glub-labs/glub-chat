@@ -105,7 +105,8 @@ const FLAIR_LIMITS = {
 	sol: 0,
 	// A marquee: three bulb strips chasing (opacity, stepped) and two sparkles
 	// (transform + opacity). Five animations a row - neon's league, nowhere near
-	// rain's seventeen - and no blur, blend or per-frame layout anywhere. Uncapped.
+	// rain's seventeen - and no blur, blend or per-frame layout anywhere. Uncapped
+	// here because its age does the job instead: only the newest one runs (below).
 	theatre: 0,
 };
 
@@ -114,6 +115,16 @@ const FLAIR_LIMITS = {
 export function flairLimit(raw) {
 	const n = flairName(raw);
 	return n && FLAIR_LIMITS[n] > 0 ? FLAIR_LIMITS[n] : 0;
+}
+
+// Flairs that settle back into the log as newer ones arrive: how many steps it takes to
+// get to the last look. A marquee is a sign with its own frame and its own cloth, and a
+// screenful of them is a wall of signs - so the newest is lit and running, and each one
+// above it is a step nearer to a plain line (see [data-flair-age] in style.css).
+const FLAIR_AGES = { theatre: 4 };
+
+export function flairAges(raw) {
+	return FLAIR_AGES[flairName(raw)] || 0;
 }
 
 // names this flair used to answer to. Renaming a flair is not free: the choice is

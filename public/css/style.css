@@ -4172,6 +4172,7 @@ html.retro .flairScan {
 	--th-notch: 9px; /* how far the pennant's V cuts in */
 	--th-slant: 10px; /* how far the right end leans */
 	--th-band: 2px; /* the outer gold band */
+	--th-fade: 1; /* how much of the sign is left (see the ages below) */
 	clip-path: polygon(0 0, 100% 0, calc(100% - var(--th-slant)) 100%, 0 100%, var(--th-notch) 50%);
 }
 
@@ -4227,7 +4228,7 @@ html.retro .flairScan {
 
 .flair-theatre > .flairFx {
 	inset: 0;
-	opacity: 1;
+	opacity: var(--th-fade);
 }
 
 /* one strip of LIT bulbs, every third socket. Three of them, a bulb apart. */
@@ -4369,9 +4370,9 @@ html.retro .flairScan {
 
 /* ...and the gold, which a /format gives up only by naming a color of its own (a run
    that does carries it inline, or is a gradient and carries a class) */
-.flair-theatre .user,
-.flair-theatre .msg > .fmtName,
-.flair-theatre .msg > span:not([class]):not([style*="color"]) > .fmtName {
+.flair-theatre:not([data-flair-age="3"], [data-flair-age="4"]) .user,
+.flair-theatre:not([data-flair-age="3"], [data-flair-age="4"]) .msg > .fmtName,
+.flair-theatre:not([data-flair-age="3"], [data-flair-age="4"]) .msg > span:not([class]):not([style*="color"]) > .fmtName {
 	color: var(--th-gold-hi) !important;
 	/* the brightest thing on the sign after the lamps: a hot core and a wide warm
 	   bloom, so the name looks lit rather than printed */
@@ -4385,8 +4386,11 @@ html.retro .flairScan {
 	margin: 0 -0.35em;
 }
 
-.flair-theatre .tag {
+.flair-theatre:not([data-flair-age="3"], [data-flair-age="4"]) .tag {
 	color: var(--th-gold-hi) !important;
+}
+
+.flair-theatre .tag {
 	border: 1px solid var(--th-gold);
 	border-radius: 999px;
 	padding: 0 5px;
@@ -4397,7 +4401,7 @@ html.retro .flairScan {
 	text-shadow: 0 0 6px rgba(255, 190, 100, 0.6);
 }
 
-.flair-theatre .msg {
+.flair-theatre:not([data-flair-age="3"], [data-flair-age="4"]) .msg {
 	color: #fff1da !important;
 	text-shadow: 0 0 1px rgba(255, 240, 210, 0.8), 0 0 7px rgba(255, 196, 120, 0.45);
 }
@@ -4406,8 +4410,9 @@ html.retro .flairScan {
 	color: rgba(255, 220, 170, 0.6);
 }
 
-/* the &g wildcard, in the marquee's gold */
-.flair-theatre .fmtRainbow {
+/* the &g wildcard, in the marquee's gold - and plain rainbow again once there is no
+   velvet left to read gold against */
+.flair-theatre:not([data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) .fmtRainbow {
 	background-image: repeating-linear-gradient(90deg, #b7772a 0%, #f2c46b 14%, #fff0c2 26%, #f2c46b 38%, #b7772a 48%);
 	animation-duration: var(--th-text-dur, 9s);
 	animation-delay: var(--th-text-delay, 0s);
@@ -4443,6 +4448,71 @@ html.retro .flairScan {
 	}
 }
 
+/* THE AGES. Only the newest marquee drawn is lit and running (data-flair-age 0, or none
+   at all: a swatch, a preview). Each one above it has gone a step further back to an
+   ordinary line: the sign fades, its glow goes, and by the third the words are in their
+   sender's own colour again. The script stays - it is a name's lettering, not a light.
+
+   From the second step the words take the page's own text colour, because what they are
+   read against is by then more page than velvet, and on a light theme cream is not.
+
+   Nothing here changes a row's SIZE. Rows age while somebody is reading them. */
+.flair-theatre[data-flair-age="1"] {
+	--th-fade: 0.7;
+}
+
+.flair-theatre[data-flair-age="2"] {
+	--th-fade: 0.4;
+}
+
+.flair-theatre[data-flair-age="3"] {
+	--th-fade: 0.2;
+}
+
+.flair-theatre[data-flair-age="4"] {
+	--th-fade: 0.09;
+}
+
+.flair-theatre::before,
+.flair-theatre::after {
+	opacity: var(--th-fade);
+}
+
+.flair-theatre.flairAging::before,
+.flair-theatre.flairAging::after {
+	transition: opacity 1.2s ease;
+}
+
+.flair-theatre:is([data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) :is(.user, .fmtName, .tag, .msg) {
+	text-shadow: none !important;
+}
+
+.flair-theatre[data-flair-age="2"] .msg {
+	color: var(--fg) !important;
+}
+
+.flair-theatre[data-flair-age="2"] :is(.user, .tag),
+.flair-theatre[data-flair-age="2"] .msg > .fmtName,
+.flair-theatre[data-flair-age="2"] .msg > span:not([class]):not([style*="color"]) > .fmtName {
+	color: color-mix(in srgb, var(--th-gold) 45%, var(--fg)) !important;
+}
+
+.flair-theatre:is([data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) .tag {
+	border-color: transparent;
+	background: none;
+	box-shadow: none;
+}
+
+.flair-theatre:is([data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) .ts {
+	color: var(--muted);
+}
+
+/* a gradient in the words repaints them every frame, which is most of what a wall of
+   signs costs: only the lit one's moves */
+.flair-theatre:is([data-flair-age="1"], [data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) :is(.fmtRainbow, .fmtSpectrum) {
+	animation-play-state: paused;
+}
+
 /* the /flair swatch: room for the bulbs and the pennant at chip size */
 .flairChip.flair-theatre {
 	--th-notch: 8px;
@@ -4471,16 +4541,20 @@ html.retro .flairScan {
 	display: block;
 }
 
-.flair-theatre.flairQuiet .thChase,
-.flair-theatre.flairQuiet .thGlint {
+.flair-theatre:is([data-flair-age="2"], [data-flair-age="3"], [data-flair-age="4"]) > .flairFx {
+	display: none;
+}
+
+.flair-theatre:is(.flairQuiet, [data-flair-age="1"]) .thChase,
+.flair-theatre:is(.flairQuiet, [data-flair-age="1"]) .thGlint {
 	animation: none;
 }
 
-.flair-theatre.flairQuiet .thA {
+.flair-theatre:is(.flairQuiet, [data-flair-age="1"]) .thA {
 	opacity: 1;
 }
 
-.flair-theatre.flairQuiet .thGlint {
+.flair-theatre:is(.flairQuiet, [data-flair-age="1"]) .thGlint {
 	opacity: 0.45;
 	transform: scale(0.8);
 }
