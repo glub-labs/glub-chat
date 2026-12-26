@@ -9534,9 +9534,15 @@ function zapProviderFor(pubkey) {
 			pk,
 			(async () => {
 				const profile = profileCache.get(pk) || (await fetchProfile(pk).catch(() => null));
+				if (!profile) zapProviders.delete(pk);
 				const addr = String(profile?.lud16 || "").trim();
 				if (!addr) return "";
-				const res = await verifyLightningAddress(addr).catch(() => null);
+				let res = await verifyLightningAddress(addr).catch(() => null);
+				if (!res || res.status === "unknown") {
+					// often a blip: once more, a little later
+					await new Promise((r) => setTimeout(r, 3000));
+					res = await verifyLightningAddress(addr, { again: true }).catch(() => null);
+				}
 				if (!res || res.status === "unknown") zapProviders.delete(pk); // not reached: that is no answer to keep
 				return res && res.status === "ok" && res.allowsNostr ? res.nostrPubkey || "" : "";
 			})(),
@@ -9546,15 +9552,17 @@ function zapProviderFor(pubkey) {
 }
 
 // sum the receipts that check out, for whichever recipient each is for
-async function tallyZaps(receipts) {
-	const out = [];
-	for (const ev of receipts) {
+// (`onZap`: each as soon as it is known. Everybody's wallet service is asked side by side:
+// one after another, a single slow one held up the zaps of the whole page.)
+async function tallyZaps(receipts, onZap) {
+	const out = await Promise.all(receipts.map(async (ev) => {
 		const to = String(ev.tags?.find((t) => t[0] === "p")?.[1] || "").toLowerCase();
-		if (!/^[0-9a-f]{64}$/.test(to)) continue;
+		if (!/^[0-9a-f]{64}$/.test(to)) return null;
 		const z = parseZapReceipt(ev, await zapProviderFor(to));
-		if (z) out.push(z);
-	}
-	return out;
+		if (z) onZap?.(z);
+		return z;
+	}));
+	return out.filter(Boolean);
 }
 
 // The stream whose page this is (?view=map&stream=true): see features/stream-host.js.
@@ -9594,18 +9602,16 @@ function scheduleNoteZaps(notes) {
 		const owner = new Map(noteZapsNext);
 		noteZapsNext.clear();
 		const receipts = await fetchZapReceipts(noteZapFilters([...owner.keys()]), { relays: authorNotesRelays() });
-		let changed = false;
-		for (const z of await tallyZaps(receipts)) {
-			if (owner.get(z.noteId) !== z.recipient) continue; // a zap of a note is to its author
+		tallyZaps(receipts, (z) => {
+			if (owner.get(z.noteId) !== z.recipient) return; // a zap of a note is to its author
 			const cur = noteZaps.get(z.noteId) || { sats: 0, count: 0, ids: new Set() };
-			if (cur.ids.has(z.id)) continue;
+			if (cur.ids.has(z.id)) return;
 			cur.ids.add(z.id);
 			cur.sats += z.sats;
 			cur.count++;
 			noteZaps.set(z.noteId, cur);
-			changed = true;
-		}
-		if (changed) renderNotesSoon();
+			renderNotesSoon();
+		});
 	}, 400);
 }
 

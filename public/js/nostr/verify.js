@@ -134,12 +134,13 @@ export async function verifyNip05(pubkey, claim) {
 //
 // "ok" means payable, NOT owned. See the header: there is no field in an
 // lnurl-pay response that a nostr key could be checked against.
-export async function verifyLightningAddress(claim) {
+// `again`: ask even if an answer is remembered (for one that was only "not reached")
+export async function verifyLightningAddress(claim, { again = false } = {}) {
 	const parts = splitAddress(claim);
 	if (!parts) return { status: "malformed" };
 
 	const key = `lud16:${claim}`;
-	const hit = cached(key);
+	const hit = again ? null : cached(key);
 	if (hit) return hit;
 
 	const { local, domain } = parts;
