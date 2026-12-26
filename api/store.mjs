@@ -1,9 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 
 // SQLite-backed event store for the (optional) history API. The chat buffer is
-// bounded fairly (see prune(): a per-channel depth cap so busy channels can't
-// starve quiet ones, plus a channel-count cap so unlimited geohashes stay
-// bounded). We keep only signed kind-20000 chat events that carry a geohash,
+// bounded fairly (see prune(): each channel keeps its newest few however old they
+// are, and its last day on top of that, plus caps so neither a flood nor unlimited
+// geohashes can grow it without end). We keep only signed kind-20000 chat events that carry a geohash,
 // stored verbatim so we can hand them back unchanged for the client to
 // re-verify. SQLite (rather than an in-memory array) just so it survives a
 // restart.
@@ -61,7 +61,6 @@ export function openStore(dbPath) {
 			geohash    TEXT NOT NULL,
 			json       TEXT NOT NULL
 		);
-		CREATE INDEX IF NOT EXISTS idx_geo_time ON events (geohash, created_at DESC);
 		CREATE INDEX IF NOT EXISTS idx_time ON events (created_at DESC);
 
 		-- location notes (kind 1): persistent, unlike the chat rolling buffer. keyed
@@ -131,6 +130,16 @@ export function openStore(dbPath) {
 	try {
 		db.exec(`ALTER TABLE events ADD COLUMN relay TEXT`);
 	} catch {}
+	// `deep`: past its channel's newest few, and here only because it is from the last day
+	// (prune() marks them). The global feed leaves these out: it is made of a little from
+	// every channel, and a busy room's whole day would push the quiet ones off it.
+	try {
+		db.exec(`ALTER TABLE events ADD COLUMN deep INTEGER NOT NULL DEFAULT 0`);
+	} catch {}
+	db.exec(`CREATE INDEX IF NOT EXISTS idx_shallow_time ON events (created_at DESC) WHERE deep = 0`);
+	// a channel's page, and prune()'s ranking without reading a single message's json
+	db.exec(`CREATE INDEX IF NOT EXISTS idx_geo_rank ON events (geohash, created_at DESC, id DESC, deep)`);
+	db.exec(`DROP INDEX IF EXISTS idx_geo_time`); // the same thing, less
 
 	const insertSideStmt = db.prepare(
 		`INSERT OR IGNORE INTO side (id, pubkey, created_at, geohash, json) VALUES (?, ?, ?, ?, ?)`
@@ -149,20 +158,15 @@ export function openStore(dbPath) {
 	const countStmt = db.prepare(`SELECT COUNT(*) AS n FROM events`);
 	const oldestStmt = db.prepare(`SELECT MIN(created_at) AS t FROM events`);
 	const channelCountStmt = db.prepare(`SELECT COUNT(DISTINCT geohash) AS n FROM events`);
-	// two-tier prune (see prune()). tier 1 keeps only the newest perChannelMax
-	// events within each geohash, so a busy channel can't hoard depth at a quiet
-	// one's expense. the (created_at DESC, id) ordering breaks timestamp ties
-	// deterministically so the same rows survive each sweep.
-	const prunePerChannelStmt = db.prepare(
-		`DELETE FROM events WHERE id IN (
-			SELECT id FROM (
-				SELECT id, ROW_NUMBER() OVER (PARTITION BY geohash ORDER BY created_at DESC, id DESC) AS rn
-				FROM events
-			) WHERE rn > ?
-		)`
-	);
-	// tier 2 keeps only the maxChannels most-recently-active geohashes (ranked by
-	// their newest event), dropping the rest wholesale - geohashes are effectively
+	// The prune, in steps (see prune()). Every event's place in its own channel, newest
+	// first; the (created_at DESC, id) ordering breaks timestamp ties deterministically so
+	// the same rows survive each sweep.
+	const RANKED = `SELECT id, created_at, deep, ROW_NUMBER() OVER (PARTITION BY geohash ORDER BY created_at DESC, id DESC) AS rn FROM events`;
+	const beyondStmt = db.prepare(`SELECT id, created_at, deep, rn FROM (${RANKED}) WHERE rn > ? ORDER BY rn`);
+	const deleteEventStmt = db.prepare(`DELETE FROM events WHERE id = ?`);
+	const markDeepStmt = db.prepare(`UPDATE events SET deep = 1 WHERE id = ?`);
+	// and then only the maxChannels most-recently-active geohashes (ranked by
+	// their newest event) are kept, dropping the rest wholesale - geohashes are effectively
 	// unlimited, so we retain the freshest and let long-silent channels fall off.
 	const pruneChannelsStmt = db.prepare(
 		`DELETE FROM events WHERE geohash IN (
@@ -263,17 +267,34 @@ export function openStore(dbPath) {
 			return info.changes > 0;
 		},
 
-		// fair two-tier trim of the chat buffer. tier 1 caps each channel's depth
-		// (newest perChannelMax per geohash) so no channel dominates; tier 2 caps
-		// breadth (the maxChannels most-recently-active geohashes) so ~unlimited
-		// geohashes can't grow the store without bound. total rows are bounded by
-		// perChannelMax * maxChannels. returns how many rows were deleted.
-		prune({ perChannelMax, maxChannels }) {
+		// Fair trim of the chat buffer. Each channel keeps
+		//   - its newest perChannelMax, however old: a quiet channel still has its last words
+		//   - and whatever else is newer than keepSecs, up to dayMax: a busy one has its day
+		// The second kind is held to maxDeep across all channels. Past that they go deepest
+		// first, so it is the loudest channels that give theirs up. Then breadth: only the
+		// maxChannels most recently active geohashes stay, as geohashes are ~unlimited.
+		// Total rows are bounded by perChannelMax * maxChannels + maxDeep.
+		// returns how many rows were deleted.
+		prune({ perChannelMax, maxChannels, keepSecs = 0, dayMax = 0, maxDeep = 0 }) {
 			const per = Math.max(1, perChannelMax | 0);
 			const chan = Math.max(1, maxChannels | 0);
-			const trimmed = prunePerChannelStmt.run(per).changes; // depth cap first (cheaper tier-2 scan)
-			const dropped = pruneChannelsStmt.run(chan).changes; // then breadth cap
-			return trimmed + dropped;
+			const since = Math.floor(Date.now() / 1000) - keepSecs;
+			let trimmed = 0;
+			db.exec("BEGIN");
+			try {
+				let deep = 0;
+				for (const r of beyondStmt.all(per)) { // least deep first
+					if (r.created_at >= since && r.rn <= dayMax && deep < maxDeep) {
+						deep++;
+						if (!r.deep) markDeepStmt.run(r.id);
+					} else trimmed += deleteEventStmt.run(r.id).changes;
+				}
+				db.exec("COMMIT");
+			} catch (err) {
+				db.exec("ROLLBACK");
+				throw err;
+			}
+			return trimmed + pruneChannelsStmt.run(chan).changes;
 		},
 
 
@@ -307,12 +328,12 @@ export function openStore(dbPath) {
 			if (geo) {
 				clauses.push("geohash = ?");
 				params.push(geo);
-			}
+			} else clauses.push("deep = 0"); // see `deep` above
 			if (before) {
 				clauses.push("created_at < ?");
 				params.push(before | 0);
 			}
-			const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+			const where = `WHERE ${clauses.join(" AND ")}`;
 			// one channel: nothing to balance, so ask for exactly what was wanted
 			if (geo) {
 				const rows = db

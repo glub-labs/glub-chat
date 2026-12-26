@@ -10,17 +10,18 @@ export const API_BASE = (typeof window !== "undefined" && window.GLUB_API_BASE ?
 //
 // These used to be 600 and 600, which meant the client showed a fraction of what the
 // api was already holding for it - and the gap was worst exactly where it was most
-// visible. The api keeps API_PER_CHANNEL_MAX (120) messages PER CHANNEL, but the
+// visible. The api keeps at least API_PER_CHANNEL_MAX (120) messages PER CHANNEL, but the
 // client only ever asked for the GLOBAL page, and a global page is deliberately
 // balanced: no channel may be more than GLOBAL_CHANNEL_SHARE (a quarter) of it, so a
 // room's depth is spread thin by design. Walking into a channel showed whatever slice
 // of it had survived that balancing, while the full run sat on the server unasked for.
 //
 // So there are two numbers now, and the second one is the fix: a channel you FOCUS
-// gets its own fetch (see mirrorChannel), sized well above what the api will ever hold
-// for one room so "everything it has" is the real answer rather than another cap.
+// gets its own fetch (see mirrorChannel). The api holds a busy channel's whole day,
+// which is more than anybody walking in wants to wait for, so it comes a page at a time:
+// the newest on entry, the rest as you scroll up to it (see loadOlderChannel).
 export const BUFFER_FETCH = 2000; // the global page mirrored on connect
-export const CHANNEL_FETCH = 500; // ...and a focused channel's own history, asked for on entry
+export const CHANNEL_FETCH = 200; // one page of a focused channel's own history
 export const ASSIST_FALLBACK_MS = 12_000; // grace period before a dead stream falls back to relays
 export const ASSIST_MAINTAIN_MS = 30_000; // health re-check cadence (status freshness + recovery)
 export const ASSIST_HEALTH_TIMEOUT_MS = 8_000; // a health probe must resolve so it can't hang init/the count

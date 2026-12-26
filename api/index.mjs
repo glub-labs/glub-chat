@@ -48,13 +48,18 @@ const DB_PATH = process.env.API_DB || path.join(__dirname, "glub-history.db");
 const DEFAULT_LIMIT = 200;
 const HEARTBEAT_MS = 25_000; // SSE keep-alive comment, under common proxy idle timeouts
 // history buffer bounds. instead of one global newest-N (which let a busy
-// channel evict quiet ones), the prune is two-tier: each channel keeps its
-// newest PER_CHANNEL_MAX events (fair depth), and only the MAX_CHANNELS
-// most-recently-active geohashes are retained (bounded breadth). total rows are
-// capped at PER_CHANNEL_MAX * MAX_CHANNELS - events are tiny, so ~120k rows is a
-// few tens of MB on disk. Tune via env.
+// channel evict quiet ones), each channel keeps its newest PER_CHANNEL_MAX events
+// however old (a quiet channel still has its last words) and everything from the last
+// HISTORY_HOURS on top (120 messages is under two hours of a busy one), up to DAY_MAX.
+// Bounded: MAX_CHANNELS most-recently-active geohashes, and MAX_DEEP events kept for
+// their age alone, the loudest channels giving theirs up first. Events are ~0.5KB, so
+// ~220k rows at the very most is in the low hundreds of MB; a normal day is a tenth
+// of that. Tune via env.
 const PER_CHANNEL_MAX = Number(process.env.API_PER_CHANNEL_MAX) || 120;
 const MAX_CHANNELS = Number(process.env.API_MAX_CHANNELS) || 1000;
+const HISTORY_HOURS = Number(process.env.API_HISTORY_HOURS) || 24;
+const DAY_MAX = Number(process.env.API_DAY_MAX) || 2000;
+const MAX_DEEP = Number(process.env.API_MAX_DEEP) || 100_000;
 const PRUNE_INTERVAL_MS = 60_000;
 
 // --- this api does not host media ------------------------------------------
@@ -115,7 +120,7 @@ const store = openStore(DB_PATH);
 
 // keep the buffer fairly bounded (per-channel depth + channel-count breadth)
 const pruneHistory = () => {
-	store.prune({ perChannelMax: PER_CHANNEL_MAX, maxChannels: MAX_CHANNELS });
+	store.prune({ perChannelMax: PER_CHANNEL_MAX, maxChannels: MAX_CHANNELS, keepSecs: HISTORY_HOURS * 3600, dayMax: DAY_MAX, maxDeep: MAX_DEEP });
 	store.pruneSide(); // the side channel is a catch-up buffer, not a record
 };
 pruneHistory();
@@ -1614,7 +1619,8 @@ app.post(
 );
 
 // newest-first history, optionally scoped to a geohash and paged with `before`.
-app.get("/api/history", (req, res) => {
+app.get("/api/history", (req, res, next) => {
+	if (req.query.pubkey) return next(); // one person's everything: the handler further down
 	const geo = typeof req.query.geo === "string" ? req.query.geo : "";
 	const before = Number(req.query.before);
 	const limit = Number(req.query.limit);

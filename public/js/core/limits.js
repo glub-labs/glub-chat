@@ -11,6 +11,9 @@
 // is a cost paid on every arrival - and on a phone, three thousand lines of scrollback
 // in a feed nobody reads back that far was the wrong side of that trade.
 export const MAX_LINES = 1500;
+// The channel you are in is counted apart, up to this many, so scrolling back through its
+// day does not have to be paid for by every other channel (see trimBuffer).
+export const CHANNEL_LINES = 2000;
 // ...and how many of those are DRAWN at once. The rest stay in the buffer and are drawn
 // a page at a time when the reader scrolls up to them (see renderOlderRows). Every row
 // in the document is laid out, styled and hit-tested whether or not it is on screen, so

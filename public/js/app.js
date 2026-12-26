@@ -135,6 +135,7 @@ import {
 	MAX_GEO_LEN,
 	MAX_IMAGES_PER_MESSAGE,
 	MAX_LINES,
+	CHANNEL_LINES,
 	MAX_MSG_LEN,
 	MAX_NAME_LEN,
 	MSG_CLIP_LEN,
@@ -4124,7 +4125,10 @@ function trimBuffer(arrival) {
 		else if (e !== arrival) perRoom.set(roomOf(e), (perRoom.get(roomOf(e)) || 0) + 1);
 	}
 	let rest = entries.length - wl;
-	while (rest > MAX_LINES || wl > WL_LINES) {
+	// the channel being read has an allowance of its own, on top of everybody else's
+	const here = focusedGeo && !focusedGuild ? focusedGeo : null;
+	const cap = MAX_LINES + (here ? Math.min(perRoom.get(here) || 0, CHANNEL_LINES) : 0);
+	while (rest > cap || wl > WL_LINES) {
 		const fromWl = wl > WL_LINES;
 		// THE LOUDEST ROOM PAYS. The general bucket used to drop its oldest line overall,
 		// so a flood into one channel - or a spray across hundreds - pushed every quiet
@@ -4135,7 +4139,7 @@ function trimBuffer(arrival) {
 		let loudest = null;
 		if (!fromWl) {
 			let most = -1;
-			for (const [room, n] of perRoom) if (n > most) [loudest, most] = [room, n];
+			for (const [room, n] of perRoom) if (n > most && (room !== here || n > CHANNEL_LINES)) [loudest, most] = [room, n];
 		}
 		// Trim the oldest line the current view ISN'T showing, before touching
 		// anything on screen. Trimming strictly by age looks right until you tune
@@ -4237,7 +4241,9 @@ function insertEntry(entry) {
 	}
 
 	// older than the drawn window: buffered, and drawn when the reader scrolls up to it
-	if (entryVisible(entry) && !(renderFloor && ord < renderFloor)) {
+	// (and a page of a channel's history waits until all of it is in: see drawHeldRows)
+	const paged = channelPager?.loading && entry.geo === channelPager.geo && entry.ts < channelPager.before;
+	if (entryVisible(entry) && !paged && !(renderFloor && ord < renderFloor)) {
 		renderEntryDom(entry, true);
 		if (autoScroll) {
 			scheduleStick();
@@ -15720,7 +15726,10 @@ terminal.addEventListener("scroll", () => {
 		lastScrollAt = Date.now();
 		captureScrollAnchor();
 	}
-	if (renderFloor && terminal.scrollTop <= HISTORY_TRIGGER_PX) renderOlderRows();
+	if (terminal.scrollTop <= HISTORY_TRIGGER_PX) {
+		if (renderFloor && !channelPager?.loading) renderOlderRows();
+		else loadOlderChannel();
+	}
 	if (focusedGuild && terminal.scrollTop <= HISTORY_TRIGGER_PX) loadOlderGuild();
 });
 
@@ -16625,7 +16634,7 @@ async function mirrorBuffer() {
 const channelMirrored = new Set(); // channels fetched this session, for the barrier only
 
 async function mirrorChannel(geo) {
-	if (liveSource !== "assist" || !geo || !API_BASE) return;
+	if (liveSource !== "assist" || !geo) return;
 	try {
 		const res = await fetch(`${API_BASE}/api/history?geo=${encodeURIComponent(geo)}&limit=${CHANNEL_FETCH}`, { cache: "no-store" });
 		if (!res.ok) return;
@@ -16638,9 +16647,69 @@ async function mirrorChannel(geo) {
 			if (!seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, false, from);
 		});
 		channelMirrored.add(geo);
+		if (focusedGeo === geo && !channelPager?.loading) {
+			channelPager = { geo, before: pageEnd(data.events), done: data.events.length < CHANNEL_FETCH, loading: false };
+		}
 		// the reactions belonging to those messages, once the messages are on screen
 		mirrorSideChannel(geo);
 	} catch {} // no api reachable: the live stream and relay fallback already cover it
+}
+
+// ...and the rest of it, a page each time the reader reaches the top. `before` is how far
+// back the pages have got, not the oldest line held: a gap left by a sleeping phone, or a
+// whitelisted line kept from days ago, would otherwise be taken for the end of the page.
+let channelPager = null; // { geo, before, done, loading } for the focused channel
+const PAGES_PER_PULL = 5; // a page can be all lines we hold, or hide: look a little further
+// strictly-older-than for the next page; +1 because others may share the last second
+const pageEnd = (events) => (events.length ? events.reduce((m, e) => Math.min(m, e.created_at), Infinity) + 1 : 0);
+
+async function loadOlderChannel() {
+	const p = channelPager;
+	if (!p || p.loading || p.done || liveSource !== "assist" || focusedGuild || p.geo !== focusedGeo) return;
+	const here = () => channelPager === p && focusedGeo === p.geo && !focusedGuild;
+	p.loading = true;
+	historyHint.style.top = `${terminal.offsetTop + (liveBanner.hidden ? 0 : topbarEl.offsetHeight)}px`;
+	historyHint.hidden = false;
+	try {
+		for (let i = 0; i < PAGES_PER_PULL && !p.done && here(); i++) {
+			const res = await fetch(`${API_BASE}/api/history?geo=${encodeURIComponent(p.geo)}&before=${p.before}&limit=${CHANNEL_FETCH}`, { cache: "no-store" });
+			if (!res.ok) break;
+			const data = await res.json();
+			if (!Array.isArray(data.events) || !here()) break;
+			let fresh = 0;
+			await replay(data.events, (ev) => {
+				const from = takeRelay(ev);
+				if (seen.has(ev.id) || !verifyEvent(ev)) return;
+				ingestEvent(ev, false, from);
+				fresh++;
+			});
+			const end = pageEnd(data.events);
+			p.done = data.events.length < CHANNEL_FETCH;
+			p.before = end < p.before ? end : p.before - 1;
+			if (fresh && here() && entries.some((e) => !e.el && entryVisible(e))) break;
+		}
+	} catch {
+		// the api went away mid-page: scrolling up again asks again
+	} finally {
+		p.loading = false;
+		if (here()) historyHint.hidden = true;
+	}
+	if (here()) drawHeldRows();
+}
+
+// The page just fetched, drawn in one go with the reader held where they are. By the
+// message under it, not by either end: rows older than the page (a notice, a whitelisted
+// line from days ago) can already be on screen above where it goes.
+function drawHeldRows() {
+	const held = entries.filter((e) => !e.el && entryVisible(e));
+	if (!held.length) return;
+	const newest = entryOrd(held[held.length - 1]);
+	const under = entries.find((e) => e.el && e.el.isConnected && entryOrd(e) > newest)?.el;
+	const was = under?.getBoundingClientRect().top;
+	const bar = entries.find((e) => e.beginning && entryOrd(e) > entryOrd(held[0]));
+	if (bar) dismissEntry(bar); // it was not the beginning after all
+	for (const e of held) renderEntryDom(e);
+	if (under) terminal.scrollTop += under.getBoundingClientRect().top - was;
 }
 
 // A divider line: a label with a rule running out to each margin.
@@ -16665,6 +16734,7 @@ function showBeginningBarrier(events) {
 		system: true,
 		pubkey: null,
 		html: barrierHtml(t("message.beginning_of_chat")),
+		beginning: true,
 		el: null,
 	});
 }
@@ -16787,7 +16857,7 @@ function enterAssistMode() {
 	// mode existed for this and was simply not being used for it.
 	retargetBroadcast(); // aimed at the focused channel, if there is one
 	openAssistStream(); // open the stream first so nothing arriving during the
-	mirrorBuffer(); // buffer fetch is missed (dedup handles the overlap)
+	catchUpAssist(); // buffer fetch is missed (dedup handles the overlap)
 	renderTopbar();
 
 	// announce the genuine activation (api reachable + switched over), not the
@@ -17273,6 +17343,8 @@ function updateSendLabel() {
 }
 
 function focusChannel(geo) {
+	channelPager = null; // the room's own pages start over (see mirrorChannel)
+	historyHint.hidden = true;
 	dropRoomComposerMode(geo); // a reply primed for THIS channel survives coming back to it
 	setFocusedGeo(geo);
 	// the global composer's channel picker belongs to the global view: re-judge it for
