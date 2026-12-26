@@ -364,6 +364,11 @@ html[data-theme="fallout"] .foRad {
 	text-shadow: none;
 	white-space: nowrap;
 }
+/* it reads a ROOM: in the global feed the bar has the relay count to show instead
+   (a status with no exit on it is the global one - see renderTopbar) */
+html[data-theme="fallout"] .foRad:has(+ #status:not(.tapExit)) {
+	display: none;
+}
 html[data-theme="fallout"] .foRad b {
 	margin-right: 4px;
 	font-weight: 400;
