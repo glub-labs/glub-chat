@@ -68,6 +68,7 @@ export async function fetchZapReceipts(filters, { relays = [], timeoutMs = FETCH
 		prefix: "glub-zr",
 		timeoutMs,
 		graceMs: GRACE_MS,
+		patient: true, // a receipt is often on one or two relays only
 		onEvent(ev) {
 			if (ev.kind !== ZAP_RECEIPT_KIND || byId.has(ev.id)) return false;
 			try {

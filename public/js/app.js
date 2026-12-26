@@ -9422,6 +9422,7 @@ function renderNotes(snapshot, { gently = false } = {}) {
 	// the page is in - see ensureAuthorInteractions)
 	if (authorNotesView) ensureAuthorInteractions(authorNotesView);
 	const otherReplies = authorNotesView?.extras ? [...authorNotesView.extras.replies.values()].filter((n) => !heldIds.has(n.id) && !isBlocked(n.pubkey) && !noteReplyDead(n)) : [];
+	scheduleNoteZaps((snap.notes || []).concat(otherReplies).filter((n) => !justArrived(n.id)));
 	// One thread: its root, then every reply in it oldest first, so it reads down
 	// like the conversation it was.
 	if (notesThread) {
@@ -9509,7 +9510,6 @@ function renderNotes(snapshot, { gently = false } = {}) {
 	const foot = authorNotesView ? authorNotesFootHtml() : "";
 	if (foot) drawn.push({ key: "~foot", html: foot });
 	drawNoteRows(drawn, gently);
-	scheduleNoteZaps((snap.notes || []).filter((n) => !justArrived(n.id)));
 }
 
 // --- zaps received ------------------------------------------------------------------
@@ -9517,9 +9517,12 @@ function renderNotes(snapshot, { gently = false } = {}) {
 // What a note was zapped, and what a person has been. Counted only from receipts that
 // check out (see zapReceipts.js) - which needs the recipient's lightning service key, so
 // a person with no lightning address, or one whose service issues no receipts, simply
-// shows none. Asked once per note per session; the pill appears when there is one.
+// shows none. Asked again now and then while the note is being looked at, as a zap can
+// come at any time; the pill appears when there is one.
 const noteZaps = new Map(); // note id -> { sats, count }
-const noteZapsAsked = new Set();
+const noteZapsAsked = new Map(); // note id -> when
+const NOTE_ZAPS_AGAIN_MS = 3 * 60_000;
+const noteZapsNext = new Map(); // note id -> its author: what the next ask is for
 const zapProviders = new Map(); // recipient pubkey -> Promise<their service's key, or "">
 let noteZapTimer = null;
 
@@ -9534,6 +9537,7 @@ function zapProviderFor(pubkey) {
 				const addr = String(profile?.lud16 || "").trim();
 				if (!addr) return "";
 				const res = await verifyLightningAddress(addr).catch(() => null);
+				if (!res || res.status === "unknown") zapProviders.delete(pk); // not reached: that is no answer to keep
 				return res && res.status === "ok" && res.allowsNostr ? res.nostrPubkey || "" : "";
 			})(),
 		);
@@ -9577,12 +9581,18 @@ function listenToStream(on) {
 }
 
 function scheduleNoteZaps(notes) {
-	const fresh = notes.filter((n) => n && n.id && !noteZapsAsked.has(n.id)).slice(0, 100);
-	if (!fresh.length) return;
-	for (const n of fresh) noteZapsAsked.add(n.id);
-	clearTimeout(noteZapTimer);
-	noteZapTimer = setTimeout(async () => {
-		const owner = new Map(fresh.map((n) => [n.id, String(n.pubkey || "").toLowerCase()]));
+	const now = Date.now();
+	const due = notes.filter((n) => n && n.id && now - (noteZapsAsked.get(n.id) || 0) > NOTE_ZAPS_AGAIN_MS).slice(0, 100);
+	if (!due.length) return;
+	for (const n of due) {
+		noteZapsAsked.set(n.id, now);
+		noteZapsNext.set(n.id, String(n.pubkey || "").toLowerCase());
+	}
+	// one ask for all that turn up meanwhile: a page is drawn several times as it fills
+	noteZapTimer ||= setTimeout(async () => {
+		noteZapTimer = null;
+		const owner = new Map(noteZapsNext);
+		noteZapsNext.clear();
 		const receipts = await fetchZapReceipts(noteZapFilters([...owner.keys()]), { relays: authorNotesRelays() });
 		let changed = false;
 		for (const z of await tallyZaps(receipts)) {
