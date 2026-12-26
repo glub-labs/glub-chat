@@ -46,6 +46,15 @@ html[data-theme="bitchat"] #settingsList > .usersBarrier::after {
 	content: "]";
 }
 
+/* the menu: plain words down one edge, as native bitchat lists things - no prompt, and
+   so no indent under it either */
+html[data-theme="bitchat"] #menuList .menuName::before {
+	content: none;
+}
+html[data-theme="bitchat"] #menuList .menuHint {
+	padding-left: 0;
+}
+
 /* --- bitchat: the live banner, terse ------------------------------------------------------
    One plain line of the terminal: [live] in the accent, the title, and [x]. No badges,
    no red. */
