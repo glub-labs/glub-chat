@@ -926,6 +926,12 @@ app.get("/api/profile", async (req, res) => {
 	}
 	const force = req.query.force === "1";
 	const profile = await profiles.get(pubkey, { force });
+	if (!profile && !profiles.isSure(pubkey)) {
+		// no relay answered: the page keeps what it has and asks another time
+		res.set("Cache-Control", "no-store");
+		res.status(503).json({ error: "could not look" });
+		return;
+	}
 	res.set("Cache-Control", force ? "no-store" : "public, max-age=60");
 	res.json({
 		profile: profile
