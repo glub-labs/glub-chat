@@ -8651,25 +8651,32 @@ async function loadOlderAuthorNotes() {
 // on the next open.
 async function removeAuthorNote(id) {
 	if (!authorNotesView) return;
-	const note = authorNotesView.notes.find((n) => n.id === id);
+	const view = authorNotesView;
+	const note = noteById(id); // a reply in a thread is not among the page's own notes
 	if (!note || !note.mine) return; // only your own, and only what is on screen
 	let del;
 	try {
 		// the note's place rides along (bitchat 2.0 reads deletions off its #g feed)
-		const extraTags = note.geohash ? [["g", note.geohash], ["k", "1"]] : [["k", "1"]];
+		const kind = ["k", String(note.raw?.kind || 1)];
+		const extraTags = note.geohash ? [["g", note.geohash], kind] : [kind];
 		del = makeDeleteEvent({ eventId: id, sk: identity.sk, pk: identity.pk, extraTags });
 	} catch {
 		return;
 	}
+	// everywhere it may have gone: a reply is sent to the relays of the note it answers
+	const root = note.replyTo && noteById(note.replyTo.root);
+	const relays = interactionRelays(root ? [note, root] : [note]);
 	// off the screen first: the withdrawal is local-authoritative, and making the
 	// reader watch a relay round trip to see their own note go is worse than
 	// making them wait to find out how many relays took it.
 	forgetNote(id);
-	authorNotesView.notes = authorNotesView.notes.filter((n) => n.id !== id);
+	view.notes = view.notes.filter((n) => n.id !== id);
+	view.extras?.replies.delete(id);
+	view.extras?.gone.add(id);
 	renderNotes();
 	outbox.cancel(id); // never went out? then it never needs to
 	// held and re-sent until relays confirm it (nostr/outbox.js)
-	outbox.enqueue(del, [...authorNotesRelays(), ...(note.geohash ? geoRelaysFor(note.geohash).slice(0, 4) : [])], { keep: true });
+	outbox.enqueue(del, relays, { keep: true });
 	try {
 		if (notesAssistBridge.isActive()) notesAssistBridge.publish(del);
 	} catch {} // a relay that refused it does not un-withdraw it here
@@ -8684,8 +8691,7 @@ async function removeAuthorNote(id) {
 // refresh landed while the question was up) the id is simply passed on and the
 // two remove paths do their own ownership check.
 async function confirmNoteDelete(id) {
-	const snap = authorNotesView || (notesClient ? notesClient.getState() : { notes: [] });
-	const note = (snap.notes || []).find((n) => n.id === id);
+	const note = noteById(id);
 	const preview = String((note && note.content) || "").trim();
 	const yes = await askConfirm({
 		title: t("notes.delete_confirm"),

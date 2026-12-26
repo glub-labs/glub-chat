@@ -58,7 +58,20 @@ function place() {
 	if (r.right + w <= box.right) left = r.right;
 	else if (r.left - w >= box.left) left = r.left - w;
 	const oneLine = r.height < 30;
-	const top = oneLine ? r.top + (r.height - h) / 2 : at.spec.markLast ? r.bottom - h + 4 : r.top;
+	let top = oneLine ? r.top + (r.height - h) / 2 : at.spec.markLast ? r.bottom - h + 4 : r.top;
+	// your own note has [delete] in that corner: beside it, or at the foot of the note when
+	// the line it is on has no room
+	const del = at.row.querySelector(".noteDelete");
+	if (del) {
+		const d = del.getBoundingClientRect();
+		const before = del.previousElementSibling?.getBoundingClientRect();
+		if (!before || before.bottom <= d.top || before.right + w + 12 <= d.left) {
+			left = d.left - w - 8;
+			top = d.top + (d.height - h) / 2;
+		} else {
+			top = r.bottom - h;
+		}
+	}
 	if (!r.width || top + h / 2 < box.top || top + h / 2 > box.bottom) return hide();
 	mark.style.top = `${top}px`;
 	mark.style.left = `${left}px`;
