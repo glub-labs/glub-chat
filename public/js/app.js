@@ -18625,7 +18625,9 @@ function renderLiveDetail() {
 	const state = liveState(s);
 
 	const rows = [];
-	if (s.summary) rows.push(`<p class="liveSummary">${escapeHtml(s.summary)}</p>`);
+	// The title, the description and the address all open the signed event they come from
+	const json = s.raw ? ` data-live-json title="${escapeHtml(t("actions.json_title"))}"` : "";
+	if (s.summary) rows.push(`<p class="liveSummary"${json}>${escapeHtml(s.summary)}</p>`);
 	// a name is a door to the person: the host's here, everybody else's below
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.host"))}</span><b><button type="button" class="liveHostBtn" data-live-host="${escapeHtml(s.presenter)}">${escapeHtml(liveHostName(s.presenter))}</button></b></div>`);
 	rows.push(`<div class="liveRow"><span>${escapeHtml(t("live.status"))}</span><b class="liveState ${escapeHtml(state)}">${escapeHtml(t("live.state_" + state))}</b></div>`);
@@ -18649,10 +18651,9 @@ function renderLiveDetail() {
 	if (s.hashtags.length) rows.push(`<div class="liveTags">${s.hashtags.map((x) => escapeHtml("#" + x)).join(" ")}</div>`);
 	// Where it came from, and the address it lives at - the same instinct as the relay
 	// label on a chat message: a thing you are being shown should say where it is from.
-	// The address names one signed event, and tapping it shows that event.
-	rows.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span>${s.raw ? `<button type="button" class="liveHostBtn" data-live-json title="${escapeHtml(t("actions.json_title"))}"><code>${escapeHtml(s.address)}</code></button>` : `<code>${escapeHtml(s.address)}</code>`}</div>`);
+	rows.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span>${s.raw ? `<button type="button" class="liveHostBtn"${json}><code>${escapeHtml(s.address)}</code></button>` : `<code>${escapeHtml(s.address)}</code>`}</div>`);
 
-	liveMeta.innerHTML = `<h3 class="liveDetailTitle">${escapeHtml(s.title || t("live.untitled"))}</h3>${rows.join("")}`;
+	liveMeta.innerHTML = `<h3 class="liveDetailTitle"${json}>${escapeHtml(s.title || t("live.untitled"))}</h3>${rows.join("")}`;
 	mountLiveStage(s, state);
 	syncLiveTabs();
 }
@@ -18912,6 +18913,7 @@ function liveMsgFromEvent(e) {
 liveMeta.addEventListener("click", (e) => {
 	const host = e.target.closest("[data-live-host]");
 	if (host) return openMentionedProfile(host.getAttribute("data-live-host"));
+	if (!window.getSelection()?.isCollapsed) return; // the end of a drag over the words, not a tap
 	const s = e.target.closest("[data-live-json]") && liveOpened ? liveStream(liveOpened) : null;
 	if (s && s.raw) showJsonView(s.raw, relayHost(s.relay));
 });

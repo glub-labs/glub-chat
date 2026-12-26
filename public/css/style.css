@@ -13340,6 +13340,11 @@ b {
 	overflow-wrap: anywhere;
 }
 
+[data-live-json] {
+	cursor: pointer; /* iOS also needs it to send a tap on plain text at all */
+	-webkit-tap-highlight-color: transparent;
+}
+
 .liveFrom .liveHostBtn {
 	text-align: start;
 	text-decoration: none; /* a plain readout, not a link: whoever wants the event will try it */
