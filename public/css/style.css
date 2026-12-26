@@ -4352,8 +4352,8 @@ html.retro .flairScan {
 	display: none;
 }
 
-.flair-theatre .user {
-	color: var(--th-gold-hi) !important;
+.flair-theatre .user,
+.flair-theatre .fmtName {
 	/* the bundled script first; where web fonts are blocked (ios lockdown mode, some
 	   privacy settings) the copperplate the device already has - Snell Roundhand on
 	   apple, Brush Script on windows - and only then a serif */
@@ -4365,9 +4365,24 @@ html.retro .flairScan {
 	font-size: 1.2em;
 	line-height: 1;
 	letter-spacing: 0.01em;
+}
+
+/* ...and the gold, which a /format gives up only by naming a color of its own (a run
+   that does carries it inline, or is a gradient and carries a class) */
+.flair-theatre .user,
+.flair-theatre .msg > .fmtName,
+.flair-theatre .msg > span:not([class]):not([style*="color"]) > .fmtName {
+	color: var(--th-gold-hi) !important;
 	/* the brightest thing on the sign after the lamps: a hot core and a wide warm
 	   bloom, so the name looks lit rather than printed */
 	text-shadow: 0 0 2px rgba(255, 236, 190, 0.9), 0 0 9px rgba(255, 186, 90, 0.75), 0 0 18px rgba(255, 150, 60, 0.35);
+}
+
+/* a gradient only paints inside its own box, and a script's flourishes reach past
+   theirs: room for them, taken back so nothing moves */
+.flair-theatre :is(.fmtRainbow, .fmtSpectrum):has(.fmtName) {
+	padding: 0.25em 0.35em;
+	margin: 0 -0.35em;
 }
 
 .flair-theatre .tag {

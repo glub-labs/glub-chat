@@ -61,7 +61,10 @@ export function renderFormatLine(tpl, parts) {
 	// the opposite call from a message, where the codes sit alongside what you're
 	// saying and the emoji should stay itself. See renderFormat.
 	const html = renderFormat(normalizeFormatTemplate(tpl), (s) => escapeHtml(s), { spareEmoji: false });
-	return html.replace(/\{(name|tag|msg)\}/g, (m, key) => (parts[key] != null ? parts[key] : m));
+	// the name says that it is one: a flair that sets names in its own face (theatre's
+	// script) finds .user in the default layout and .fmtName in every other
+	const put = { ...parts, name: parts.name != null ? `<span class="fmtName">${parts.name}</span>` : null };
+	return html.replace(/\{(name|tag|msg)\}/g, (m, key) => (put[key] != null ? put[key] : m));
 }
 
 // {tag} keeps its identity-anchor styling inside a template: .tag dims by opacity
