@@ -919,6 +919,7 @@ export default {
 		header: "채팅 서식. &코드",
 		reset: "초기화 (기본으로)",
 		wildcard: "플레어를 따릅니다",
+		always_rainbow: "어떤 플레어든 항상 무지개",
 		stack: "코드는 단어 중간에서도 겹칠 수 있습니다:",
 		escape: "&& = & 문자 그대로",
 	},

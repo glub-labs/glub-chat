@@ -5072,7 +5072,6 @@ function openSettings() {
 	clientToggle.checked = getClientTagEnabled();
 	localToggle.checked = getLocalTagEnabled();
 	geoToggle.checked = getLocationServicesEnabled();
-	homeChannelToggle.checked = getHomeChannelEnabled();
 	syncHomeChannelRow();
 	syncLocalRow();
 	blurToggle.checked = mediaSettings.censorImages;
@@ -14914,6 +14913,7 @@ function syncHomeChannelRow() {
 	const off = !getLocationServicesEnabled();
 	homeChannelRow.classList.toggle("disabled", off);
 	homeChannelToggle.disabled = off;
+	homeChannelToggle.checked = !off && getHomeChannelEnabled(); // off is what it does, so off is what it says
 }
 
 homeChannelToggle.addEventListener("change", () => {
@@ -20759,7 +20759,7 @@ const COMMANDS = [
 	{
 		name: "colors",
 		// a local reference card for the "&"-code chat formatting: every code with a
-		// live preview (the &k/&g rows actually animate, driven by the shared loops).
+		// live preview (the &k/&g/&z rows actually animate, driven by the shared loops).
 		run() {
 			const esc = escapeHtml;
 			const code = (c) => `<span class="ts">&amp;${esc(c)}</span>`; // dim literal "&x" label
@@ -20779,6 +20779,7 @@ const COMMANDS = [
 				`${code("m")}  ${preview("&mstrikethrough")}`,
 				`${code("k")}  ${preview("&kobfuscated")}`,
 				`${code("g")}  ${preview("&grainbow")}  <span class="ts">${esc(t("colors.wildcard"))}</span>`,
+				`${code("z")}  ${preview("&zrainbow")}  <span class="ts">${esc(t("colors.always_rainbow"))}</span>`,
 				`${code("r")}  <span class="ts">${esc(t("colors.reset"))}</span>`,
 			];
 			const html =

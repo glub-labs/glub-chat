@@ -1316,6 +1316,7 @@ export default {
 		header: "chat formatting. &code",
 		reset: "reset (back to normal)",
 		wildcard: "follows your flair",
+		always_rainbow: "always rainbow, with any flair",
 		stack: "codes stack, even mid-word:",
 		escape: "&& = a literal &",
 	},

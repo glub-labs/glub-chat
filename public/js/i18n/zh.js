@@ -915,6 +915,7 @@ export default {
 		header: "聊天格式。&代码",
 		reset: "重置（恢复默认）",
 		wildcard: "跟随你的特效",
+		always_rainbow: "始终为彩虹色，不受特效影响",
 		stack: "代码可叠加，词中也行：",
 		escape: "&& = 一个字面的 &",
 	},

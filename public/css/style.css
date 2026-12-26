@@ -1057,6 +1057,7 @@ textarea {
 /* Minecraft "&"-code animated formatting (see format.js). &g rainbow: a hue
    gradient clipped to the text that flows sideways. background-clip:text needs
    transparent fill; the gradient repeats so the scroll loops seamlessly. */
+.fmtSpectrum,
 .fmtRainbow {
 	background-image: repeating-linear-gradient(
 		90deg,
@@ -1081,6 +1082,18 @@ textarea {
 	to {
 		background-position: 200% 0;
 	}
+}
+
+/* &z: the gradient above, and never a flair's. No .flair-* rule names it, so only what
+   it would INHERIT is left to refuse: a flair's glow, which paints over a transparent
+   fill, and the brightness a flair pulses its own &g with when a "/format &g{msg}"
+   line has a &z inside it. */
+[class*="flair-"] .fmtSpectrum {
+	text-shadow: none;
+}
+[class*="flair-"] .fmtRainbow:has(.fmtSpectrum) {
+	animation: none;
+	filter: none;
 }
 
 /* An emoji inside a colored or gradient run, kept as itself.
@@ -1353,6 +1366,7 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
 	/* freeze the rainbow to a static (still colorful) gradient; app.js likewise
 	   scrambles obfuscated text only once instead of animating it. */
+	.fmtSpectrum,
 	.fmtRainbow {
 		animation: none;
 	}

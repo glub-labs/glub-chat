@@ -12,8 +12,9 @@
 //
 // Static colors + bold/italic/underline/strike + reset, plus two animated
 // codes: &k obfuscated (text scrambles glyph-by-glyph) and &g a flowing gradient
-// (rainbow by default, retuned by your equipped flair - see RAINBOW below). The animated codes only tag the run with a
-// class here (fmtObf / fmtRainbow); the motion itself lives in app.js's
+// (rainbow by default, retuned by your equipped flair - see RAINBOW below; &z is the
+// same rainbow with no flair ever touching it). The animated codes only tag the run with a
+// class here (fmtObf / fmtRainbow / fmtSpectrum); the motion itself lives in app.js's
 // animation loop (scrambling) and css (the rainbow gradient) - this module
 // stays pure and DOM-free so it can be tested in isolation.
 
@@ -49,6 +50,8 @@ const OBFUSCATE = "k"; // scrambling "magic" text
 // arc, ...). Purely a css concern - see .fmtRainbow and its .flair-* overrides -
 // so this module just marks the run and the row's flair class does the rest.
 const RAINBOW = "g";
+// &z is the rainbow that STAYS one: &g's default gradient, whatever flair the line wears.
+const SPECTRUM = "z";
 const RESET = "r";
 // a char is a recognized code iff it's a color, a format, animated, or reset.
 // Uppercase never matches, so acronyms ("Q&A", "AT&T") are safe even at a boundary.
@@ -58,6 +61,7 @@ function isCodeChar(ch) {
 		FORMATS.has(ch) ||
 		ch === OBFUSCATE ||
 		ch === RAINBOW ||
+		ch === SPECTRUM ||
 		ch === RESET
 	);
 }
@@ -136,7 +140,7 @@ const BLANK = {
 	underline: false,
 	strike: false,
 	obf: false,
-	rainbow: false,
+	rainbow: "", // the gradient's class, when there is one
 };
 
 // the Minecraft legacy rule: a solid color code clears every other flag (incl.
@@ -154,8 +158,8 @@ function applyCode(state, c) {
 	else if (c === "n") next.underline = true;
 	else if (c === "m") next.strike = true;
 	else if (c === OBFUSCATE) next.obf = true;
-	else if (c === RAINBOW) {
-		next.rainbow = true;
+	else if (c === RAINBOW || c === SPECTRUM) {
+		next.rainbow = c === RAINBOW ? "fmtRainbow" : "fmtSpectrum";
 		next.color = null; // the gradient supplies the color
 	}
 	return next;
@@ -186,7 +190,7 @@ function styleFor(state) {
 
 function classFor(state) {
 	const cls = [];
-	if (state.rainbow) cls.push("fmtRainbow");
+	if (state.rainbow) cls.push(state.rainbow);
 	if (state.obf) cls.push("fmtObf");
 	return cls.join(" ");
 }
