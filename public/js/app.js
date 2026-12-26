@@ -11381,6 +11381,38 @@ actionRail.addEventListener("click", (e) => {
 	const b = e.target.closest("[data-part-step]");
 	if (b) stepActionPart(Number(b.dataset.partStep));
 });
+// A finger does it too, anywhere on the popup: up brings the part below, as scrolling
+// would. It answers mid-swipe rather than on release, once per swipe.
+const PART_SWIPE_PX = 32;
+let partSwipe = null; // { id, x, y, done }
+actionGate.addEventListener("pointerdown", (e) => {
+	if (!e.isPrimary) return;
+	partSwipe = actionParts && e.pointerType !== "mouse" ? { id: e.pointerId, x: e.clientX, y: e.clientY, done: false } : null;
+});
+actionGate.addEventListener("pointermove", (e) => {
+	if (!partSwipe || partSwipe.done || partSwipe.id !== e.pointerId || !actionParts) return;
+	const dy = e.clientY - partSwipe.y;
+	if (Math.abs(dy) < PART_SWIPE_PX || Math.abs(dy) < Math.abs(e.clientX - partSwipe.x) * 1.5) return;
+	partSwipe.done = true;
+	const step = dy < 0 ? 1 : -1;
+	if (actionParts.order[actionParts.at + step]) stepActionPart(step);
+	else nudgeActionPart(step);
+});
+// a swipe that began on a button, or on the backdrop, is not a tap on it
+actionGate.addEventListener("click", (e) => {
+	if (!partSwipe?.done || !e.detail) return;
+	partSwipe = null;
+	e.preventDefault();
+	e.stopPropagation();
+}, true);
+
+// nothing further that way: the part gives a little and settles back
+function nudgeActionPart(step) {
+	if (actionParts.order.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	for (const el of [actionPreview, actionCard.querySelector(".actionList")])
+		el.animate([{ transform: "none" }, { transform: `translateY(${step * -7}px)` }, { transform: "none" }], { id: "part", duration: 200, easing: "ease-out" });
+}
+
 // the arrow keys do the same. Captured, so the composer underneath never sees them.
 document.addEventListener("keydown", (e) => {
 	const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;

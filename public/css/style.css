@@ -10777,6 +10777,11 @@ b {
 .actionCard:has(> .actionRail:not([hidden])) {
 	padding-inline-end: 56px;
 }
+/* a swipe up or down moves between the parts: ours, not the page's */
+#actionGate:has(.actionRail:not([hidden])),
+#actionGate:has(.actionRail:not([hidden])) * {
+	touch-action: none;
+}
 .actionRail {
 	position: absolute;
 	top: 0;
