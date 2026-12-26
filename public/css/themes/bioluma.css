@@ -569,8 +569,22 @@ html[data-theme="bioluma"] .actionCancel {
 	font-weight: 600;
 	margin-top: 8px;
 }
-/* the doors under the card and the relay tag over it: small glass capsules */
-html[data-theme="bioluma"] :is(.cardBack.actionJump, .relayBadge) {
+/* the rail between the popup's parts: round where the house style is square */
+html[data-theme="bioluma"] .actionCard:has(> .actionRail:not([hidden])) {
+	padding-inline-end: 56px;
+}
+html[data-theme="bioluma"] .actionRail {
+	border-color: var(--glass-hairline);
+}
+html[data-theme="bioluma"] .actionStep svg {
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+html[data-theme="bioluma"] .actionPips i {
+	border-radius: 50%;
+}
+/* the relay tag over the card: a small glass capsule */
+html[data-theme="bioluma"] .relayBadge {
 	font-family: var(--lg-type);
 	border-radius: 999px;
 	padding: 6px 12px;

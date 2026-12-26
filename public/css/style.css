@@ -10103,23 +10103,6 @@ b {
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* the action popup's failsafe doors (see #actionJumpRow): the same docked bracket
-   as [ back ], in flow under the card and in the channel colour - they go somewhere
-   rather than leave */
-.actionJumpRow {
-	display: flex;
-	justify-content: flex-end;
-	gap: 14px;
-	margin-top: 2px;
-}
-.actionJumpRow[hidden] {
-	display: none;
-}
-.cardBack.actionJump {
-	position: static;
-	color: var(--geo);
-}
-
 .cardBack:hover {
 	opacity: 0.75;
 }
@@ -10775,6 +10758,86 @@ b {
 
 .actionCancel:hover {
 	color: var(--fg);
+}
+
+/* the rail: up, where you are, down (see #actionRail). A column down the card's end
+   side behind one hairline, so it belongs to whatever frame the theme draws. The card
+   grows by most of what the rail takes and the buttons keep their width. */
+.actionCardWrap:has(.actionRail:not([hidden])) {
+	width: min(348px, 100%);
+}
+.actionCard:has(> .actionRail:not([hidden])) {
+	padding-inline-end: 56px;
+}
+.actionRail {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	inset-inline-end: 0;
+	width: 42px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	border-inline-start: 1px solid color-mix(in srgb, var(--chrome-border) 60%, transparent);
+}
+/* a very narrow phone: the rail and the buttons' padding give way before the words do */
+@media (max-width: 370px) {
+	html .actionCard:has(> .actionRail:not([hidden])) {
+		padding-inline: 12px 44px;
+	}
+	.actionRail {
+		width: 36px;
+	}
+	.actionCard .actionRow > .actionBtn {
+		padding-inline: 4px;
+	}
+}
+.actionRail[hidden] {
+	display: none;
+}
+.actionStep {
+	width: 100%;
+	height: 44px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+	cursor: pointer;
+	transition: opacity 0.15s ease;
+	-webkit-tap-highlight-color: transparent;
+}
+.actionStep svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: square;
+}
+.actionStep:hover {
+	opacity: 0.75;
+}
+.actionStep:disabled {
+	opacity: 0.22;
+	cursor: default;
+}
+.actionPips {
+	display: grid;
+	gap: 5px;
+}
+.actionPips i {
+	width: 4px;
+	height: 4px;
+	background: var(--muted);
+	opacity: 0.45;
+	transition: opacity 0.2s ease;
+}
+.actionPips i.on {
+	background: var(--accent);
+	opacity: 1;
 }
 
 /* --- reactions ------------------------------------------------------------------

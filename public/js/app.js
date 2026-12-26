@@ -11281,46 +11281,94 @@ function onDmAck({ senderPubkey, messageID, kind }) {
 //   the MESSAGE    what they said - reply, react, copy, translate, save, edit
 //   the TIMESTAMP  the event - when exactly, which relay delivered it (and dropping
 //                  that relay), its json
-// Same popup, same buttons, each showing only its own part. Every popup still sets
-// every button first (see below); this only hides what is not about the thing tapped.
-// A section that would come up empty in some view falls back to everything, so a tap
-// never opens a blank popup. Notes, dms and stream chat open it whole, as before.
+// Same popup, same buttons, each showing only its own part, with the rail on the card's
+// edge to step through them (see #actionRail). Every opener still sets every button
+// first; this only hides what is not about the part being looked at. A stream's chat
+// works the same way. Notes and dms open it whole, with no rail.
+//
+// The relay label is not part of any of them: it stands on the card in all three.
 const ACTION_SECTIONS = {
 	name: () => [actionProfile, actionZap, actionHug, actionSlap, actionWhitelist, actionWhitelistAdmin, actionBlock],
 	msg: () => [actionReply, actionReact, actionCopy, actionTranslate, actionSaveMedia, actionEdit, actionDelete, actionHide, actionJoinGeo, actionNavigate],
-	time: () => [actionRelayRow, actionDisconnectRelay, actionJson, actionRebroadcast],
+	time: () => [actionDisconnectRelay, actionJson, actionRebroadcast],
 };
-// What the popup was last opened ON, so its failsafe doors can reopen it on the
-// same message with another section.
-let actionOpenedOn = null; // { pubkey, entry }
-const actionJumpRow = document.getElementById("actionJumpRow");
-actionJumpRow.addEventListener("click", (e) => {
-	const b = e.target.closest("[data-action-jump]");
-	const on = actionOpenedOn;
-	if (!b || !on) return;
-	openActionPopup(on.pubkey, on.entry, b.getAttribute("data-action-jump"));
-});
+const actionCard = actionGate.querySelector(".actionCard");
+const actionRail = document.getElementById("actionRail");
+const actionPips = document.getElementById("actionPips");
+// The open popup's parts: { order, at, offered, entry, content }. `offered` is the
+// buttons the opener left visible, read once - stepping between parts hides and shows
+// out of it, so a button the opener refused can never come back. Null for a whole popup.
+let actionParts = null;
 
-function applyActionSection(section, entry) {
-	// the doors to the other two sections, from the timestamp's - the one part of a
-	// line no /format can leave out
-	actionJumpRow.hidden = !(section === "time" && entry && !entry.system && entry.pubkey);
-	const pick = ACTION_SECTIONS[section];
-	if (!pick) return;
-	const keep = new Set(pick());
-	if (![...keep].some((b) => !b.hidden)) return; // nothing of its own here: the whole popup
-	for (const list of Object.values(ACTION_SECTIONS)) for (const b of list()) if (!keep.has(b)) b.hidden = true;
-	// the name is about a person, not this line: no preview of it
-	if (section === "name") actionPreview.hidden = true;
-	// the timestamp is the moment itself, in full, where the preview would go
-	if (section === "time" && entry && entry.ts) {
-		actionPreview.textContent = new Date(entry.ts * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" });
-		actionPreview.hidden = false;
+function startActionParts(section, entry, content) {
+	actionParts = null;
+	actionRail.hidden = true;
+	if (!section) return;
+	const offered = new Set(Object.values(ACTION_SECTIONS).flatMap((list) => list()).filter((b) => !b.hidden));
+	const real = !!entry && !entry.system;
+	const order = Object.keys(ACTION_SECTIONS).filter((k) => (k === "time" && real && entry.ts) || ACTION_SECTIONS[k]().some((b) => offered.has(b)));
+	if (!order.length) return;
+	actionParts = { order, at: Math.max(0, order.indexOf(section)), offered, entry, content };
+	actionRail.hidden = order.length < 2;
+	showActionPart();
+}
+
+function showActionPart() {
+	const { order, at, offered, entry, content } = actionParts;
+	const part = order[at];
+	for (const [k, list] of Object.entries(ACTION_SECTIONS)) for (const b of list()) b.hidden = k !== part || !offered.has(b);
+	// the name is about a person, not this line: no preview of it. The timestamp is the
+	// moment itself, in full, where the preview would go.
+	const text = part === "msg" ? content : part === "time" ? new Date(entry.ts * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) : "";
+	actionPreview.textContent = text;
+	actionPreview.hidden = !text;
+	actionPips.innerHTML = order.map((_, i) => `<i${i === at ? ' class="on"' : ""}></i>`).join("");
+	for (const b of actionRail.querySelectorAll("[data-part-step]")) {
+		const to = order[at + Number(b.dataset.partStep)];
+		b.disabled = !to;
+		b.title = to ? t(`actions.part_${to}`) : "";
+		b.setAttribute("aria-label", t(`actions.part_${to || part}`));
 	}
 }
 
+// a button that turns out to be offered after the popup opened (a zap, once their
+// profile arrives): remembered, and drawn only if its part is the one showing
+function offerAction(btn) {
+	if (!actionParts) return void (btn.hidden = false);
+	actionParts.offered.add(btn);
+	showActionPart();
+}
+
+// One step along. The card eases to its new height and the new part slides in from the
+// side it came from - short, and the same in every theme, since the frame does not move.
+function stepActionPart(step) {
+	if (!actionParts || !actionParts.order[actionParts.at + step]) return;
+	const from = actionCard.offsetHeight; // mid-step too: a quick second tap carries on from here
+	const moving = [actionPreview, actionCard.querySelector(".actionList")];
+	for (const el of [actionCard, ...moving]) for (const a of el.getAnimations()) if (a.id === "part") a.cancel();
+	actionParts.at += step;
+	showActionPart();
+	fitActionLabels();
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+	const timing = { id: "part", duration: 220, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" };
+	actionCard.animate([{ height: `${from}px`, overflow: "hidden" }, { height: `${actionCard.offsetHeight}px`, overflow: "hidden" }], timing);
+	for (const el of moving) el.animate([{ opacity: 0, transform: `translateY(${step * 14}px)` }, { opacity: 1, transform: "none" }], timing);
+}
+
+actionRail.addEventListener("click", (e) => {
+	const b = e.target.closest("[data-part-step]");
+	if (b) stepActionPart(Number(b.dataset.partStep));
+});
+// the arrow keys do the same. Captured, so the composer underneath never sees them.
+document.addEventListener("keydown", (e) => {
+	const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+	if (!step || !actionParts || !actionGate.classList.contains("show")) return;
+	e.preventDefault();
+	e.stopPropagation();
+	stepActionPart(step);
+}, true);
+
 function openActionPopup(pubkey, entry, section = "") {
-	actionOpenedOn = { pubkey, entry };
 	const name = entry && !entry.system ? entry.who : displayNameForPubkey(pubkey);
 	// for a reply, act on the reply body (not the raw "> @user: quote" wire form)
 	// so the preview/copy/quote stay clean.
@@ -11431,7 +11479,7 @@ function openActionPopup(pubkey, entry, section = "") {
 		const tapped = actionContext.entryId ? entries.find((e) => e.id === actionContext.entryId) : null;
 		setTranslateAction(tapped && tapped.translation && !tapped.translationHidden);
 		syncZapAction(pubkey, isSelf, { global: true });
-		applyActionSection(section, entry);
+		startActionParts(section, entry, content);
 		actionGate.classList.add("show");
 		return;
 	}
@@ -11486,7 +11534,7 @@ function openActionPopup(pubkey, entry, section = "") {
 	const tappedEntry = actionContext.entryId ? entries.find((e) => e.id === actionContext.entryId) : null;
 	setTranslateAction(tappedEntry && tappedEntry.translation && !tappedEntry.translationHidden);
 	syncZapAction(pubkey, isSelf);
-	applyActionSection(section, entry);
+	startActionParts(section, entry, content);
 	actionGate.classList.add("show");
 }
 
@@ -11940,8 +11988,8 @@ function sendEmote(kind) {
 function closeActionPopup() {
 	actionGate.classList.remove("show");
 	actionContext = null;
-	actionJumpRow.hidden = true; // only the timestamp's popup has them; never carried over
-	actionOpenedOn = null;
+	actionParts = null;
+	actionRail.hidden = true; // never carried over to a popup that opens whole
 	// Cleared on the way out as well as set on the way in. Three openers share this
 	// gate and one of them might one day not call redrawActionRelayRow; a stale host
 	// left in the row would then caption the next popup with the previous message's
@@ -13611,7 +13659,7 @@ terminal.addEventListener("click", (e) => {
 	const pic = e.target.closest(".mediaPreview");
 	if (pic) {
 		const owner = entries.find((en) => en.el && en.el.contains(pic));
-		if (owner && !owner.system && owner.pubkey) openActionPopup(owner.pubkey, owner);
+		if (owner && !owner.system && owner.pubkey) openActionPopup(owner.pubkey, owner, "msg");
 		return;
 	}
 	// the timestamp is its own tap: the event, not the person or the words
@@ -14110,7 +14158,7 @@ function syncZapAction(pubkey, isSelf, { global = false } = {}) {
 		return;
 	}
 	fetchProfile(pubkey).then((p) => {
-		if (has(p) && actionContext && actionContext.pubkey === pubkey && actionGate.classList.contains("show")) actionZap.hidden = false;
+		if (has(p) && actionContext && actionContext.pubkey === pubkey && actionGate.classList.contains("show")) offerAction(actionZap);
 	}, () => {});
 }
 
@@ -18834,9 +18882,9 @@ liveMeta.addEventListener("click", (e) => {
 	if (btn) openLiveHostPopup(btn.getAttribute("data-live-host"));
 });
 
-function openLiveActionPopup(m) {
+function openLiveActionPopup(m, section = "msg") {
 	const entry = liveChatEntry(m);
-	openActionPopup(m.pubkey, entry);
+	openActionPopup(m.pubkey, entry); // whole: its parts are split at the end, once every button is set
 	if (!actionContext) return;
 	actionContext.live = liveRoomAddress;
 	actionContext.geo = ""; // nothing here is addressed to a channel
@@ -18862,6 +18910,8 @@ function openLiveActionPopup(m) {
 	actionDelete.hidden = true;
 	actionJoinGeo.hidden = true;
 	actionNavigate.hidden = true;
+	syncZapAction(m.pubkey, isSelf);
+	startActionParts(section, entry, actionContext.content);
 }
 
 // A reaction, or anything else on glub's side channel, addressed to this room. Only
@@ -19123,9 +19173,11 @@ liveChatList.addEventListener("click", (e) => {
 	if (e.target.closest("a, .inlineLink, .inlineGeo, .geo, .payChip, [data-img-toggle], video, audio, .videoPreview, .voicePreview")) return;
 	if (window.getSelection && String(window.getSelection())) return; // don't hijack a text selection
 	// a picture opens its line's actions too, as on a note and in the feed
-	if (!e.target.closest("[data-user]") && !e.target.closest(".mediaPreview")) return;
+	if (!e.target.closest("[data-user], .mediaPreview, .ts")) return;
 	const m = liveMsgFromEvent(e);
-	if (m && !m.system) openLiveActionPopup(m);
+	// the feed's three taps: the timestamp, the person, and anything else is the words
+	const part = e.target.closest(".ts") ? "time" : e.target.closest("[data-name-tap], .user, .tag, .bracket, .avatarInline") ? "name" : "msg";
+	if (m && !m.system) openLiveActionPopup(m, part);
 });
 liveReplyCancel.addEventListener("click", cancelLiveReply);
 for (const b of document.querySelectorAll("[data-live-tab]")) {
