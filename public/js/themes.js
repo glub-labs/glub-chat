@@ -149,7 +149,6 @@ export const THEMES = [
 		// dune part two, giedi prime: the black sun's infrared monochrome - a
 		// world with no color at all. everyone is a shade of gray; you burn white.
 		name: "giedi-prime",
-		patron: true,
 		// No hue, and that is the point - the black sun scenes have no colour in them
 		// at all, so widening a band here would be a different film. The variety has
 		// to be LIGHT, which is exactly what the infrared photography does with it:
