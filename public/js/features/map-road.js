@@ -14,11 +14,19 @@
 // Lengths are in camera heights above the road; the screen's are in parts of its height.
 
 const LAND_MS = 6500; // down onto the road
-const CRUISE_MS = 2500;
-const RUSH_MS = 19_000;
-const TOP_MS = 3500;
+const CRUISE_MS = 165_000; // most of it: an easy, middling speed
+const PICKUP_MS = 26_000; // ...of that, getting up to it
+const RUSH_MS = 24_000;
+const TOP_MS = 5000;
 const CLIMB_MS = 7500;
-export const ROAD_MS = LAND_MS + CRUISE_MS + RUSH_MS + TOP_MS + CLIMB_MS;
+const RUSH_AT = LAND_MS + CRUISE_MS;
+const CLIMB_AT = RUSH_AT + RUSH_MS + TOP_MS;
+export const ROAD_MS = CLIMB_AT + CLIMB_MS;
+
+// how far up the exponent from V0 to V1 it cruises, and how much that breathes
+const CRUISE = 0.25;
+const SWELL = 0.045;
+const SWELL_MS = 38_000;
 
 const V0 = 3; // a second
 const V1 = 700;
@@ -82,12 +90,20 @@ export function createMapRoad({ stage, map, colors }) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	}
 
-	// where everything is at `t`
-	function at(t) {
-		const rush = clamp((t - LAND_MS - CRUISE_MS) / RUSH_MS);
-		const fast = rush < 1 ? mix(rush, smooth(rush), 0.6) : 1; // straight, with its ends eased: an even climb of the exponent
+	// how far up the exponent, over the cruise
+	function cruising(t) {
+		const on = Math.max(0, t - LAND_MS * 0.6);
+		const swell = Math.sin((on / SWELL_MS) * Math.PI * 2) * smooth(on / PICKUP_MS) * SWELL;
+		return CRUISE * smooth(on / PICKUP_MS) + swell;
+	}
+
+	// where everything is at `t`; `from` is how fast it was going when the rush began
+	function at(t, from) {
+		const rush = clamp((t - RUSH_AT) / RUSH_MS);
+		// mostly straight, with its ends eased: an even climb of the exponent
+		const fast = t < RUSH_AT ? cruising(t) : mix(from, 1, mix(rush, smooth(rush), 0.75));
 		const land = smooth(t / LAND_MS);
-		const climb = smooth((t - (ROAD_MS - CLIMB_MS)) / CLIMB_MS);
+		const climb = smooth((t - CLIMB_AT) / CLIMB_MS);
 		const up = 1 - land + climb;
 		return { t, fast, sun: { r: 0, y: 0 }, up, climb, land, v: mixLog(V0, V1, fast), high: mixLog(1, HIGH, up), horizon: mix(HORIZON, HORIZON_OFF, up) * H, lens: mix(...LENS, smooth(fast)) * H };
 	}
@@ -182,7 +198,9 @@ export function createMapRoad({ stage, map, colors }) {
 				const w = tall[k] * clamp(2 - z / (HILLS[k] * 4 * high)); // too fast or too far to make out: its average
 				sum += w ? mix(0.5, noise(i * 7 + (side > 0 ? 3 : 90) + k * 31, (dist + z) / HILLS[k]), w) : 0.5;
 			}
-			return room * clamp((sum / HILLS.length - 0.28) * 2.1, 0.06, 1.2);
+			// open country, then a canyon, then open again
+			const land = tall[2] < 0.01 ? 0.8 : mix(0.8, 0.25 + 1.35 * noise(side + 50, (dist + z) / 330), tall[2]);
+			return room * land * clamp((sum / HILLS.length - 0.28) * 2.1, 0.06, 1.2);
 		};
 		const cols = COLS.filter((x) => x < 30 || high > 1.6);
 		const far = 260 * high;
@@ -294,8 +312,9 @@ export function createMapRoad({ stage, map, colors }) {
 		ctx.globalAlpha = 1;
 	}
 
-	// resolves when the globe is home again
-	function drive() {
+	// Resolves when the globe is home again. `hurry()` turning true while it cruises is the
+	// foot going down early: somebody is waiting for the sky.
+	function drive(hurry = () => false) {
 		stage.querySelector(".mapSky").after(canvas);
 		const root = document.documentElement.classList;
 		root.add("mapRoadOn");
@@ -306,11 +325,16 @@ export function createMapRoad({ stage, map, colors }) {
 		return new Promise((done) => {
 			let t = 0;
 			let dist = 0;
+			let from = cruising(RUSH_AT);
 			let last = performance.now();
 			function frame(now) {
 				const dt = clamp(now - last, 0, 100); // a hiccup is a hiccup, not a leap
 				last = now;
 				t += dt;
+				if (t > LAND_MS && t < RUSH_AT && hurry()) {
+					from = cruising(t);
+					t = RUSH_AT;
+				}
 				if (t >= ROAD_MS) {
 					map().setCamera({ zoom: home.zoom });
 					for (const k of ["transform", "transformOrigin", "clipPath"]) globeCanvas.style[k] = "";
@@ -319,7 +343,7 @@ export function createMapRoad({ stage, map, colors }) {
 					return done();
 				}
 				fit();
-				const s = at(t);
+				const s = at(t, from);
 				dist += (s.v * dt) / 1000;
 				placeGlobe(s, home);
 				draw(s, dist, c, streaks);

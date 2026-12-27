@@ -260,7 +260,7 @@ export function startMapTour({ map, heard, clockAt, colors, listen }) {
 			demo(async () => ticker.say({ name: said[n % 5][0], text: said[n++ % 5][1] }));
 		}
 		if (["satellite", "star", "shower"].includes(MAP_ONLY_OPTS.demo)) return demo(sky[MAP_ONLY_OPTS.demo]);
-		if (MAP_ONLY_OPTS.demo === "road") return demo(road.drive);
+		if (MAP_ONLY_OPTS.demo === "road") return demo(() => road.drive());
 		sky.watchStars();
 		listen({
 			onZap,
@@ -279,7 +279,7 @@ export function startMapTour({ map, heard, clockAt, colors, listen }) {
 					satelliteAt = satelliteIn();
 				} else if (Date.now() > roadAt) {
 					sky.clearStars();
-					await road.drive();
+					await road.drive(() => queue.length > 0); // a zap puts its foot down
 					roadAt = roadIn();
 				} else await trip(pick());
 				if (!queue.length) await refresh();
