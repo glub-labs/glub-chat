@@ -12,6 +12,7 @@
 import { sha256 } from "https://esm.sh/@noble/hashes@2.0.1/sha2";
 import { t } from "../i18n/index.js";
 import { onSide } from "../core/side-bus.js";
+import { displayNameForPubkey } from "../core/names.js";
 import { entries } from "../core/state.js";
 import { identity, name } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
@@ -513,6 +514,11 @@ function seatHtml(g, seat, r, v, score, { mine, ink, top, turn, out }) {
 	);
 }
 
+// just the name, for the line between the hands: both players are there in full above and
+// below it, and it is the name that gives way when there is no room, not the news
+const shortWho = (pk, ink) =>
+	`<span class="t21Short" style="color:${ink}">@${escapeHtml(sideNames.get(pk) || displayNameForPubkey(pk))}</span>`;
+
 const nobody = { phase: "promise", hands: { x: [], o: [] }, stood: {}, bust: "", win: null };
 
 // which round is on the table: the last one stays until the next is dealt
@@ -567,7 +573,7 @@ function tableHtml(g) {
 	if (!seated(g)) note = t("game.t21_rules");
 	else if (v.phase === "done") {
 		const pk = v.win && pkOf(g, v.win);
-		note = !v.win ? t("game.t21_even") : pk === me() ? t("game.t21_you_took") : t("game.t21_took", { name: gameWhoHtml(pk) });
+		note = !v.win ? t("game.t21_even") : pk === me() ? t("game.t21_you_took") : t("game.t21_took", { name: shortWho(pk, ink[v.win]) });
 	}
 
 	let controls = "";

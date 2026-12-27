@@ -5213,15 +5213,19 @@ html.fxOff .c4Disc.c4Win {
 .t21Mid::before,
 .t21Mid::after {
 	content: "";
-	flex: 1;
+	flex: 1 0 10px;
 	height: 1px;
 	background: var(--chrome-border);
 }
 .t21Mid > span {
-	max-width: 80%;
+	display: flex;
+	min-width: 0;
+	white-space: pre;
+}
+.t21Short {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .t21Clock {
