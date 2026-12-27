@@ -629,3 +629,8 @@ html.desk[data-theme="fallout"] .deskTask.front .deskBadge {
 html.desk[data-theme="fallout"] .deskNote {
 	border-radius: 4px;
 }
+
+/* twenty-one: the red suits burn in the second phosphor */
+.t21Table {
+	--t21-red: var(--danger);
+}

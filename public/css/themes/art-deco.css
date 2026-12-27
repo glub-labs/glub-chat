@@ -203,3 +203,20 @@ html.desk[data-theme="art-deco"] .deskBar {
 html.desk[data-theme="art-deco"] .deskTask.front {
 	border-color: var(--accent);
 }
+
+/* twenty-one: the good deck. Ivory with a gold edge, and a fan of gold on navy behind */
+.t21Table {
+	--t21-paper: linear-gradient(160deg, #fbf3df, #ecdcb8);
+	--t21-pip: #171a33;
+	--t21-red: #a8213a;
+	--t21-edge: var(--ad-gold);
+	--t21-shine: 0 3px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 2px #fbf3df, inset 0 0 0 3px color-mix(in srgb, var(--ad-gold-lo) 55%, transparent);
+	--t21-back: repeating-conic-gradient(from -60deg at 50% 100%, var(--ad-gold-lo) 0 1.5deg, var(--ad-navy) 1.5deg 12deg);
+	--t21-felt: color-mix(in srgb, var(--ad-navy) 82%, transparent);
+	border-color: var(--ad-gold-lo);
+	border-radius: 4px;
+}
+.t21Rank {
+	font-family: var(--ad-deco);
+	text-shadow: none;
+}

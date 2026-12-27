@@ -567,3 +567,11 @@ html.desk[data-theme="her-light"] .deskNote {
 html.desk[data-theme="her-light"] #mapCanvas {
 	border-radius: 10px;
 }
+
+/* twenty-one: paper on a lit table, so shade instead of glow */
+.t21Table {
+	--t21-paper: color-mix(in srgb, #fff 72%, var(--bg));
+	--t21-red: var(--accent);
+	--t21-edge: color-mix(in srgb, currentColor 34%, transparent);
+	--t21-shine: 0 2px 6px color-mix(in srgb, var(--fg) 18%, transparent);
+}

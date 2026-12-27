@@ -1198,6 +1198,7 @@ export default {
 		format: "style your own line",
 		flair: "line effect (blank = list)",
 		poll: "ask the channel a question",
+		21: "play twenty-one with somebody (@name, or blank for whoever comes)",
 		love: "compatibility of two users",
 		client: "your client tag (blank = show)",
 		profile: "a card by npub (blank = you)",
@@ -1248,15 +1249,35 @@ export default {
 		// the two games that have no board head of their own still need a name for
 		// the games panel, and it may as well come from the same place as the others
 		sudoku: "sudoku",
+		t21: "21",
 		// one line each for the games panel: what the game IS, in the terms of the
 		// game, and who plays it. Not what the command takes - the panel starts an
 		// open seat and the command list already documents "@name to challenge".
 		blurb_ttt: "three in a row. two players.",
 		blurb_c4: "drop discs, four in a line. two players.",
 		blurb_db: "close more boxes than they do. two players.",
+		blurb_t21: "closest to 21 without going over. two players, best of five.",
 		blurb_sudoku: "one grid, filled in by the whole channel.",
 		// dots and boxes only: how its board is played, shown until you pick a dot
 		db_hint: "tap two dots",
+		// twenty-one only
+		t21_open: "waiting for somebody to sit down",
+		t21_waiting: "waiting for {name} to sit down",
+		t21_asking: "sitting down...",
+		t21_nohost: "nobody answered at that table",
+		t21_sit: "sit down",
+		t21_hit: "hit",
+		t21_stand: "stand",
+		t21_stands: "stands",
+		t21_bust: "bust",
+		t21_dealing: "dealing",
+		t21_rules: "best of five",
+		t21_round: "round {n}",
+		t21_took: "{name} takes the round",
+		t21_you_took: "you take the round",
+		t21_even: "even, nobody scores",
+		t21_left: "{name} left the table",
+		t21_empty: "everybody left",
 		you: "you",
 		seat_open: "open seat",
 		// One shape for every state of every game, so a board in a busy global view

@@ -111,7 +111,7 @@ export function wireGames(app) {
 // screen forever would be worse than one that quietly ends.
 const GAME_TTL_MS = 8 * 60 * 1000;
 const GAME_MAX = 6; // a memory bound; the oldest board goes when a newer one arrives
-const SIDE_NAME_MAX = 24; // a handle declared in a side-channel envelope
+export const SIDE_NAME_MAX = 24; // a handle declared in a side-channel envelope
 const games = new Map(); // "type:id" -> { type, g, b, x, o, scope, entry }
 const gameKinds = new Map(); // side-channel type -> kind
 
@@ -124,13 +124,13 @@ const gameKinds = new Map(); // side-channel type -> kind
 // sender's handle, the same way a chat event carries one: self-declared, clipped, and
 // no more trustworthy than any other name in this protocol - which is the point,
 // because it is the same trust the rest of the client already extends.
-const sideNames = new Map(); // pubkey -> handle, learned from any side-channel envelope they sent
+export const sideNames = new Map(); // pubkey -> handle, learned from any side-channel envelope they sent
 
 // short, unguessable enough that two games started in the same second in the same
 // channel do not collide. Not a secret: it names a game, it does not protect one.
 // Lives here rather than in a rules module because an id is a property of a SESSION,
 // and the rules modules deliberately know nothing about sessions.
-function newGameId() {
+export function newGameId() {
 	const bytes = new Uint8Array(4);
 	if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
 	else for (let i = 0; i < bytes.length; i++) bytes[i] = (Math.random() * 256) | 0;
@@ -141,7 +141,7 @@ function newGameId() {
 // it is being played in, not into whatever room the reader has since wandered off to
 // - otherwise moving in a game you started in one channel would broadcast into
 // another.
-function gameScopeTo(scope) {
+export function gameScopeTo(scope) {
 	if (!scope) return null;
 	if (scope.guild) return { guild: scope.guild };
 	if (scope.dm) return { dm: scope.dm };
@@ -161,7 +161,7 @@ function gameScopeTo(scope) {
 // an error, so a bare "@bob" that matches both is refused rather than guessed at -
 // picking one at random would tie the game to the wrong person half the time, and the
 // invitation is the one thing here that cannot be taken back.
-function gameResolveOpponent(raw) {
+export function gameResolveOpponent(raw) {
 	const arg = String(raw || "").trim().replace(/^@/, "");
 	if (!arg) return { error: "usage" };
 	const m = arg.match(/^(.*?)(?:#([0-9a-f]{4}))?$/i);
@@ -215,7 +215,7 @@ function gameMyMark(game) {
 // one person who does not need the help. The actionable half - "you to play" - is
 // answering a question the reader is asking about themselves, and a handle there just
 // makes them match it against their own.
-function gameWhoHtml(pk, { self = false } = {}) {
+export function gameWhoHtml(pk, { self = false } = {}) {
 	if (self && pk && pk === String(identity.pk || "").toLowerCase()) return escapeHtml(t("game.you"));
 	// what they called themselves in the game first, then whatever they have said in
 	// chat, then anon
@@ -274,7 +274,7 @@ function gameHeadHtml(kind, game) {
 // distinguish two players, but the color is still doing work underneath it: the rim
 // around the picture, the swatches in the dots score, and the disc itself for the
 // whole time an image has not loaded or never will.
-function gameColors(game) {
+export function gameColors(game) {
 	const x = pubkeyRgb(game.x);
 	const o = game.o ? pubkeyRgb(game.o) : null;
 	const rgb = (c) => `rgb(${c.r}, ${c.g}, ${c.b})`;

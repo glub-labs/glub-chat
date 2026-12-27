@@ -170,3 +170,20 @@ html.desk[data-theme="bitchat"] .deskTask.open::after {
 html.desk[data-theme="bitchat"] .deskBadge:not([hidden]) {
 	margin-left: 1ch;
 }
+
+/* twenty-one: cards as a terminal would print them. No light, no curves, and a back that
+   is only a field of slashes */
+.t21Table {
+	--t21-paper: transparent;
+	--t21-red: var(--danger);
+	--t21-edge: currentColor;
+	--t21-r: 0;
+	--t21-shine: none;
+	--t21-back: repeating-linear-gradient(-55deg, color-mix(in srgb, var(--accent) 40%, transparent) 0 1px, transparent 1px 6px);
+	--t21-felt: none;
+	border: 0;
+	padding: 4px 0;
+}
+.t21Btn {
+	border-radius: 0;
+}

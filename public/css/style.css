@@ -5051,6 +5051,305 @@ html.fxOff .c4Disc.c4Win {
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 
+/* --- twenty-one -------------------------------------------------------------------
+   A table for two in the log: their hand at the top, yours at the bottom, the round
+   between them. Everything has its height from the start, because the table is redrawn
+   where it stands as cards arrive and the log must not jump each time.
+
+   Cards are drawn in the theme's own colours - outlined and lit from inside, the red
+   suits in the accent - and a theme that wants paper instead sets the --t21 variables
+   (see css/themes). `--ink` is the player's own colour, `--heat` how near 21 a hand is. */
+.t21Table {
+	--t21-c: clamp(50px, 15vw, 62px);
+	--t21-paper: color-mix(in srgb, var(--accent) 7%, var(--bg));
+	--t21-pip: var(--fg);
+	--t21-red: var(--accent);
+	--t21-edge: color-mix(in srgb, currentColor 60%, transparent);
+	--t21-r: 6px;
+	--t21-shine: 0 0 10px color-mix(in srgb, currentColor 28%, transparent), inset 0 0 12px color-mix(in srgb, currentColor 12%, transparent);
+	--t21-back: repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 1px, transparent 1px 7px),
+		repeating-linear-gradient(-45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 1px, transparent 1px 7px), var(--bg);
+	--t21-felt: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 72%);
+	display: block;
+	box-sizing: border-box;
+	width: min(100%, 390px);
+	margin-top: 6px;
+	padding: 10px 12px 12px;
+	border: 1px solid var(--chrome-border);
+	border-radius: 10px;
+	background: var(--t21-felt);
+	overflow-x: clip; /* cards come in from the side */
+	line-height: 1.2;
+	white-space: normal;
+}
+.t21Seat {
+	display: block;
+}
+.t21Who {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 26px;
+	min-width: 0;
+}
+.t21Name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.t21Name,
+.t21Name * {
+	color: var(--ink);
+}
+.t21Pips {
+	flex: none;
+	display: inline-flex;
+	gap: 4px;
+}
+.t21Pips i {
+	box-sizing: border-box;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	border: 1px solid var(--ink);
+	opacity: 0.5;
+}
+.t21Pips i.on {
+	background: var(--ink);
+	box-shadow: 0 0 6px var(--ink);
+	opacity: 1;
+}
+.t21Did {
+	flex: none;
+	font-size: 0.8em;
+	color: var(--muted);
+}
+.t21Did.t21Over {
+	color: var(--danger);
+}
+/* the total burns hotter the nearer it is to 21 */
+.t21Sum {
+	flex: none;
+	margin-left: auto;
+	font-size: 1.35em;
+	font-weight: var(--font-bold-weight);
+	font-variant-numeric: tabular-nums;
+	color: color-mix(in srgb, var(--accent) calc(var(--heat) * 100%), var(--muted));
+	text-shadow: 0 0 calc(var(--heat) * 14px) color-mix(in srgb, var(--accent) calc(var(--heat) * 80%), transparent);
+}
+
+.t21Hand {
+	display: flex;
+	height: calc(var(--t21-c) * 1.42);
+	padding: 4px 0;
+	perspective: 700px;
+}
+.t21Card {
+	position: relative;
+	flex: none;
+	box-sizing: border-box;
+	width: var(--t21-c);
+	height: 100%;
+	border: 1.5px solid var(--t21-edge);
+	border-radius: var(--t21-r);
+	background: var(--t21-paper);
+	color: var(--t21-pip);
+	box-shadow: var(--t21-shine);
+}
+/* side by side while they fit, sliding over each other when they do not */
+.t21Card + .t21Card {
+	margin-left: min(8px, calc((100% - var(--n) * var(--t21-c)) / (var(--n) - 1)));
+}
+.t21Card.t21Red {
+	color: var(--t21-red);
+}
+.t21Rank {
+	position: absolute;
+	left: 5px;
+	top: 4px;
+	font-size: calc(var(--t21-c) * 0.32);
+	font-weight: var(--font-bold-weight);
+	line-height: 1;
+	letter-spacing: -0.06em;
+}
+.t21Suit {
+	position: absolute;
+	right: 14%;
+	bottom: 9%;
+	width: 50%;
+	line-height: 0;
+}
+.t21Suit svg {
+	width: 100%;
+	fill: currentColor;
+}
+.t21Card.t21Back {
+	color: var(--accent);
+	background: var(--t21-back);
+	background-clip: padding-box;
+}
+/* yours alone until the end: the others see its back */
+.t21Card.t21Peek {
+	border-style: dashed;
+}
+.t21Card.t21Peek::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: var(--t21-back);
+	opacity: 0.28;
+}
+
+.t21Mid {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 30px;
+	font-size: 0.86em;
+	color: var(--muted);
+}
+.t21Mid::before,
+.t21Mid::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background: var(--chrome-border);
+}
+.t21Mid > span {
+	max-width: 80%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.t21Clock {
+	display: block;
+	height: 2px;
+	margin: 8px 0 0;
+	overflow: hidden;
+	background: var(--chrome-border);
+}
+.t21Clock > span {
+	display: block;
+	height: 100%;
+	transform-origin: 0 50%;
+	animation: t21Clock linear both;
+}
+.t21Keys {
+	display: flex;
+	gap: 10px;
+	margin-top: 10px;
+}
+.t21Btn {
+	flex: 1;
+	font: inherit;
+	font-weight: var(--font-mid-weight);
+	min-height: 44px;
+	border: 1px solid var(--chrome-border-strong);
+	border-radius: 8px;
+	background: transparent;
+	color: var(--fg);
+	cursor: pointer;
+}
+.t21Btn.t21-hit,
+.t21Btn.t21-sit {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	color: var(--accent);
+}
+.t21Btn:not(:disabled):hover,
+.t21Btn:not(:disabled):focus-visible {
+	background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.t21Btn:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+/* whose turn, 21, over, and who took it */
+.t21Turn .t21Card {
+	border-color: color-mix(in srgb, currentColor 90%, transparent);
+}
+.t21Full .t21Card,
+.t21Won .t21Card {
+	box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 0 14px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.t21Full .t21Card {
+	animation: t21Lit 1.2s ease-in-out 3;
+}
+.t21Bust .t21Card {
+	opacity: 0.55;
+	animation: t21Glitch 0.5s steps(2, jump-none) 0.42s 1 both;
+}
+.t21Bust .t21Sum {
+	color: var(--danger);
+	text-shadow: none;
+}
+.t21Out {
+	opacity: 0.4;
+}
+.t21Card.t21Deal {
+	animation: t21Deal 420ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.t21Card.t21Flip {
+	animation: t21Flip 420ms ease-out both;
+}
+
+@keyframes t21Deal {
+	from {
+		opacity: 0;
+		transform: translate(140px, -46px) rotate(16deg) scale(0.9);
+	}
+}
+@keyframes t21Flip {
+	from {
+		transform: rotateY(-88deg);
+		filter: brightness(2.2);
+	}
+}
+@keyframes t21Clock {
+	to {
+		transform: scaleX(0);
+	}
+}
+@keyframes t21Lit {
+	50% {
+		box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 90%, transparent), inset 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent);
+	}
+}
+@keyframes t21Glitch {
+	0% {
+		opacity: 1;
+		transform: none;
+	}
+	25% {
+		transform: translate(-5px, 2px) skewX(9deg);
+		clip-path: inset(0 0 45% 0);
+	}
+	50% {
+		transform: translate(6px, -2px) skewX(-12deg);
+		clip-path: inset(38% 0 12% 0);
+	}
+	75% {
+		transform: translate(-3px, 1px) skewX(5deg);
+		clip-path: inset(12% 0 0 0);
+	}
+	100% {
+		opacity: 0.55;
+		transform: none;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.t21Table .t21Card {
+		animation: none;
+	}
+}
+html.fxOff .t21Table .t21Card {
+	animation: none;
+}
+
 /* --- dots and boxes -----------------------------------------------------------
    A 9x9 grid whose tracks alternate: dots get a small track, the gaps between them
    get a large one. So a cell's role follows from its row/column parity and the
@@ -7472,6 +7771,38 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 
 .gameIcon-db .gi-on {
 	background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* twenty-one: a card face down and one face up, the second over the first */
+.gameIcon-t21 {
+	position: relative;
+	display: block;
+}
+
+.gameIcon-t21 i {
+	position: absolute;
+	box-sizing: border-box;
+	width: 21px;
+	height: 30px;
+	left: 1px;
+	top: 1px;
+	border: 1px solid var(--accent);
+	border-radius: 3px;
+	background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 1px, transparent 1px 4px);
+	transform: rotate(-9deg);
+}
+
+.gameIcon-t21 i.gi-face {
+	left: 15px;
+	top: 6px;
+	background: var(--chrome-bg);
+	transform: rotate(7deg);
+}
+
+.gameIcon-t21 i.gi-face::after {
+	content: "A";
+	color: var(--accent);
+	font-size: 12px;
 }
 
 /* sudoku: digits in a ruled grid. The full border is what tells it apart from
