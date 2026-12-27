@@ -8593,6 +8593,7 @@ function restoreNotesScroll(place, leavingRootId) {
 		const row = leavingRootId ? notesList.querySelector(`.noteItem[data-note-id="${CSS.escape(leavingRootId)}"]`) : null;
 		if (row) row.scrollIntoView({ block: "center" });
 		else notesList.scrollTop = place.scroll || 0;
+		notesListMoved();
 	});
 }
 
@@ -9395,31 +9396,55 @@ notesSearchClear.addEventListener("click", () => {
 // tuck on the way down, back on the way up. Only a scroll the reader made counts:
 // the list also moves itself (new notes arriving, the anchor being restored), and
 // that must not make the box blink in and out.
+//
+// Judged by how far it has gone since it last turned, not by one event's step: a slow
+// drag moves a pixel or two at a time and still means what it says. And a scroll goes on
+// being the reader's for as long as it coasts, however long ago the finger left.
+const SEARCH_SHOW_PX = 6;
+const SEARCH_TUCK_PX = 12;
+const USER_SCROLL_MS = 500;
 let notesSearchLastTop = 0;
+let notesSearchRun = 0; // px since the last change of direction, down is positive
 let notesUserScrollAt = 0;
-for (const ev of ["wheel", "touchmove", "keydown"]) notesList.addEventListener(ev, () => (notesUserScrollAt = Date.now()), { passive: true });
+for (const ev of ["wheel", "touchmove", "keydown", "mousedown"]) notesList.addEventListener(ev, () => (notesUserScrollAt = Date.now()), { passive: true });
+// the list moved itself: start measuring from where it is now
+function notesListMoved() {
+	notesSearchLastTop = notesList.scrollTop;
+}
 notesList.addEventListener(
 	"scroll",
 	() => {
-		const top = notesList.scrollTop;
+		// inside the real range: iOS reports the bounce past either end, and springing back
+		// from the bottom is not scrolling up
+		const top = Math.max(0, Math.min(notesList.scrollTop, notesList.scrollHeight - notesList.clientHeight));
 		const d = top - notesSearchLastTop;
 		notesSearchLastTop = top;
 		if (notesSearch.hidden) return;
-		if (top <= 8) return void notesSearch.classList.remove("tucked");
-		if (Date.now() - notesUserScrollAt > 500) return;
-		if (d > 4 && document.activeElement !== notesSearchInput) notesSearch.classList.add("tucked");
-		else if (d < -4) notesSearch.classList.remove("tucked");
+		if (top <= 8) {
+			notesSearchRun = 0;
+			return void notesSearch.classList.remove("tucked");
+		}
+		const now = Date.now();
+		if (now - notesUserScrollAt > USER_SCROLL_MS) return void (notesSearchRun = 0);
+		notesUserScrollAt = now;
+		if (!d) return;
+		notesSearchRun = Math.sign(d) === Math.sign(notesSearchRun) ? notesSearchRun + d : d;
+		if (notesSearchRun <= -SEARCH_SHOW_PX) notesSearch.classList.remove("tucked");
+		else if (notesSearchRun >= SEARCH_TUCK_PX && document.activeElement !== notesSearchInput) notesSearch.classList.add("tucked");
 	},
 	{ passive: true },
 );
 
-// Tapping the bare header brings a tucked search box back, so you don't have to scroll
-// up to reach it. Only the empty space: the title (opens the map) and the buttons keep
-// their own jobs. The user-scroll stamp is cleared so a fling still coasting downward
-// does not tuck it straight away again.
-notesGate.querySelector(".usersHeader").addEventListener("click", (e) => {
-	if (e.target.closest("#notesTitle, .usersExit")) return;
+// Tapping the bare space above the list brings a tucked search box back, so you don't
+// have to scroll up to reach it: the header, and the row the following / explore switch
+// stands on. Only the empty space: the title (opens the map) and the buttons keep their
+// own jobs. The user-scroll stamp is cleared so a fling still coasting downward does not
+// tuck it straight away again.
+document.getElementById("notesPanel").addEventListener("click", (e) => {
 	if (notesSearch.hidden || !notesSearch.classList.contains("tucked")) return;
+	const inHeader = e.target.closest(".usersHeader") && !e.target.closest("#notesTitle, .usersExit");
+	const onRow = e.target === e.currentTarget && e.clientY < notesList.getBoundingClientRect().top;
+	if (!inHeader && !onRow) return;
 	notesUserScrollAt = 0;
 	notesSearch.classList.remove("tucked");
 });
@@ -9935,6 +9960,7 @@ function restoreNotesAnchor() {
 	// sub-pixel churn is not worth a write, for the reason above
 	if (Math.abs(drift) < 1) return;
 	notesList.scrollTop += drift;
+	notesListMoved();
 }
 
 function authorNotesFootHtml() {

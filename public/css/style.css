@@ -7746,20 +7746,24 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	margin-bottom: -16px;
 }
 
+/* the search box's own frame and glass: under the box it is the box's second row (see
+   below), and with the box tucked away it stands in its place */
 .feedNewBar {
 	position: absolute;
 	inset: 0 0 auto;
 	padding: 8px 12px;
-	border: 0;
-	background: var(--field-bg);
-	backdrop-filter: blur(8px);
-	-webkit-backdrop-filter: blur(8px);
+	border: 1px solid var(--chrome-border);
+	border-radius: 8px;
+	background: linear-gradient(var(--field-bg), var(--field-bg)), color-mix(in srgb, var(--bg) 90%, transparent);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
 	color: var(--geo);
 	font: inherit;
 	font-size: 0.9em;
 	font-weight: var(--font-bold-weight);
 	text-align: center;
 	cursor: pointer;
+	transition: top 0.18s ease;
 }
 
 .feedNewBar[hidden] {
@@ -7987,6 +7991,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
    resize the list in the middle of a scroll and shove everything being read with it. */
 #notesPanel {
 	--notes-search-h: calc(22px * var(--font-scale, 1) + 16px);
+	-webkit-tap-highlight-color: transparent; /* its bare space takes taps (the search box) */
 }
 .notesSearch {
 	display: flex;
@@ -8014,7 +8019,14 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	padding-top: calc(var(--notes-search-h) + 10px);
 }
 .notesSearch:not([hidden]):not(.tucked) + .feedNew .feedNewBar {
-	top: calc(var(--notes-search-h) + 6px);
+	top: var(--notes-search-h);
+	border-top: 0;
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+}
+.notesSearch:not(.tucked):has(+ .feedNew .feedNewBar:not([hidden])) {
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
 }
 .notesSearch.tucked {
 	transform: translateY(-60%);
