@@ -36,8 +36,8 @@ const UPDATE_MS = 10 * 60_000;
 // a satellite comes by this often, give or take, in place of a trip (see map-sky.js)
 const SATELLITE_MS = [30 * 60_000, 60 * 60_000];
 const satelliteIn = () => Date.now() + SATELLITE_MS[0] + Math.random() * (SATELLITE_MS[1] - SATELLITE_MS[0]);
-// ...and the highway about as rarely (see map-road.js)
-// TEMPORARY, to be watched on the stream: back to [40 * 60_000, 75 * 60_000] after
+// The highway (see map-road.js) is no rare sight but half of what the stream is: about as
+// long on the road as at the globe, a trip or so between drives. Meant to stay this often.
 const ROAD_EVERY_MS = [60_000, 120_000];
 const roadIn = () => Date.now() + ROAD_EVERY_MS[0] + Math.random() * (ROAD_EVERY_MS[1] - ROAD_EVERY_MS[0]);
 const ZAP_QUEUE = 12;
