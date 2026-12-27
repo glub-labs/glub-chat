@@ -370,7 +370,9 @@ import {
 import { closeSettingsChecked, loadedProfileContent, profileEditLoadedPk, syncProfileEditVisibility, wireProfileEdit } from "./features/profile-edit.js";
 import { noteReactedByMe, openNoteReactPicker, openReactPicker, reactOnNote, wireReactionPicker } from "./features/reaction-picker.js";
 import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
-import { twentyOneStart, twentyOneTap, wireTwentyOne } from "./features/twenty-one.js";
+import { duelStart, duelTap, isDuel, wireDuels } from "./features/duel.js";
+import "./features/twenty-one.js"; // a duel each, which sign themselves on
+import "./features/sea-battle.js";
 import { startMapTour } from "./features/map-tour.js";
 import { watchStreamHost } from "./features/stream-host.js";
 import {
@@ -409,7 +411,7 @@ wireGames({
 	sendSide,
 	sideTarget,
 });
-wireTwentyOne({ appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget });
+wireDuels({ appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom: () => autoScroll && scheduleStick() });
 wireWallet({ authorNotesRelays, guildSend, recheckNoteZaps, transmit });
 wireFeedLive({
 	authorNotesRelays,
@@ -12125,7 +12127,7 @@ function sideReactTag(d) {
 // absolute on/off with its own stamp, so a newer one for the same message and emoji
 // replaces an older one still going out; an edit is kept as sent.
 function sideTagFor(type, data) {
-	if (type === "t21") return `t21|${data.g}`; // says everything so far, so only the newest is worth re-sending
+	if (isDuel(type)) return `${type}|${data.g}`; // says everything so far, so only the newest is worth re-sending
 	return type === REACTION_TYPE ? sideReactTag(data) : "";
 }
 function queueSide(type, event, relays, data, sentNow) {
@@ -13754,7 +13756,7 @@ terminal.addEventListener("click", (e) => {
 	const move = e.target.closest("[data-game]");
 	if (move) {
 		e.stopPropagation();
-		if (move.getAttribute("data-game") === "t21") twentyOneTap(move.getAttribute("data-game-id"), move.getAttribute("data-game-at"));
+		if (isDuel(move.getAttribute("data-game"))) duelTap(move.getAttribute("data-game"), move.getAttribute("data-game-id"), move.getAttribute("data-game-at"));
 		else gamePlay(move.getAttribute("data-game"), move.getAttribute("data-game-id"), Number(move.getAttribute("data-game-at")));
 		return;
 	}
@@ -19416,7 +19418,8 @@ const GAMES = [
 	// the dots-and-boxes miniature is one box: dots at the corners, edges between
 	// them, and the middle filled to show what closing it gets you.
 	{ id: "db", start: () => gameStart("db", ""), name: "game.db", blurb: "game.blurb_db", icon: "db", cells: ["dot", "hbar", "dot", "vbar", "on", "vbar", "dot", "hbar", "dot"] },
-	{ id: "t21", start: () => twentyOneStart(), name: "game.t21", blurb: "game.blurb_t21", icon: "t21", cells: ["back", "face"] },
+	{ id: "t21", start: () => duelStart("t21"), name: "game.t21", blurb: "game.blurb_t21", icon: "t21", cells: ["back", "face"] },
+	{ id: "sea", start: () => duelStart("sea"), name: "game.sea", blurb: "game.blurb_sea", icon: "sea", cells: ["", "ring", "", "hull", "burn", "hull", "", "", "ring"] },
 	{ id: "sudoku", start: () => sudoStart(""), name: "game.sudoku", blurb: "game.blurb_sudoku", icon: "su", cells: ["5", "", "3", "", "7", "", "1", "", "9"] },
 ];
 
@@ -20556,7 +20559,13 @@ const COMMANDS = [
 		// for whoever comes
 		name: "21",
 		run(arg) {
-			twentyOneStart(String(arg || ""));
+			duelStart("t21", String(arg || ""));
+		},
+	},
+	{
+		name: "sea",
+		run(arg) {
+			duelStart("sea", String(arg || ""));
 		},
 	},
 	{

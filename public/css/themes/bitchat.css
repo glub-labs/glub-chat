@@ -184,6 +184,19 @@ html.desk[data-theme="bitchat"] .deskBadge:not([hidden]) {
 	border: 0;
 	padding: 4px 0;
 }
-.t21Btn {
+.duelBtn {
 	border-radius: 0;
+}
+
+/* sea battle: the same plain lines, and nothing turning */
+.seaTable {
+	border: 0;
+	padding: 4px 0;
+	background: none;
+}
+.seaGrid {
+	border-radius: 0;
+}
+.seaSweep {
+	display: none;
 }

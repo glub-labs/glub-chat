@@ -220,3 +220,10 @@ html.desk[data-theme="art-deco"] .deskTask.front {
 	font-family: var(--ad-deco);
 	text-shadow: none;
 }
+
+/* sea battle: on the same navy cloth as the cards, or the street shows through the water */
+.seaTable {
+	background: color-mix(in srgb, var(--ad-navy) 86%, transparent);
+	border-color: var(--ad-gold-lo);
+	border-radius: 4px;
+}
