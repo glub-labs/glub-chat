@@ -5805,6 +5805,419 @@ html.fxOff .duelDimming {
 	animation: none;
 }
 
+/* --- conquest ------------------------------------------------------------------
+   The same map twice: small, in a table in the log, and over the whole window to play
+   on. Land is its owner's color thinned into the background, with an edge of the full
+   color; nobody's land is gray. */
+.cqDefs {
+	position: absolute;
+	width: 0;
+	height: 0;
+}
+.cqTable {
+	position: relative;
+	display: block;
+	box-sizing: border-box;
+	width: min(100%, 460px);
+	margin: 6px 0;
+	padding: 0 10px 10px;
+	border: 1px solid var(--chrome-border);
+	border-radius: 8px;
+	overflow: hidden;
+	white-space: normal;
+}
+.cqTable.duelGo {
+	border-color: var(--accent);
+}
+.cqTable .cqMap {
+	margin: 0 -10px 10px;
+}
+.cqMap {
+	position: relative;
+	display: block;
+	aspect-ratio: 1000 / 612;
+	background: color-mix(in srgb, var(--accent) 4%, var(--bg));
+	border-bottom: 1px solid var(--chrome-border);
+}
+.cqMap svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.cqMap path {
+	vector-effect: non-scaling-stroke;
+}
+.cqGrid {
+	fill: none;
+	stroke: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.cqRoute {
+	fill: none;
+	stroke: var(--muted);
+	stroke-dasharray: 2 3;
+	opacity: 0.8;
+}
+.cqLand {
+	fill: color-mix(in srgb, var(--ink) 32%, var(--bg));
+	stroke: var(--ink);
+	stroke-width: 1.1px;
+	stroke-linejoin: round;
+}
+.cqInner {
+	fill: none;
+	stroke: color-mix(in srgb, var(--ink) 45%, var(--bg));
+	stroke-width: 0.5px;
+}
+.cqFree {
+	--ink: color-mix(in srgb, var(--muted) 75%, var(--bg));
+}
+.cqLand.cqFree {
+	fill: color-mix(in srgb, var(--muted) 26%, var(--bg));
+	stroke: color-mix(in srgb, var(--muted) 55%, var(--bg));
+}
+.cqLand.cqLit {
+	fill: color-mix(in srgb, var(--ink) 65%, var(--bg));
+	stroke-width: 2.4px;
+}
+.cqLand.cqAim {
+	stroke: var(--fg);
+	stroke-width: 1.8px;
+}
+.cqLand.cqAim use:first-child {
+	animation: cqAim 700ms ease-in-out infinite alternate;
+}
+@keyframes cqAim {
+	to {
+		fill: color-mix(in srgb, var(--ink) 60%, var(--bg));
+	}
+}
+.cqArrow {
+	fill: none;
+	stroke: var(--fg);
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-dasharray: 7 6;
+}
+.cqMarch {
+	animation: cqMarch 500ms linear infinite;
+}
+@keyframes cqMarch {
+	to {
+		stroke-dashoffset: -26;
+	}
+}
+.cqCount {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	box-sizing: border-box;
+	min-width: 17px;
+	padding: 2px 4px;
+	border: 1px solid var(--ink);
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--bg) 80%, transparent);
+	color: var(--fg);
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1;
+	text-align: center;
+	text-shadow: none;
+	pointer-events: none;
+}
+.cqTable .cqCount {
+	min-width: 14px;
+	padding: 1px 3px;
+	font-size: 9px;
+}
+.cqCount.cqFree {
+	color: var(--muted);
+}
+.cqCount.cqAdded {
+	background: var(--ink);
+	color: var(--bg);
+}
+.cqCount i {
+	display: none;
+	margin-right: 3px;
+	font-style: normal;
+}
+.cqPlayers {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+.cqPlayer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 6px 8px;
+	border: 1px solid var(--chrome-border);
+	border-left: 3px solid var(--ink);
+	border-radius: 4px;
+}
+.cqTurn {
+	border-color: var(--ink);
+	background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.cqGone {
+	opacity: 0.4;
+}
+.cqFlag,
+.cqPick,
+.cqCount i {
+	font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+	letter-spacing: 0;
+}
+.cqFlag {
+	flex: none;
+	width: 24px;
+	font-size: 20px;
+	line-height: 1;
+	text-align: center;
+	text-shadow: none;
+}
+.cqFlag i {
+	display: block;
+	width: 12px;
+	height: 12px;
+	margin: 0 auto;
+	border-radius: 50%;
+	background: var(--ink);
+}
+.cqWho {
+	display: grid;
+	min-width: 0;
+}
+.cqWho .duelShort {
+	font-weight: 700;
+	white-space: nowrap;
+}
+.cqWho small {
+	color: var(--muted);
+	font-size: 10.5px;
+	letter-spacing: -0.02em;
+	white-space: nowrap;
+}
+.cqTip {
+	display: block;
+	margin-top: 10px;
+	color: var(--muted);
+	font-size: 0.85em;
+}
+
+.gate.cqGate {
+	padding: 0;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	background: var(--bg);
+}
+.cqPanel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+	overflow-y: auto;
+	color: var(--fg);
+	font-size: 13px;
+	line-height: 1.4;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.cqHead {
+	display: flex;
+	flex: none;
+	align-items: baseline;
+	justify-content: space-between;
+	padding: 14px;
+	color: var(--accent);
+	font-size: 15px;
+}
+.cqHead small {
+	margin-left: 10px;
+	color: var(--muted);
+	font-size: 12px;
+}
+.cqSea {
+	position: relative;
+	flex: none;
+	container-type: inline-size;
+}
+.cqSea .cqMap {
+	border-top: 1px solid var(--chrome-border);
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+@container (min-width: 700px) {
+	.cqCount {
+		font-size: 14px;
+		padding: 3px 6px;
+	}
+	.cqCount i {
+		display: inline;
+	}
+}
+.cqSide {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	padding: 12px 14px 14px;
+}
+.cqSide .duelKeys {
+	margin-top: auto;
+}
+.cqSide .duelClock {
+	margin-top: 0;
+	height: 3px;
+}
+.cqInfo {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-height: 112px;
+	padding: 12px 0;
+}
+.cqInfo > span {
+	color: var(--muted);
+}
+.cqInfo > .cqConts {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 2px 16px;
+	margin-top: 4px;
+	font-size: 12px;
+}
+.cqConts > span {
+	display: flex;
+	justify-content: space-between;
+}
+.cqConts .cqHeld,
+.cqConts .cqHeld b {
+	color: var(--ink);
+}
+.cqFlags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.cqPick {
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: none;
+	color: var(--fg);
+	font-size: 22px;
+	line-height: 1;
+	cursor: pointer;
+}
+.cqPick.on {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.cqBattle {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 14px;
+}
+.cqArmy {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	padding: 8px 10px;
+	border: 1px solid var(--ink);
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.cqArmy strong {
+	color: var(--ink);
+	font-size: 24px;
+	line-height: 28px;
+}
+.cqArmy small {
+	grid-column: 1 / -1;
+	color: var(--fg);
+}
+.cqDice {
+	display: flex;
+	gap: 4px;
+	min-height: 28px;
+}
+.cqDie {
+	width: 26px;
+	height: 26px;
+	border-radius: 5px;
+	background: var(--ink, var(--accent));
+}
+.cqDie svg {
+	display: block;
+	fill: var(--bg);
+}
+.cqTumble .cqDie {
+	animation: cqTumble 420ms linear infinite;
+}
+.cqTumble .cqDie:nth-child(2) {
+	animation-delay: -140ms;
+}
+.cqTumble .cqDie:nth-child(3) {
+	animation-delay: -280ms;
+}
+@keyframes cqTumble {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.duelBtn.duel-join,
+.duelBtn.duel-start,
+.duelBtn.duel-view,
+.duelBtn.duel-claim,
+.duelBtn.duel-done,
+.duelBtn.duel-attack,
+.duelBtn.duel-go {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	color: var(--accent);
+}
+@media (max-width: 359px) {
+	.cqWho small {
+		white-space: normal;
+	}
+}
+/* wide: the map beside everything else */
+@media (min-width: 900px) and (orientation: landscape) {
+	.cqPanel {
+		display: grid;
+		grid-template: auto 1fr / minmax(0, 1fr) 390px;
+	}
+	.cqHead {
+		grid-column: 1 / -1;
+	}
+	.cqSea {
+		align-self: center;
+		justify-self: center;
+		width: min(100%, calc((var(--vvh, 100dvh) - 60px) * 1.634));
+	}
+	.cqSide {
+		align-self: stretch;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.cqMarch,
+	.cqLand.cqAim use:first-child,
+	.cqTumble .cqDie {
+		animation: none;
+	}
+}
+html.fxOff .cqMarch,
+html.fxOff .cqLand.cqAim use:first-child,
+html.fxOff .cqTumble .cqDie {
+	animation: none;
+}
+
 /* --- dots and boxes -----------------------------------------------------------
    A 9x9 grid whose tracks alternate: dots get a small track, the gaps between them
    get a large one. So a cell's role follows from its row/column parity and the

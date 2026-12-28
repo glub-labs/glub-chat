@@ -163,3 +163,23 @@ export function nudgeAway(rgb, from) {
 	}
 	return rgb; // nothing separated it; leave it be rather than return a lie
 }
+
+// The same against several others at once, and further apart: for whole areas of color side
+// by side, where the palette's own steps are too fine to tell. The nearest hue that will do,
+// or whichever comes closest to it.
+const AREA_MIN_DISTANCE = 230;
+export function standApart(rgb, others) {
+	const gap = (c) => Math.min(...others.map((x) => rgbDistance(c, x)));
+	if (!others.length || gap(rgb) >= AREA_MIN_DISTANCE) return rgb;
+	const { h, s, v } = rgbToHsb(rgb);
+	const sat = Math.max(s, 0.55);
+	let best = rgb;
+	for (let i = 1; i <= 15; i++) {
+		for (const turn of [i, 30 - i]) {
+			const c = hsbToRgb((h + turn * COLOR_NUDGE_STEP) % 1, sat, v);
+			if (gap(c) >= AREA_MIN_DISTANCE) return c;
+			if (gap(c) > gap(best)) best = c;
+		}
+	}
+	return best;
+}

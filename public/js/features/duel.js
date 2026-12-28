@@ -39,7 +39,7 @@ import { gameSoundOn, gameSoundWanted, playGameSound, setGameSound, wakeGameSoun
 import { SIDE_NAME_MAX, gameResolveOpponent, gameScopeTo, gameWhoHtml, newGameId, sideNames } from "./games.js";
 
 // The app's own functions this calls. app.js hands them over before anything here runs.
-let appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom;
+export let appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom;
 export function wireDuels(app) {
 	({ appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom } = app);
 }
@@ -47,20 +47,20 @@ export function wireDuels(app) {
 const utf8 = new TextEncoder();
 export const sha = (s) => Array.from(sha256(utf8.encode(s)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-const TABLE_TTL_MS = 8 * 60_000; // as long as any board stays (see games.js)
+export const TABLE_TTL_MS = 8 * 60_000; // as long as any board stays (see games.js)
 const REDRAW_MS = 4 * 60_000; // ...so a long game is put up again before that
 const TABLES_MAX = 4; // of each game
 export const TURN_MS = 90_000; // to act; then the seat is lost
 const GRACE_MS = 8000; // everybody else gives it this much longer, for a move on its way
-const SEND_GAP_MS = 700; // readers only take about one a second from anybody
-const REPEAT_MS = [2500, 5000, 10_000]; // said again while the other side stays quiet
-const ANSWER_MS = 20_000; // for the host to say yes to somebody sitting down
+export const SEND_GAP_MS = 700; // readers only take about one a second from anybody
+export const REPEAT_MS = [2500, 5000, 10_000]; // said again while the other side stays quiet
+export const ANSWER_MS = 20_000; // for the host to say yes to somebody sitting down
 
 const duels = new Map(); // type -> duel
 let ticker = 0;
 
 export const me = () => String(identity.pk || "").toLowerCase();
-const isKey = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+export const isKey = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 export const other = (seat) => (seat === "x" ? "o" : "x");
 export const pkOf = (g, seat) => (seat === "x" ? g.x : g.o);
 // the seat this client is playing. The seed is what says so: without it (another tab,
@@ -69,7 +69,7 @@ export const mySeat = (g) => (!g.seed ? "" : me() === g.x ? "x" : me() === g.o ?
 export const canSit = (g) => g.x !== me() && !mySeat(g) && !g.placing && (!g.o || g.o === me());
 
 // my own handle at the table, which nobody else is going to tell me
-const signIn = () => sideNames.set(me(), clipText(String(name || ""), SIDE_NAME_MAX));
+export const signIn = () => sideNames.set(me(), clipText(String(name || ""), SIDE_NAME_MAX));
 
 // just the name, for a line with little room: it is the name that gives way there, not
 // the news. The players are on the table in full anyway.
@@ -91,7 +91,7 @@ export function clockHtml(g, turn, ink) {
 
 const CALL_MS = 1700;
 const DIM_MS = 400;
-const BEAT_MS = 1400;
+export const BEAT_MS = 1400;
 
 // Told by a game's `changed` whenever it is somebody's turn; `turn` is empty while the
 // clients are busy, which does not count as it having gone. `wait`: seconds until whatever
@@ -131,7 +131,7 @@ export function dimmed(g, on) {
 	return { cls: on ? ` duelWait${style ? " duelDimming" : ""}` : "", style: style ? ` style="${style}"` : "" };
 }
 
-function soundButton(g) {
+export function soundButton(g) {
 	const on = gameSoundOn();
 	return (
 		`<button class="duelSound" type="button" data-game="${g.type}" data-game-id="${escapeHtml(g.g)}" data-game-at="sound" aria-pressed="${on}" aria-label="${t("game.duel_sound")}">` +
@@ -153,7 +153,7 @@ export function bannerHtml(g, { seat, over, winner, turn, ink, say = "", news })
 	);
 }
 
-function newSeed() {
+export function newSeed() {
 	return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -206,7 +206,7 @@ export function createDuel(kind) {
 		}
 		keep(g);
 		draw(g);
-		if (!ticker) ticker = setInterval(tick, 1000);
+		keepTime();
 	}
 
 	// --- sending ---------------------------------------------------------------------------
@@ -476,7 +476,7 @@ export function createDuel(kind) {
 		const at = standing(g, p);
 		// a game being watched is silent
 		if (at.seat && at.seated) kind.changed?.(g, p, at);
-		gameSoundWanted([...duels.values()].some((d) => d.playing()));
+		listenForTaps();
 		const full = html(g, p);
 		const over = isOver(g, p);
 		const brief = over ? "" : headHtml(g, p);
@@ -503,9 +503,17 @@ export function createDuel(kind) {
 
 	const playing = () => [...tables.values()].some((g) => mySeat(g) && seated(g) && !isOver(g, kind.look(g)));
 	const duel = { start, tap, settle, draw, second, playing };
-	duels.set(kind.type, duel);
+	addDuel(kind.type, duel);
 	return duel;
 }
+
+// A game that seats people its own way (conquest.js) signs itself on with the same four:
+// start(arg), tap(id, what), second() and playing().
+export const addDuel = (type, duel) => duels.set(type, duel);
+export function keepTime() {
+	if (!ticker) ticker = setInterval(tick, 1000);
+}
+export const listenForTaps = () => gameSoundWanted([...duels.values()].some((d) => d.playing()));
 
 function tick() {
 	const live = [...duels.values()].map((d) => d.second());

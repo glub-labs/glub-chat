@@ -186,6 +186,29 @@ export function soundDesk(ac) {
 			tone(t, 0.5, "sawtooth", 240, 62, 0.32);
 			hiss(t, 0.35, "bandpass", 1200, 250, 0.9);
 		},
+		// conquest: boots, dice in a cup, a land taken, an attack thrown back, bells for peace
+		march(t) {
+			for (let i = 0; i < 4; i++) hiss(t + i * 0.13, 0.07, "bandpass", 1900, 1200, i % 2 ? 0.7 : 1.1, { q: 1.2 });
+		},
+		dice(t) {
+			for (let i = 0; i < 9; i++) hiss(t + i * 0.055 + Math.random() * 0.03, 0.035, "bandpass", 2600 + Math.random() * 1800, 1800, 0.9, { q: 3 });
+			tone(t, 0.5, "sine", 95, 60, 0.7);
+		},
+		seize(t) {
+			tone(t, 0.45, "sine", 120, 50, 1);
+			hiss(t, 0.25, "lowpass", 1800, 200, 1);
+			for (const [at, f] of [[0.05, 392], [0.2, 587]]) tone(t + at, 0.4, "sawtooth", f, f, 0.16, 0.02);
+		},
+		repel(t) {
+			hiss(t, 0.3, "lowpass", 900, 140, 1.5);
+			tone(t, 0.35, "sine", 150, 48, 0.9);
+		},
+		peace(t) {
+			for (const [at, f] of [[0, 523], [0.35, 659], [0.7, 784]]) {
+				tone(t + at, 1.8, "sine", f, f, 0.4);
+				tone(t + at, 0.8, "sine", f * 2.76, f * 2.76, 0.08);
+			}
+		},
 		took: (t) => notes(t, [659, 988], 0.13, 0.25),
 		gave: (t) => notes(t, [392, 294], 0.17, 0.25),
 		even: (t) => notes(t, [440, 440], 0.17, 0.2),

@@ -373,6 +373,7 @@ import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, s
 import { duelStart, duelTap, isDuel, wireDuels } from "./features/duel.js";
 import "./features/twenty-one.js"; // a duel each, which sign themselves on
 import "./features/sea-battle.js";
+import { conquestIconSvg } from "./features/conquest.js";
 import { seaIconSvg } from "./features/sea-ships.js";
 import { startMapTour } from "./features/map-tour.js";
 import { watchStreamHost } from "./features/stream-host.js";
@@ -19423,6 +19424,7 @@ const GAMES = [
 	{ id: "db", start: () => gameStart("db", ""), name: "game.db", blurb: "game.blurb_db", icon: "db", cells: ["dot", "hbar", "dot", "vbar", "on", "vbar", "dot", "hbar", "dot"] },
 	{ id: "t21", start: () => duelStart("t21"), name: "game.t21", blurb: "game.blurb_t21", icon: "t21", cells: ["back", "face"] },
 	{ id: "sea", start: () => duelStart("sea"), name: "game.sea", blurb: "game.blurb_sea", icon: "sea", svg: seaIconSvg },
+	{ id: "cq", start: () => duelStart("cq"), name: "game.cq", blurb: "game.blurb_cq", icon: "sea", svg: conquestIconSvg },
 	{ id: "sudoku", start: () => sudoStart(""), name: "game.sudoku", blurb: "game.blurb_sudoku", icon: "su", cells: ["5", "", "3", "", "7", "", "1", "", "9"] },
 ];
 
@@ -20564,6 +20566,12 @@ const COMMANDS = [
 		name: "21",
 		run(arg) {
 			duelStart("t21", String(arg || ""));
+		},
+	},
+	{
+		name: "conquest",
+		run() {
+			duelStart("cq");
 		},
 	},
 	{

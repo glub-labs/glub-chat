@@ -13,7 +13,7 @@ import { clipText, escapeHtml } from "../core/text.js";
 import { entries, profileCache } from "../core/state.js";
 import { displayNameForPubkey } from "../core/names.js";
 import { isBlocked } from "../core/blocks.js";
-import { COLOR_MIN_DISTANCE, nudgeAway, rgbDistance } from "../core/colors.js";
+import { COLOR_MIN_DISTANCE, nudgeAway, rgbDistance, standApart } from "../core/colors.js";
 import {
 	POLL_MAX,
 	POLL_MAX_OPTIONS,
@@ -285,6 +285,20 @@ export function gameColors(game) {
 	// keep mine, move theirs; and if neither is mine, keep the host's
 	if (me === game.o) return { x: rgb(nudgeAway(x, o)), o: rgb(o) };
 	return { x: rgb(x), o: rgb(nudgeAway(o, x)) };
+}
+
+// The same for a game of more than two: everybody keeps their color except where it is too
+// close to somebody's before them, and the reader comes before everybody.
+export function playerColors(pks) {
+	const me = String(identity.pk || "").toLowerCase();
+	const taken = [];
+	const out = [];
+	for (const pk of [...pks].sort((a, b) => (b === me) - (a === me))) {
+		const c = standApart(pubkeyRgb(pk), taken);
+		taken.push(c);
+		out[pks.indexOf(pk)] = `rgb(${c.r}, ${c.g}, ${c.b})`;
+	}
+	return out;
 }
 
 // Is it my move? "?" is a seat-claim, which is only ever O's to make.
