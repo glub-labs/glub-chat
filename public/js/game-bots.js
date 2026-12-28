@@ -26,10 +26,11 @@ function best(list, worth) {
 }
 
 // --- tic-tac-toe -----------------------------------------------------------------------------
-// Never misses three in a row, its own or yours. For the rest it looks ahead, except when it
-// does not: played perfectly this game is always a draw.
+// Takes three in a row when it has it, and mostly sees yours coming. For the rest it looks
+// ahead only now and then: played perfectly this game is always a draw.
 
-const TTT_SLIPS = 0.35;
+const TTT_SLIPS = 0.7;
+const TTT_MISSES = 0.3; // of your two in a row
 
 const tttKnown = new Map(); // board -> what it is worth to x
 function tttWorth(b, mark) {
@@ -48,17 +49,18 @@ const tttOpen = (b) => [...b].flatMap((c, i) => (c === "." ? [i] : []));
 export function thinkTtt(b, mark, random = Math.random) {
 	const open = tttOpen(b);
 	const makes = (who) => open.find((i) => TTT.LINES.some((l) => l.includes(i) && l.every((x) => x === i || b[x] === who)));
-	const must = makes(mark) ?? makes(other(mark));
+	const must = makes(mark) ?? (random() < TTT_MISSES ? undefined : makes(other(mark)));
 	if (must !== undefined) return must;
 	if (random() < TTT_SLIPS) return one(open, random);
 	return one(best(open, (i) => tttWorth(TTT.place(b, i, mark), mark)), random);
 }
 
 // --- connect four -----------------------------------------------------------------------------
-// Looks a few discs ahead, some moves further than others, and past that counts the lines
+// Looks a disc ahead, except when it does not, and past that counts the lines
 // each side could still make.
 
-const C4_AHEAD = [1, 1, 2, 3, 4];
+const C4_AHEAD = [0, 0, 1, 1, 1, 1]; // at none it does not see what you are about to do
+const C4_BLUR = 34; // how far apart two moves can be and still look alike
 const C4_WORTH = [0, 1, 5, 22];
 const C4_ORDER = [3, 2, 4, 1, 5, 0, 6];
 const C4_THROUGH = Array.from({ length: C4.CELLS }, (_, i) => C4.LINES.filter((l) => l.includes(i)));
@@ -107,12 +109,16 @@ export function thinkC4(b, mark, random = Math.random) {
 	const ahead = one(C4_AHEAD, random);
 	const open = C4_ORDER.filter((c) => c4Row(cells, c) >= 0);
 	// each worked out in full, then blurred a little so that no two games go the same
-	return best(open, (c) => c4Drop(cells, c4Row(cells, c), mark, ahead, -Infinity, Infinity) + random() * 9)[0];
+	return best(open, (c) => c4Drop(cells, c4Row(cells, c), mark, ahead, -Infinity, Infinity) + random() * C4_BLUR)[0];
 }
 
 // --- dots and boxes ---------------------------------------------------------------------------
-// Takes what is there to be taken, gives nothing away while it can help it, and then gives
-// away as little as it can. It does not know the trick of leaving two boxes to gain a row.
+// Takes what is there to be taken and mostly gives nothing away while it can help it. Once
+// something has to go it does not always count what is the least. It does not know the trick
+// of leaving two boxes to gain a row.
+
+const DB_SLIPS = 0.2; // draws a line without looking
+const DB_GUESSES = 0.7; // gives away something, not the least
 
 function dbTaken(b, mark) {
 	// all that can be closed one after another from here
@@ -129,7 +135,10 @@ export function thinkDb(b, mark, random = Math.random) {
 	const boxes = (x) => DB.score(x)[mark];
 	const closing = best(open, (e) => boxes(DB.place(b, e, mark)));
 	if (boxes(DB.place(b, closing[0], mark)) > boxes(b)) return one(closing, random);
-	return one(best(open, (e) => -dbTaken(DB.place(b, e, mark), other(mark))), random);
+	if (random() < DB_SLIPS) return one(open, random);
+	const costs = (e) => dbTaken(DB.place(b, e, mark), other(mark));
+	const least = best(open, (e) => -costs(e));
+	return one(costs(least[0]) && random() < DB_GUESSES ? open : least, random);
 }
 
 // --- 21 ------------------------------------------------------------------------------------------
