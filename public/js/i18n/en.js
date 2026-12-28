@@ -1198,7 +1198,7 @@ export default {
 		format: "style your own line",
 		flair: "line effect (blank = list)",
 		poll: "ask the channel a question",
-		sea: "a sea battle with somebody (@name, or blank for whoever comes)",
+		battleship: "a game of battleship with somebody (@name, or blank for whoever comes)",
 		21: "play twenty-one with somebody (@name, or blank for whoever comes)",
 		love: "compatibility of two users",
 		client: "your client tag (blank = show)",
@@ -1251,7 +1251,7 @@ export default {
 		// the games panel, and it may as well come from the same place as the others
 		sudoku: "sudoku",
 		t21: "21",
-		sea: "sea battle",
+		sea: "battleship",
 		// one line each for the games panel: what the game IS, in the terms of the
 		// game, and who plays it. Not what the command takes - the panel starts an
 		// open seat and the command list already documents "@name to challenge".

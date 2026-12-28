@@ -373,6 +373,7 @@ import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, s
 import { duelStart, duelTap, isDuel, wireDuels } from "./features/duel.js";
 import "./features/twenty-one.js"; // a duel each, which sign themselves on
 import "./features/sea-battle.js";
+import { seaIconSvg } from "./features/sea-ships.js";
 import { startMapTour } from "./features/map-tour.js";
 import { watchStreamHost } from "./features/stream-host.js";
 import {
@@ -19421,11 +19422,12 @@ const GAMES = [
 	// them, and the middle filled to show what closing it gets you.
 	{ id: "db", start: () => gameStart("db", ""), name: "game.db", blurb: "game.blurb_db", icon: "db", cells: ["dot", "hbar", "dot", "vbar", "on", "vbar", "dot", "hbar", "dot"] },
 	{ id: "t21", start: () => duelStart("t21"), name: "game.t21", blurb: "game.blurb_t21", icon: "t21", cells: ["back", "face"] },
-	{ id: "sea", start: () => duelStart("sea"), name: "game.sea", blurb: "game.blurb_sea", icon: "sea", cells: ["", "ring", "", "hull", "burn", "hull", "", "", "ring"] },
+	{ id: "sea", start: () => duelStart("sea"), name: "game.sea", blurb: "game.blurb_sea", icon: "sea", svg: seaIconSvg },
 	{ id: "sudoku", start: () => sudoStart(""), name: "game.sudoku", blurb: "game.blurb_sudoku", icon: "su", cells: ["5", "", "3", "", "7", "", "1", "", "9"] },
 ];
 
 function gameIconHtml(g) {
+	if (g.svg) return `<span class="gameIcon gameIcon-${g.icon}" aria-hidden="true">${g.svg}</span>`;
 	// a cell's payload is either a glyph to print (one character: an X, a digit) or
 	// the name of a shape to draw (on/off/dot/hbar/vbar). One field carries both and
 	// the length tells them apart, which costs nothing until a shape gets a name one
@@ -20565,7 +20567,8 @@ const COMMANDS = [
 		},
 	},
 	{
-		name: "sea",
+		name: "battleship",
+		was: "sea", // what it was called at first; still works, not listed
 		run(arg) {
 			duelStart("sea", String(arg || ""));
 		},
@@ -21375,7 +21378,7 @@ function runCommand(raw) {
 	const text = raw.trim();
 	if (!text.startsWith("/")) return false;
 	const [word, ...rest] = text.slice(1).split(/\s+/);
-	const cmd = COMMANDS.find((c) => c.name === word.toLowerCase());
+	const cmd = COMMANDS.find((c) => [c.name, c.was].includes(word.toLowerCase()));
 	if (!cmd) {
 		if (!COMMAND_ATTEMPT_RE.test(text)) return false;
 		appendSystem(t("system.unknown_command", { name: clipText(word.toLowerCase(), 24) }));

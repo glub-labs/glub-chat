@@ -62,3 +62,17 @@ export function shipSvg(number, down) {
 		`</g></g></svg>`
 	);
 }
+
+// The game in the list of games: two of them on a corner of the board, each square on the
+// squares as in play, with a miss beside them. Drawn for forty pixels, so only what can
+// still be made out at that size.
+export const seaIconSvg =
+	`<svg viewBox="0 0 40 40" aria-hidden="true">` +
+	`<path class="icGrid" d="M13.500 .5V39.500M26.500 .5V39.500M.5 13.500H39.500M.5 26.500H39.500"/>` +
+	`<rect class="icFrame" x=".5" y=".5" width="39" height="39" rx="2"/>` +
+	`<path class="icHull" d="M7 2C9.300 5.200 11.200 9.500 11.200 14V26C11.200 30.500 9.300 34.800 7 38C4.700 34.800 2.800 30.500 2.800 26V14C2.800 9.500 4.700 5.200 7 2Z"/>` +
+	`<path class="icDeck" d="M4.800 16.500H9.200V23.500H4.800ZM5 10.500H9V13.500H5ZM5 26.500H9V29.500H5Z"/>` +
+	`<path class="icGuns" d="M6 10.500V7.500M8 10.500V7.500M6 29.500V32.500M8 29.500V32.500"/>` +
+	`<path class="icHull" d="M15.500 33.500C15.500 31.200 17.500 30 20 30H22.500V28H26.500V30H31C34 30 36 31.500 38 33.500C36 35.500 34 37 31 37H20C17.500 37 15.500 35.800 15.500 33.500Z"/>` +
+	`<circle class="icDeck" cx="33" cy="7" r="2"/>` +
+	`</svg>`;
