@@ -707,27 +707,50 @@ textarea {
 	text-shadow: var(--glow);
 	transform: translateY(-50%) scale(1.15);
 }
-/* the same mark for a mouse: at the corner of the message it points at */
-.translateMark {
+/* the mouse's versions of holding and swiping: at the corner of the message it points at */
+.hoverMarks {
 	position: fixed;
 	z-index: 1400;
+	display: flex;
+	overflow: hidden;
+	background: var(--chrome-bg);
+	border: 1px solid var(--chrome-border-strong);
+	border-radius: 6px;
+}
+.hoverMarks.after {
+	flex-direction: row-reverse;
+}
+.hoverMarks[hidden],
+.hoverMark[hidden] {
+	display: none;
+}
+.hoverMark {
+	display: flex;
+	align-items: center;
 	padding: 2px 7px;
+	border: 0;
+	background: none;
 	font: inherit;
 	font-size: calc(12px * var(--font-scale, 1));
 	font-weight: var(--font-bold-weight);
 	line-height: 1.4;
 	color: var(--muted);
-	background: var(--chrome-bg);
-	border: 1px solid var(--chrome-border-strong);
-	border-radius: 6px;
 	cursor: pointer;
 }
-.translateMark[hidden] {
-	display: none;
+.hoverMark svg {
+	display: block;
+	width: 1.35em;
+	height: 1.35em;
 }
-.translateMark:hover,
-.translateMark.on {
+.hoverMark:hover,
+.hoverMark.on {
 	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+	.quickReactBtn:hover {
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
 }
 
 .line {

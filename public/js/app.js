@@ -335,7 +335,7 @@ import {
 	watchTranslateLine,
 	wireTranslate,
 } from "./features/translate.js";
-import { wireTranslateHover } from "./features/translate-hover.js";
+import { wireHoverMarks } from "./features/hover-marks.js";
 import {
 	CENSOR_LOCAL_MAX,
 	addLocalCensor,
@@ -13863,7 +13863,7 @@ const SWIPE_LISTS = [
 	{
 		list: () => terminal,
 		row: "#terminal > .line:not(.system)",
-		markLast: true, // see translate-hover.js
+		markLast: true, // see hover-marks.js
 		act(row) {
 			const entry = entries.find((en) => en.el === row);
 			const content = entry && !entry.system ? String(entry.reply ? entry.reply.body : entry.text || "") : "";
@@ -13928,7 +13928,7 @@ const SWIPE_LISTS = [
 	{
 		list: () => liveChatList,
 		row: "[data-live-id]",
-		markLast: true, // see translate-hover.js
+		markLast: true, // see hover-marks.js
 		act(row) {
 			const m = liveChatMsgs.find((x) => x.id === row.getAttribute("data-live-id"));
 			const entry = m ? liveChatEntry(m) : null;
@@ -14209,7 +14209,11 @@ function onSwipeMove(e) {
 	s.armed = !!act && pull >= SWIPE_FIRE;
 }
 
-wireTranslateHover(SWIPE_LISTS); // ...and the mouse's version of the swipe right
+// ...and the mouse's version of the swipe right and the long press
+wireHoverMarks(SWIPE_LISTS, (target, row, x, y) => {
+	openQuickReact(target, x, y);
+	holdHighlight(row, target);
+});
 
 // the same gesture on every list; the click a swipe leaves behind is swallowed before
 // any row tap sees it
