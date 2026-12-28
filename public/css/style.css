@@ -14152,6 +14152,16 @@ b {
 }
 
 .liveMeta {
+	flex: 1 0 auto; /* the rest of the page, or more when there is more to say */
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* the tags and the address, down at the foot of the page when there is room to spare */
+.liveFoot {
+	margin-top: auto;
+	padding-top: 8px;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;

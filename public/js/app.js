@@ -18752,12 +18752,14 @@ function renderLiveDetail() {
 			.join("");
 		rows.push(`<div class="livePeople">${who}</div>`);
 	}
-	if (s.hashtags.length) rows.push(`<div class="liveTags">${s.hashtags.map((x) => escapeHtml("#" + x)).join(" ")}</div>`);
+	// the small print, at the foot of the page
+	const foot = [];
+	if (s.hashtags.length) foot.push(`<div class="liveTags">${s.hashtags.map((x) => escapeHtml("#" + x)).join(" ")}</div>`);
 	// Where it came from, and the address it lives at - the same instinct as the relay
 	// label on a chat message: a thing you are being shown should say where it is from.
-	rows.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span>${s.raw ? `<button type="button" class="liveHostBtn"${json}><code>${escapeHtml(s.address)}</code></button>` : `<code>${escapeHtml(s.address)}</code>`}</div>`);
+	foot.push(`<div class="liveRow liveFrom"><span>${escapeHtml(t("live.address"))}</span>${s.raw ? `<button type="button" class="liveHostBtn"${json}><code>${escapeHtml(s.address)}</code></button>` : `<code>${escapeHtml(s.address)}</code>`}</div>`);
 
-	liveMeta.innerHTML = `<h3 class="liveDetailTitle"${json}>${escapeHtml(s.title || t("live.untitled"))}</h3>${rows.join("")}`;
+	liveMeta.innerHTML = `<h3 class="liveDetailTitle"${json}>${escapeHtml(s.title || t("live.untitled"))}</h3>${rows.join("")}<div class="liveFoot">${foot.join("")}</div>`;
 	mountLiveStage(s, state);
 	syncLiveTabs();
 }
