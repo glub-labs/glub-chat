@@ -1656,7 +1656,7 @@ app.get("/api/history", (req, res, next) => {
 		limit: Number.isFinite(limit) ? limit : DEFAULT_LIMIT,
 	});
 	if (!geo) events = events.filter((ev) => !feedMode.isDropped(channelKeyOf(ev)));
-	res.json({ events });
+	res.json({ events, edits: store.editsOf(events) });
 });
 
 // The side channel's catch-up buffer (reactions and friends). These events are

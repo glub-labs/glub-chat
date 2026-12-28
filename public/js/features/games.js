@@ -3,7 +3,7 @@
 
 import { getGeohash, verifyEvent } from "../nostr/protocol.js";
 import { t } from "../i18n/index.js";
-import { SIDE_KIND, decodeSide, targetOf } from "../nostr/sidechannel.js";
+import { EDIT_TYPE, SIDE_KIND, decodeSide, targetOf } from "../nostr/sidechannel.js";
 import * as TTT from "../tictactoe.js";
 import * as C4 from "../connectfour.js";
 import * as DB from "../dotsboxes.js";
@@ -1489,13 +1489,16 @@ export function ingestSideEvent(ev, live = true) {
 	if (live && !isOwnEvent(ev) && !chatLimiter.allow("side:" + ev.pubkey.toLowerCase(), ev.content)) return;
 	const env = decodeSide(ev.content);
 	if (!env) return;
-	if (isOwnEvent(ev)) return; // already dispatched locally when we sent it
+	// Already dispatched locally when we sent it - except that an edit from before a reload
+	// was dispatched to a page that is gone. One that did stick is refused as a repeat.
+	const own = isOwnEvent(ev);
+	if (own && env.t !== EDIT_TYPE) return;
 	dispatchSide(env, {
 		pubkey: ev.pubkey,
 		id: ev.id,
 		createdAt: ev.created_at,
 		scope: { geo: getGeohash(ev) },
-		mine: false,
+		mine: own,
 		target: targetOf(ev),
 	});
 }

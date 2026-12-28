@@ -382,6 +382,14 @@ html[data-theme="bioluma"] #sendBtn:active {
 	transform: var(--lg-squish);
 	transition-duration: 0.08s;
 }
+/* editing (style.css): the capsule grows where it is, with the send key still in its corner */
+html[data-theme="bioluma"] #composerWrap.editing #inputbar {
+	flex-wrap: nowrap;
+}
+html[data-theme="bioluma"] #composerWrap.editing #chatInput {
+	flex: 1;
+	min-height: calc(4.65em + 16px);
+}
 /* --- bioluma, element 2: the "+" menu --------------------------------------
    A rounded slab of glass - denser than the controls', because
    a menu's words sit over the chat and have to read - with 44px rows in the system

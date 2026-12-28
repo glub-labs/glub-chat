@@ -1,3 +1,4 @@
+import { EDIT_TYPE, decodeEditData, decodeSide } from "../public/js/nostr/sidechannel.js";
 import { DatabaseSync } from "node:sqlite";
 
 // SQLite-backed event store for the (optional) history API. The chat buffer is
@@ -93,6 +94,20 @@ export function openStore(dbPath) {
 		CREATE INDEX IF NOT EXISTS idx_side_geo ON side (geohash, created_at DESC);
 		CREATE INDEX IF NOT EXISTS idx_side_time ON side (created_at DESC);
 
+		-- edits, kept for as long as the message each one rewrites. The side table lets
+		-- go of everything after a day, and a quiet channel's messages are kept far
+		-- longer than that: past it, an edited message went back to what it first said.
+		-- One row per message and signer, the newest: an edit is the whole new text.
+		-- Whether the signer wrote the message is asked when it is read and when it is
+		-- pruned, since an edit can get here before its message does.
+		CREATE TABLE IF NOT EXISTS edits (
+			target     TEXT NOT NULL,
+			pubkey     TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			json       TEXT NOT NULL,
+			PRIMARY KEY (target, pubkey)
+		);
+
 		-- who broadcast with !shout and when. Not content, and not a cache: this is
 		-- the ONLY thing standing between the free tier and an unlimited broadcast
 		-- channel, because a free shout is gated on counts over a rolling 24 hours
@@ -151,6 +166,23 @@ export function openStore(dbPath) {
 		`SELECT json FROM side WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`
 	);
 	const pruneSideStmt = db.prepare(`DELETE FROM side WHERE created_at < ?`);
+	const keepEditStmt = db.prepare(
+		`INSERT INTO edits (target, pubkey, created_at, json) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (target, pubkey) DO UPDATE SET created_at = excluded.created_at, json = excluded.json
+		 WHERE excluded.created_at > edits.created_at`
+	);
+	const editOfStmt = db.prepare(`SELECT json FROM edits WHERE target = ? AND pubkey = ?`);
+	const pruneEditsStmt = db.prepare(
+		`DELETE FROM edits WHERE created_at < ?
+		 AND NOT EXISTS (SELECT 1 FROM events WHERE events.id = edits.target AND events.pubkey = edits.pubkey)`
+	);
+	function keepEdit(ev) {
+		const env = decodeSide(ev.content);
+		const edit = env && env.t === EDIT_TYPE && decodeEditData(env.d);
+		if (edit) keepEditStmt.run(edit.id, ev.pubkey, ev.created_at, JSON.stringify(ev));
+	}
+	// the ones already here from before there was a table for them
+	for (const r of db.prepare(`SELECT json FROM side WHERE json LIKE '%edit%'`).all()) keepEdit(JSON.parse(r.json));
 
 	const insertStmt = db.prepare(
 		`INSERT OR IGNORE INTO events (id, pubkey, created_at, geohash, json, relay) VALUES (?, ?, ?, ?, ?, ?)`
@@ -380,6 +412,7 @@ export function openStore(dbPath) {
 		// store one; returns true if newly inserted (idempotent on id).
 		insertSide(ev, geohash) {
 			const info = insertSideStmt.run(ev.id, ev.pubkey, ev.created_at, String(geohash).toLowerCase(), JSON.stringify(ev));
+			if (info.changes > 0) keepEdit(ev);
 			return info.changes > 0;
 		},
 
@@ -399,10 +432,22 @@ export function openStore(dbPath) {
 			return rows.map((r) => JSON.parse(r.json));
 		},
 
+		// the edits that go with these messages, by the people who wrote them
+		editsOf(events) {
+			const out = [];
+			for (const ev of events) {
+				const r = editOfStmt.get(ev.id, ev.pubkey);
+				if (r) out.push(JSON.parse(r.json));
+			}
+			return out;
+		},
+
 		// drop anything past the catch-up window; called on the same sweep as the
 		// chat prune, since neither is a record worth keeping
 		pruneSide(maxAgeSecs = 24 * 60 * 60) {
-			return pruneSideStmt.run(Math.floor(Date.now() / 1000) - maxAgeSecs).changes;
+			const before = Math.floor(Date.now() / 1000) - maxAgeSecs;
+			pruneEditsStmt.run(before); // only those whose message has gone, or never came
+			return pruneSideStmt.run(before).changes;
 		},
 
 		// --- location notes (kind 1) ---------------------------------------------

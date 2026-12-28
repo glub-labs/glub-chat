@@ -7422,6 +7422,27 @@ html.fxOff .cqTumble .cqDie {
 	max-height: 7.8em;
 }
 
+/* EDITING. One line is enough to say something new in, and not enough to go back into
+   something already said: the words were cropped to the row the cursor was on. So the box
+   takes the whole width (the prompt and the "+" have nothing to do here), stands at
+   least three lines tall, runs to nearly half of what the keyboard leaves of the screen,
+   and sets its lines far enough apart to put a finger between. "save" goes under it. */
+#composerWrap.editing #inputbar {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	row-gap: 2px;
+}
+#composerWrap.editing :is(.prompt, #mediaBtn) {
+	display: none;
+}
+#composerWrap.editing #chatInput {
+	flex: 1 0 100%;
+	line-height: 1.55;
+	min-height: calc(4.65em + 12px);
+	max-height: calc(var(--vvh, 100vh) * 0.45);
+	overscroll-behavior: contain;
+}
+
 #sendBtn {
 	border: 0;
 	background: transparent;

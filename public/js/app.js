@@ -273,6 +273,7 @@ import {
 	rememberReaction,
 	scheduleSaveReactions,
 } from "./core/reaction-store.js";
+import { heldEdit, holdEdit, keepEditOnDisk } from "./core/edit-store.js";
 import { WIRE_PENDING_MAX, WIRE_REACT_MAX, WIRE_REACT_RE, parseWireReaction, wireMatches, wireOn, wirePending, wireToggles } from "./core/wire-reactions.js";
 import { profileChanged, profileFromApi, profileFromApiSoon, profileFromRelays } from "./core/profile-fetch.js";
 import { watchForUpdate } from "./features/self-update.js";
@@ -1243,6 +1244,7 @@ function setTranslateAction(showsUndo) {
 const actionDelete = document.getElementById("actionDelete");
 const actionEdit = document.getElementById("actionEdit");
 const editBanner = document.getElementById("editBanner");
+const composerWrap = document.getElementById("composerWrap");
 const editBannerText = document.getElementById("editBannerText");
 const editBannerCancel = document.getElementById("editBannerCancel");
 const actionSaveMedia = document.getElementById("actionSaveMedia");
@@ -4258,6 +4260,8 @@ function trimBuffer(arrival) {
 // order), renders it if it matches the current channel filter, and evicts the
 // oldest entry once the buffer exceeds MAX_LINES.
 function insertEntry(entry) {
+	const edit = !entry.system && entry.id && heldEdit(entry.id, entry.pubkey);
+	if (edit) rewriteEntry(entry, edit.b, edit.t);
 	const ord = entryOrd(entry);
 	let lo = 0, hi = entries.length;
 	while (lo < hi) {
@@ -7949,7 +7953,8 @@ function renderGuildMessage({ id, pubkey, createdAt, freq, payload }) {
 	if (payload && payload.s) {
 		if (isBlocked(pubkey)) return;
 		const env = decodeSide(JSON.stringify(payload.s));
-		if (env && pubkey.toLowerCase() !== identity.pk.toLowerCase()) {
+		// my own were dealt with as I sent them, but after a reload an edit has to be again
+		if (env && (env.t === EDIT_TYPE || pubkey.toLowerCase() !== identity.pk.toLowerCase())) {
 			dispatchSide(env, { pubkey, id, createdAt, scope: { guild: freq }, mine: false, target: String(payload.e || "") });
 		}
 		return;
@@ -12527,11 +12532,10 @@ onSide(REACTION_TYPE, (d, meta) => {
 //
 // This is CLIENT-SIDED, and honestly so. Native bitchat never asks a relay for kind
 // 20002, so it will never see one: a native reader keeps the original text forever.
-// The events are ephemeral too, so a glub client that was not listening - or that
-// joins later - has the original as well. An edit is therefore a correction offered
-// to the room that is currently in it, and never a rewriting of what was said. That
-// is also why an edited line SAYS it was edited rather than quietly changing under
-// the reader: the one thing worse than a message you cannot edit is a message that
+// The events are ephemeral too, so what a glub client that was not listening has to go by
+// is the api, which keeps an edit for as long as it keeps the message, and whatever this
+// device has kept (core/edit-store.js). With neither it has the original. That is why an
+// edited line SAYS it was edited rather than quietly changing under the reader: the one thing worse than a message you cannot edit is a message that
 // changes with no sign that it did.
 let pendingEdit = null; // { entryId, name } - the composer is editing, not sending
 
@@ -12562,29 +12566,7 @@ function applyEdit(id, body, by, at) {
 	if (entry.editedAt && when <= entry.editedAt) return false;
 	if (entry.text === body && entry.edited) return false;
 
-	entry.text = body;
-	entry.edited = true;
-	entry.editedAt = when;
-	// The "&"-coded original no longer describes this text, and the renderer only
-	// honours `rich` when its stripped form matches `text` - so left in place it would
-	// either be ignored or, worse, still render the words that were replaced.
-	entry.rich = null;
-	// Everything derived from the words has to be derived again. Missing one of these
-	// is not a cosmetic bug: `profane` decides whether the censor covers the line, and
-	// an edit that could change the text but not that flag would be a way to slip a
-	// filtered word past the filter.
-	entry.profane = textIsCensored(body);
-	entry.images = extractImageUrls(body);
-	entry.audio = extractAudioUrls(body);
-	entry.video = extractVideoUrls(body);
-	entry.action = isActionMessage(body);
-	entry.reply = parseReplyMessage(body);
-	entry.wall = looksLikeWall(body);
-	entry.mention = isMention(body, name) && countMentions(body) <= MENTION_BOMB_MAX;
-	entry.mentionTint = entry.mention ? pubkeyTint(entry.pubkey) : null;
-	// `sig` is deliberately NOT recomputed: the spam sweep has already counted this
-	// message under its original signature, and moving it to another cluster after the
-	// fact would corrupt both counts rather than correct anything.
+	rewriteEntry(entry, body, when);
 	syncCensorTimer(entry); // the new text may be filtered where the old one was not
 	// WHICH REPAINT, and it is not a detail. rerenderEntryEl redraws this one element
 	// where it stands - it cannot take a row out of the list, put one back, or touch
@@ -12610,6 +12592,34 @@ function applyEdit(id, body, by, at) {
 	return true;
 }
 
+// the new words, and everything worked out from them
+function rewriteEntry(entry, body, when) {
+	entry.text = body;
+	entry.edited = true;
+	entry.editedAt = when;
+	// The "&"-coded original no longer describes this text, and the renderer only
+	// honours `rich` when its stripped form matches `text` - so left in place it would
+	// either be ignored or, worse, still render the words that were replaced.
+	entry.rich = null;
+	// Everything derived from the words has to be derived again. Missing one of these
+	// is not a cosmetic bug: `profane` decides whether the censor covers the line, and
+	// an edit that could change the text but not that flag would be a way to slip a
+	// filtered word past the filter.
+	entry.profane = textIsCensored(body);
+	entry.images = extractImageUrls(body);
+	entry.audio = extractAudioUrls(body);
+	entry.video = extractVideoUrls(body);
+	entry.action = isActionMessage(body);
+	entry.reply = parseReplyMessage(body);
+	entry.wall = looksLikeWall(body);
+	entry.mention = isMention(body, name) && countMentions(body) <= MENTION_BOMB_MAX;
+	entry.mentionTint = entry.mention ? pubkeyTint(entry.pubkey) : null;
+	// `sig` is deliberately NOT recomputed: the spam sweep has already counted this
+	// message under its original signature, and moving it to another cluster after the
+	// fact would corrupt both counts rather than correct anything.
+	if (!entry.guild) keepEditOnDisk(entry.id, entry.pubkey);
+}
+
 // Send one, and apply it locally. sendSide echoes our own envelope back to the
 // dispatcher, so the local apply happens there rather than here - which means our own
 // edit goes through exactly the same authorship check everyone else's does.
@@ -12620,6 +12630,7 @@ function sendEdit(entryId, body) {
 onSide(EDIT_TYPE, (d, meta) => {
 	const parsed = decodeEditData(d);
 	if (!parsed) return;
+	holdEdit(parsed.id, parsed.body, meta.pubkey, meta.createdAt);
 	applyEdit(parsed.id, parsed.body, meta.pubkey, meta.createdAt);
 });
 
@@ -12635,22 +12646,32 @@ function startEdit() {
 	const entry = entries.find((e) => e.id === id);
 	if (!entry || !entry.mine || entry.system) return;
 	cancelReply(); // the two modes are mutually exclusive; the last one asked for wins
-	pendingEdit = { entryId: id };
+	// what was being typed comes back afterwards
+	pendingEdit = { entryId: id, draft: pendingEdit ? pendingEdit.draft : chatInput.value };
 	// the "&"-coded source if there is one, so a formatted line comes back into the
 	// box as what was actually typed rather than as its stripped plaintext
 	chatInput.value = entry.rich || entry.text || "";
 	editBannerText.textContent = t("actions.edit_banner");
 	editBanner.hidden = false;
 	chatInput.placeholder = t("composer.placeholder_edit");
+	// a box of its own size (.editing in style.css): there are words to find a way around in
+	composerWrap.classList.add("editing");
+	autoGrowComposer(chatInput);
+	updateSendLabel();
 	chatInput.focus();
 	chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+	chatInput.scrollTop = chatInput.scrollHeight;
 }
 
 function cancelEdit() {
 	if (!pendingEdit) return;
+	const { draft } = pendingEdit;
 	pendingEdit = null;
 	editBanner.hidden = true;
+	composerWrap.classList.remove("editing");
 	clearComposer();
+	chatInput.value = draft;
+	autoGrowComposer(chatInput);
 	updatePlaceholder(); // the same restore cancelReply does - it knows the view's own hint
 }
 
@@ -16899,6 +16920,12 @@ async function mirrorSideChannel(geo = "") {
 	} catch {} // no api reachable: live-only, exactly as before
 }
 
+// The edits that belong to a page of messages come with it, and go in first: each is held
+// until its message is drawn, so nothing is seen to change.
+async function replayEdits(data) {
+	if (Array.isArray(data.edits)) await replay(data.edits, (ev) => ingestSideEvent(ev, false));
+}
+
 async function mirrorBuffer() {
 	try {
 		const res = await fetch(`${API_BASE}/api/history?limit=${BUFFER_FETCH}`, { cache: "no-store" });
@@ -16906,6 +16933,7 @@ async function mirrorBuffer() {
 		const data = await res.json();
 		if (!Array.isArray(data.events)) return;
 
+		await replayEdits(data);
 		await replay(data.events, (ev) => {
 			// historical: a mirrored buffer is a compressed replay, not live traffic
 			const from = takeRelay(ev);
@@ -16945,6 +16973,7 @@ async function mirrorChannel(geo) {
 		if (!res.ok) return;
 		const data = await res.json();
 		if (!Array.isArray(data.events)) return;
+		await replayEdits(data);
 		await replay(data.events, (ev) => {
 			// historical, like the global mirror: a replay is not live traffic and must
 			// not spend anybody's rate-limit tokens
@@ -16982,6 +17011,7 @@ async function loadOlderChannel() {
 			const data = await res.json();
 			if (!Array.isArray(data.events) || !here()) break;
 			let fresh = 0;
+			await replayEdits(data);
 			await replay(data.events, (ev) => {
 				const from = takeRelay(ev);
 				if (seen.has(ev.id) || !verifyEvent(ev)) return;
@@ -17642,8 +17672,8 @@ function updatePlaceholder() {
 // type the space after the channel is the only place that's advertised.
 function updateSendLabel() {
 	const sends = focusedGeo || focusedGuild || !!addressedDraft(chatInput.value);
-	sendBtn.textContent = t(sends ? "composer.send" : "composer.join");
-	sendBtn.dataset.mode = sends ? "send" : "join"; // themes that draw an icon pick it from this
+	sendBtn.textContent = t(pendingEdit ? "actions.react_save" : sends ? "composer.send" : "composer.join");
+	sendBtn.dataset.mode = sends || pendingEdit ? "send" : "join"; // themes that draw an icon pick it from this
 	// the phone keyboard's return key stays neutral: only this button sends
 }
 
@@ -21606,6 +21636,7 @@ chatInput.addEventListener("focus", () => {
 chatInput.addEventListener("blur", () => suggest.hide());
 chatInput.addEventListener("keydown", (e) => {
 	if (suggest.handleKey(e)) return; // popup consumes nav/select/escape
+	if (e.key === "Escape" && pendingEdit) return cancelEdit();
 	// shift+enter is a line break now that the box can hold one. Plain enter still
 	// sends, so nothing about the one-line case changed. (A phone keyboard has no
 	// shift, so pasting stays the way multi-line text arrives on mobile.)
