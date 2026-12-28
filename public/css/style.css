@@ -6100,6 +6100,17 @@ html.fxOff .duelDimming {
 	margin-top: 0;
 	height: 3px;
 }
+.cqShare {
+	display: flex;
+	height: 8px;
+	border-radius: 4px;
+	overflow: hidden;
+	background: var(--chrome-border);
+}
+.cqShare i {
+	flex: 0 0 0;
+	transition: flex-grow 0.15s linear;
+}
 .cqInfo {
 	display: flex;
 	flex-direction: column;

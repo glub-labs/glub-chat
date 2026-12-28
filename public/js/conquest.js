@@ -328,7 +328,7 @@ export function play(id, sides) {
 			if (s.claim === seat && landsOf(own, seat).length >= HOLD) return ended(seat, "held");
 			if (s.claim === seat) s.claim = -1;
 			Object.assign(s, { phase: "place", seat, round, turn: s.turn + 1, battles: 0, add: incomeOf(own, seat) });
-			saw("turn", { seat, add: s.add });
+			saw("turn", { seat, round, add: s.add });
 
 			let deed = "";
 			while (alive[seat]) {

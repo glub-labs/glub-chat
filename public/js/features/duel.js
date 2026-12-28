@@ -42,6 +42,8 @@ import { SIDE_NAME_MAX, gameResolveOpponent, gameScopeTo, gameWhoHtml, newGameId
 export let appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom;
 export function wireDuels(app) {
 	({ appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom } = app);
+	// once everything else has started: games that are only on this device
+	setTimeout(() => duels.forEach((d) => d.resume?.()), 0);
 }
 
 const utf8 = new TextEncoder();
@@ -508,7 +510,7 @@ export function createDuel(kind) {
 }
 
 // A game that seats people its own way (conquest.js) signs itself on with the same four:
-// start(arg), tap(id, what), second() and playing().
+// start(arg), tap(id, what), second() and playing(), and perhaps resume().
 export const addDuel = (type, duel) => duels.set(type, duel);
 export function keepTime() {
 	if (!ticker) ticker = setInterval(tick, 1000);

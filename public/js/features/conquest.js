@@ -10,6 +10,9 @@
 // and whoever hears that somebody is behind says theirs again. Every message also carries
 // what its sender has heard from the others. Players take nobody's word but the player's own
 // for what that player did; it is there for people who come by to watch.
+//
+// A game against bots (conquest-bots.js) is the same game with every side of it kept here:
+// nothing is sent, nobody is waited for, and there is no clock.
 
 import { t } from "../i18n/index.js";
 import { onSide } from "../core/side-bus.js";
@@ -27,6 +30,7 @@ import {
 	CHAIN, CONTINENTS, FLAGS, HOLD, LANDS, NEAR, PEACE_FROM, ROUNDS, SEATS_MAX, SEA_ROUTES, chainFor, continentOf,
 	canAttack, canMove, emptySide, holds, isPromise, landsOf, letter, merge, oddsOf, pack, play, reach, sizeOf, useHash,
 } from "../conquest.js";
+import { BOTS, think } from "../conquest-bots.js";
 
 useHash(sha);
 
@@ -64,6 +68,7 @@ function newTable(id, x, scope) {
 		taps: { turn: "", n: 0, at: 0 }, ending: 0,
 		rollKey: "", rollAt: 0, idle: 0, auto: false,
 		left: false, // everybody else has gone quiet
+		bots: 0, choosing: false, chains: null, botTimer: 0, // a game on this device alone: how many of them
 		st: null, // where the game is (conquest.js, play)
 		seen: -1, view: null, anim: null, animTimer: 0, // how much of its log has been shown
 		ui: blankUi(), entry: null, drawnAt: 0, bumpKey: "",
@@ -73,8 +78,10 @@ const blankUi = () => ({ sel: null, to: null, count: 0, cc: "", put: [] });
 
 const seatOf = (g, pk = me()) => g.roster.indexOf(pk);
 const mySeat = (g) => (g.seed && !g.asked ? seatOf(g) : -1);
-const isOver = (g) => g.left || g.st?.phase === "over";
-const winnerOf = (g) => (g.left ? mySeat(g) : g.st.winner);
+// against bots it is over when I am: nobody has to sit and watch them finish
+const beatenBy = (g) => (g.bots && g.st ? (g.st.log.find((e) => e.t === "battle" && e.beaten === mySeat(g))?.seat ?? -1) : -1);
+const isOver = (g) => g.left || g.st?.phase === "over" || beatenBy(g) >= 0;
+const winnerOf = (g) => (g.left ? mySeat(g) : beatenBy(g) >= 0 ? beatenBy(g) : g.st.winner);
 const stillIn = (g, seat) => seat >= 0 && !!g.st?.alive[seat];
 const domain = (g, pk) => ({ g: g.g, pk });
 
@@ -85,6 +92,8 @@ function remember(g) {
 		tables.delete(dead.g);
 		clearTimeout(dead.sendTimer);
 		clearTimeout(dead.animTimer);
+		clearTimeout(dead.botTimer);
+		clearTimeout(dead.tape?.timer);
 		if (open === dead) closeMap();
 		takeDown(dead);
 	}
@@ -97,7 +106,8 @@ function settle(g, mustSend = false) {
 	if (tables.get(g.g) !== g) return;
 	if (g.go) {
 		g.st = play(g.g, g.sides);
-		if (testify(g)) {
+		if (g.bots) rollHere(g);
+		else if (testify(g)) {
 			mustSend = true;
 			g.st = play(g.g, g.sides);
 		}
@@ -131,25 +141,35 @@ function testify(g) {
 }
 const show = (g, n) => (g.sides[mySeat(g)].links = g.chain.slice(1, n + 1));
 
-// something I do, in the letters of conquest.js
-function act(g, deed) {
-	const seat = mySeat(g);
+// ...and everybody's, when everybody is here
+function rollHere(g) {
+	while (g.st.phase === "roll") {
+		const [seat] = g.st.from;
+		g.sides[seat].links = g.chains[seat].slice(1, g.st.need + 1);
+		g.st = play(g.g, g.sides);
+	}
+}
+
+// something I do, in the letters of conquest.js; or a bot does
+function act(g, deed, seat = mySeat(g)) {
 	const { st } = g;
 	if (seat < 0 || isOver(g) || st.seat !== seat || st.phase === "roll") return;
 	const side = g.sides[seat];
 	side.a.push(`${st.last ?? "-"}${deed}`);
 	// what may need a roll goes with my half of it. Harmless when it turns out not to
 	const ends = deed === "e" || deed[0] === "m";
-	if ((deed[0] === "a" || (ends && st.round >= PEACE_FROM)) && st.e < CHAIN) show(g, Math.max(side.links.length, st.e + 1));
+	if ((deed[0] === "a" || (ends && st.round >= PEACE_FROM)) && st.e < CHAIN) {
+		side.links = (g.bots ? g.chains[seat] : g.chain).slice(1, Math.max(side.links.length, st.e + 1) + 1);
+	}
 	if (!g.auto) g.idle = 0;
-	g.ui = blankUi();
+	if (seat === mySeat(g)) g.ui = blankUi();
 	settle(g, true);
 }
 
 // --- sending ----------------------------------------------------------------------------------------
 
 function send(g) {
-	if (g.sendTimer) return;
+	if (g.sendTimer || g.bots) return;
 	const wait = g.sentAt + SEND_GAP_MS - Date.now();
 	// at once if it can be: a tab in the background may wait a minute for a timer
 	if (wait <= 0) say(g);
@@ -157,7 +177,7 @@ function send(g) {
 }
 
 function say(g) {
-	if (!g.seed || tables.get(g.g) !== g) return;
+	if (!g.seed || g.bots || tables.get(g.g) !== g) return;
 	g.sentAt = Date.now();
 	const seat = seatOf(g);
 	const d = { g: g.g, x: g.x, n: name };
@@ -198,6 +218,17 @@ function apply(d, meta) {
 	const at = Number(meta.createdAt);
 	if (at > 0 && Date.now() / 1000 - at > TABLE_TTL_MS / 1000) return;
 	if (typeof d.n === "string" && d.n.trim()) sideNames.set(from, clipText(d.n.trim(), SIDE_NAME_MAX));
+
+	// the host has gone to play against bots instead
+	if (d.off) {
+		const gone = tables.get(id);
+		if (from === d.x && gone && !gone.go) callOff(gone);
+		return;
+	}
+	if (tables.get(id)?.bots) {
+		if (isPromise(d.k)) withdraw(tables.get(id));
+		return;
+	}
 
 	const roster = rosterIn(d);
 	let news = !tables.has(id);
@@ -290,6 +321,7 @@ onSide(TYPE, apply);
 // you; if it does not (a closed tab), the others agree between them that you have gone, and
 // play on. Two turns run out in a row is gone as well.
 
+// (Against bots there is all the time in the world.)
 function wind(g) {
 	const { st } = g;
 	const turn = turnKey(g);
@@ -340,6 +372,13 @@ function second() {
 			continue;
 		}
 		if (isOver(g)) continue;
+		if (g.bots) {
+			// keep it in the log, but not for ever after somebody has walked away from it
+			const about = now - g.clock.at < 30 * 60_000;
+			live ||= about;
+			if (about && now - g.drawnAt > TABLE_TTL_MS / 2) draw(g, true);
+			continue;
+		}
 		live = true;
 		const { st } = g;
 		const seat = mySeat(g);
@@ -423,8 +462,8 @@ function keep(g) {
 	try {
 		if (isOver(g)) sessionStorage.removeItem(keepKey(g.g));
 		else {
-			const { x, scope, seed, asked, roster, go } = g;
-			sessionStorage.setItem(keepKey(g.g), JSON.stringify({ x, scope, seed, asked, roster, go, names: roster.map((pk) => sideNames.get(pk) || ""), sides: g.sides.map((s) => ({ k: s.k, ...pack(s) })) }));
+			const { x, scope, seed, asked, roster, go, bots } = g;
+			sessionStorage.setItem(keepKey(g.g), JSON.stringify({ x, scope, seed, asked, roster, go, bots, away: open !== g, names: roster.map((pk) => sideNames.get(pk) || ""), sides: g.sides.map((s) => ({ k: s.k, ...pack(s) })) }));
 		}
 	} catch {}
 }
@@ -436,14 +475,15 @@ function revive(id) {
 		s.roster.forEach((pk, i) => s.names?.[i] && !sideNames.has(pk) && sideNames.set(pk, s.names[i]));
 		signIn();
 		const g = newTable(id, s.x, s.scope);
-		Object.assign(g, { seed: s.seed, asked: s.asked, roster: s.roster, go: s.go });
+		Object.assign(g, { seed: s.seed, asked: s.asked, roster: s.roster, go: s.go, bots: s.bots || 0 });
 		setChain(g);
 		g.sides = s.sides.map((wire, i) => {
 			const side = emptySide(wire.k);
 			merge(side, wire, domain(g, s.roster[i]));
 			return side;
 		});
-		if (g.go) setTimeout(() => tables.get(id) === g && !isOver(g) && openMap(g), 0);
+		if (g.bots) g.chains = chainsHere(g);
+		else if (g.go) setTimeout(() => tables.get(id) === g && !isOver(g) && openMap(g), 0);
 		return g;
 	} catch {
 		return null;
@@ -486,6 +526,98 @@ function begin(g) {
 	openMap(g);
 }
 
+// --- against bots ----------------------------------------------------------------------------------------------
+
+const botAt = (g, seat) => BOTS.find((b) => b.name === sideNames.get(g.roster[seat])) || BOTS[0];
+const chainsHere = (g) => g.roster.map((pk) => (pk === me() ? g.chain : chainFor(domain(g, pk), sha(`${g.seed}|${pk}`))));
+const shuffled = (list) => list.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+
+// the table I had open is not open to anybody any more
+const withdraw = (g) => sendSide(TYPE, { g: g.g, x: g.x, n: name, off: 1 }, gameScopeTo(g.scope));
+function callOff(g) {
+	if (g.asked) appendSystem(t("game.duel_nohost"));
+	clearTimeout(g.sendTimer);
+	tables.delete(g.g);
+	takeDown(g);
+}
+
+function beginBots(g, bots) {
+	if (g.x !== me() || !g.seed || g.go || g.roster.length > 1) return;
+	clearTimeout(g.sendTimer);
+	g.sendTimer = 0;
+	withdraw(g);
+	deal(g, bots);
+}
+function deal(g, bots) {
+	const names = shuffled(BOTS).slice(0, bots).map((b) => b.name);
+	// a key each, for a color and a name to hang on. Nobody has the other half of it
+	const keys = names.map((botName) => {
+		const pk = newSeed();
+		sideNames.set(pk, botName);
+		return pk;
+	});
+	g.roster = shuffled([me(), ...keys]);
+	g.bots = bots;
+	g.chains = chainsHere(g);
+	g.sides = g.chains.map((chain) => emptySide(chain[0]));
+	g.go = true;
+	openMap(g);
+	settle(g);
+}
+function again(old) {
+	if (!old.bots || !isOver(old)) return;
+	const g = newTable(newGameId(), me(), old.scope);
+	g.seed = newSeed();
+	setChain(g);
+	callOff(old);
+	remember(g);
+	deal(g, old.bots);
+}
+
+const BOT_MS = { pick: 350, place: 450, act: 350 }; // to be seen to think
+const botsTurn = (g) => g.bots > 0 && g.go && !isOver(g) && g.st.seat !== mySeat(g);
+function botsMove(g) {
+	if (!botsTurn(g) || g.botTimer) return;
+	g.botTimer = setTimeout(() => {
+		g.botTimer = 0;
+		if (tables.get(g.g) !== g || !botsTurn(g) || !caughtUp(g)) return;
+		act(g, think(g.st, botAt(g, g.st.seat)), g.st.seat);
+	}, BOT_MS[g.st.phase]);
+}
+
+// straight on to my next turn, for who does not care to watch
+function skip(g) {
+	clearTimeout(g.animTimer);
+	clearTimeout(g.botTimer);
+	g.anim = null;
+	g.botTimer = 0;
+	const { round } = g.st;
+	g.hurry = true;
+	while (botsTurn(g) && g.st.round <= round + 1) act(g, think(g.st, botAt(g, g.st.seat)), g.st.seat);
+	g.hurry = false;
+	g.toldTurn = ""; // it is my turn anew
+	g.seen = g.st.log.length;
+	g.view = g.st.log[g.seen - 1];
+	if (isOver(g)) playGameSound(winnerOf(g) === mySeat(g) ? "win" : "lose");
+	settle(g);
+}
+
+// Nobody will send word of a game that is only here, so after a reload it is looked for.
+function resume() {
+	try {
+		for (const key of Object.keys(sessionStorage)) {
+			const id = key.startsWith(keepKey("")) ? key.slice(keepKey("").length) : "";
+			const s = id && !tables.has(id) ? JSON.parse(sessionStorage.getItem(key)) : null;
+			if (!s?.bots) continue;
+			const g = revive(id);
+			if (!g) continue;
+			remember(g);
+			settle(g);
+			if (!s.away) openMap(g);
+		}
+	} catch {}
+}
+
 function tap(id, what) {
 	const g = tables.get(id);
 	if (!g) return;
@@ -497,6 +629,16 @@ function tap(id, what) {
 		draw(g);
 	} else if (what === "join") join(g);
 	else if (what === "start") begin(g);
+	else if (what === "bots") {
+		g.choosing = !g.choosing;
+		draw(g);
+	} else if (/^bots[1-3]$/.test(what)) beginBots(g, Number(what[4]));
+	else if (what === "again") again(g);
+	else if (what === "replay") replay(g);
+	else if (what === "stop") stopTape(g);
+	else if (what === "skip") {
+		if (botsTurn(g)) skip(g);
+	}
 	else if (what === "view") openMap(g);
 	else if (what === "close") closeMap();
 	else if (!canAct(g)) return;
@@ -545,8 +687,13 @@ const LAND_MS = 900; // ...and a look at how it ended
 const caughtUp = (g) => !g.anim && g.seen === g.st.log.length;
 const canAct = (g) => g.go && !isOver(g) && mySeat(g) >= 0 && g.st.seat === mySeat(g) && g.st.phase !== "roll" && caughtUp(g);
 
+// battles between bots go by quicker than my own
+const quick = (g, e) => g.bots > 0 && e.seat !== mySeat(g) && e.def !== mySeat(g);
+const rollMs = (g, e) => (quick(g, e) ? 700 : ROLL_MS);
+const landMs = (g, e) => (quick(g, e) ? 450 : LAND_MS);
+
 function follow(g) {
-	if (!g.go) return;
+	if (!g.go || g.hurry || g.tape) return;
 	const { log } = g.st;
 	const skip = g.seen < 0 ? log.length > 1 : log.length - g.seen > BACKLOG_MAX || log.length < g.seen;
 	if (skip) {
@@ -561,7 +708,7 @@ function follow(g) {
 		const e = log[g.seen++];
 		// what I put down myself I have already seen, and may be on to the next thing
 		const mine = e.seat === mySeat(g) && (e.t === "pick" || e.t === "place");
-		const ms = e.t === "battle" ? ROLL_MS + LAND_MS : mine ? 0 : SHOW_MS[e.t];
+		const ms = e.t === "battle" ? rollMs(g, e) + landMs(g, e) : mine ? 0 : SHOW_MS[e.t];
 		sounds(g, e);
 		if (e.t !== "battle") g.view = e;
 		if (!ms) continue;
@@ -571,6 +718,7 @@ function follow(g) {
 	if (!g.anim && !isOver(g)) {
 		yourTurn(g);
 		endIfDone(g);
+		botsMove(g);
 	}
 }
 
@@ -579,9 +727,11 @@ function step(g) {
 	clearTimeout(g.animTimer);
 	const { e, at, ms } = g.anim;
 	const spent = Date.now() - at;
-	if (e.t === "battle" && spent >= ROLL_MS && g.view !== e) {
+	const rolling = rollMs(g, e);
+	if (e.t === "battle" && spent >= rolling && g.view !== e) {
 		g.view = e;
 		if (mySeat(g) >= 0) playGameSound(e.won ? "seize" : "repel");
+		if (g.bots && e.beaten >= 0 && e.beaten === mySeat(g)) playGameSound("lose", { wait: 0.6 });
 		draw(g);
 	}
 	if (spent >= ms) {
@@ -591,8 +741,57 @@ function step(g) {
 		return;
 	}
 	if (e.t === "battle" && open === g) paint(g);
-	const until = e.t !== "battle" ? ms : spent < ROLL_MS ? Math.min(ROLL_MS, spent + 100) : ms;
+	const until = e.t !== "battle" ? ms : spent < rolling ? Math.min(rolling, spent + 100) : ms;
 	g.animTimer = setTimeout(() => step(g), Math.max(16, until - spent));
+}
+
+// --- the whole game over again, in a few seconds ----------------------------------------------------------
+// Every board there was is in its log. For whoever played and whoever watched alike.
+
+const TAPE_MS = 14_000;
+const FRAME_MS = [45, 420]; // however short or long the game was
+const CHANGES = new Set(["pick", "place", "battle", "move", "left"]);
+
+function replay(g) {
+	if (!isOver(g) || g.tape || !g.st) return;
+	const frames = g.st.log.flatMap((e, i) => (CHANGES.has(e.t) ? [i] : []));
+	if (!frames.length) return;
+	clearTimeout(g.animTimer);
+	g.anim = null;
+	g.ui = blankUi();
+	g.tape = { frames, i: -1, ms: Math.max(FRAME_MS[0], Math.min(FRAME_MS[1], TAPE_MS / frames.length)), timer: 0, from: 0 };
+	openMap(g);
+	g.tape.from = Date.now();
+	wound(g);
+}
+function wound(g) {
+	const { tape } = g;
+	// by the clock and not by the frame, so a slow phone skips some instead of dragging
+	const i = Math.floor((Date.now() - tape.from) / tape.ms);
+	if (i >= tape.frames.length) return stopTape(g);
+	if (i !== tape.i) {
+		tape.i = i;
+		g.seen = tape.frames[i] + 1;
+		g.view = g.st.log[tape.frames[i]];
+		paint(g);
+	}
+	tape.timer = setTimeout(() => wound(g), Math.max(16, tape.from + (i + 1) * tape.ms - Date.now()));
+}
+function stopTape(g) {
+	if (!g.tape) return;
+	clearTimeout(g.tape.timer);
+	g.tape = null;
+	g.seen = g.st.log.length;
+	g.view = g.st.log[g.seen - 1];
+	draw(g);
+}
+const tapeRound = (g) => g.st.log.slice(0, g.seen).reduce((round, e) => e.round || round, 0);
+
+// how much of the world is whose
+function shareHtml(g, inks) {
+	const { own } = g.view;
+	const parts = g.roster.map((_, seat) => [landsOf(own, seat).length, inks[seat]]);
+	return `<span class="cqShare">${parts.map(([n, ink]) => `<i style="flex-grow:${n};background:${ink}"></i>`).join("")}<i style="flex-grow:${landsOf(own, -1).length}"></i></span>`;
 }
 
 function sounds(g, e) {
@@ -618,6 +817,7 @@ function yourTurn(g) {
 
 // --- drawing: the parts ------------------------------------------------------------------------------------------
 
+const roundHtml = (g, n) => (n ? t("game.cq_round", { n, of: ROUNDS }) : t("game.cq_claiming"));
 const flagOf = (cc) => (cc ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "");
 const inksOf = (g) => playerColors(g.roster);
 const nameOf = (g, seat, inks) => (seat === mySeat(g) ? `<span style="color:${inks[seat]}">${t("game.you")}</span>` : shortWho(g.roster[seat], inks[seat]));
@@ -719,20 +919,21 @@ function newsOf(g, inks) {
 }
 
 function howHtml(g) {
-	const how = g.left ? "last" : g.st.how;
-	return t(`game.cq_how_${how}`, { n: HOLD });
+	const how = g.left ? "last" : beatenBy(g) >= 0 ? "you" : g.st.how;
+	return t(`game.cq_how_${how}`, { n: how === "you" ? g.st.round : HOLD });
 }
 
 function bannerHtml(g, inks) {
 	const { st, ui } = g;
 	const seat = mySeat(g);
-	const over = isOver(g) && !g.anim;
+	const over = isOver(g) && !g.anim && !g.tape;
 	const winner = over ? winnerOf(g) : -1;
 	const live = !over && canAct(g);
 	const won = over && seat >= 0 && winner === seat;
 	let text;
 	let news = newsOf(g, inks);
-	if (over) {
+	if (g.tape) text = roundHtml(g, tapeRound(g));
+	else if (over) {
 		text = winner < 0 ? t("game.duel_empty") : won ? t("game.you_win") : t("game.win", { name: shortWho(g.roster[winner], inks[winner]) });
 		if (winner >= 0) news = howHtml(g);
 		if (st.gone[seat]) news = t("game.cq_away");
@@ -750,7 +951,8 @@ function bannerHtml(g, inks) {
 }
 
 function clockHtml(g, inks) {
-	if (!g.go || isOver(g)) return "";
+	if (g.tape) return shareHtml(g, inks);
+	if (!g.go || g.bots || isOver(g)) return "";
 	const all = allowed(g);
 	const spent = Math.min(all, Date.now() - g.clock.at);
 	return `<span class="duelClock"><span style="animation-duration:${all}ms;animation-delay:${-Math.round(spent / 1000) * 1000}ms;background:${inks[g.st.seat]}"></span></span>`;
@@ -759,14 +961,15 @@ function clockHtml(g, inks) {
 // --- drawing: the table in the log ---------------------------------------------------------------------------------
 
 function headHtml(g) {
+	const who = (pk) => (g.bots && pk !== me() ? shortWho(pk, "inherit") : gameWhoHtml(pk)); // no profile to open
 	let state;
 	if (g.asked) state = t("game.duel_asking");
 	else if (!g.go) state = t("game.cq_open", { n: g.roster.length });
 	else if (isOver(g)) {
 		const w = winnerOf(g);
-		state = w < 0 ? t("game.duel_empty") : g.roster[w] === me() ? t("game.you_win") : t("game.win", { name: gameWhoHtml(g.roster[w]) });
-	} else state = g.st.round ? t("game.cq_round", { n: g.st.round, of: ROUNDS }) : t("game.cq_claiming");
-	return `<span class="ts">* ${t("game.cq_head", { game: t("game.cq"), who: g.roster.map((pk) => gameWhoHtml(pk)).join(", "), state })} *</span>`;
+		state = w < 0 ? t("game.duel_empty") : g.roster[w] === me() ? t("game.you_win") : t("game.win", { name: who(g.roster[w]) });
+	} else state = roundHtml(g, g.st.round);
+	return `<span class="ts">* ${t("game.cq_head", { game: t("game.cq"), who: g.roster.map(who).join(", "), state })} *</span>`;
 }
 
 function cardHtml(g) {
@@ -776,10 +979,14 @@ function cardHtml(g) {
 	let words = "";
 	if (g.go) {
 		words = bannerHtml(g, inks) + clockHtml(g, inks);
-		keys = duelButton(g, "view", t(seat >= 0 || isOver(g) ? "game.cq_view" : "game.cq_watch"));
+		keys = duelButton(g, "view", t(seat >= 0 || isOver(g) ? "game.cq_view" : "game.cq_watch")) + againHtml(g);
 	} else {
 		words = `<span class="cqTip">${t("game.cq_tip_lobby", { hold: HOLD, peace: PEACE_FROM })}</span>`;
-		if (g.x === me() && g.seed) keys = duelButton(g, "start", t("game.cq_start"), g.roster.length > 1);
+		if (g.x === me() && g.seed) {
+			const alone = g.roster.length < 2;
+			if (alone && g.choosing) keys = [1, 2, 3].map((n) => duelButton(g, `bots${n}`, t(n === 1 ? "game.cq_bot" : "game.cq_bots", { n }))).join("");
+			else keys = (alone ? duelButton(g, "bots", t("game.cq_solo")) : "") + duelButton(g, "start", t("game.cq_start"), !alone);
+		}
 		else if (seat >= 0) words += `<span class="cqTip">${t("game.cq_ready", { n: g.roster.length, name: shortWho(g.x, inks[0]) })}</span>`;
 		else if (seatOf(g) < 0) keys = duelButton(g, "join", t(g.asked ? "game.duel_asking" : "game.cq_join"), !g.asked && g.roster.length < SEATS_MAX);
 	}
@@ -789,6 +996,11 @@ function cardHtml(g) {
 	);
 }
 
+const againHtml = (g) => {
+	if (g.tape) return duelButton(g, "stop", t("game.cq_stop"));
+	if (!isOver(g) || g.anim || !g.st) return "";
+	return duelButton(g, "replay", t("game.cq_replay")) + (g.bots ? duelButton(g, "again", t("game.cq_again")) : "");
+};
 const html = (g) => `${headHtml(g)}\n${cardHtml(g)}`;
 
 function takeDown(g) {
@@ -858,11 +1070,15 @@ function openMap(g) {
 	if (!gate) buildGate();
 	if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); // or a phone's keyboard stays up over it
 	open = g;
+	if (g.bots) keep(g);
 	gate.classList.add("show");
 	paint(g);
 }
 function closeMap() {
+	const g = open;
 	open = null;
+	if (g?.tape) stopTape(g);
+	if (g?.bots) keep(g); // so that a reload leaves it closed
 	gate?.classList.remove("show");
 }
 
@@ -877,7 +1093,7 @@ function paint(g) {
 	if (open !== g || !g.st) return;
 	const inks = inksOf(g);
 	const { st } = g;
-	put("title", `${t("game.cq")}<small>${isOver(g) ? "" : st.round ? t("game.cq_round", { n: st.round, of: ROUNDS }) : t("game.cq_claiming")}</small>`);
+	put("title", `${t("game.cq")}<small>${isOver(g) ? "" : roundHtml(g, st.round)}</small>`);
 	put("sea", seaHtml(g, inks) + (canAct(g) ? callHtml(g, st.phase === "place" ? t(st.add === 1 ? "game.cq_call_place1" : "game.cq_call_place", { n: st.add }) : "") : ""));
 	put("players", playersHtml(g, inks));
 	put("banner", bannerHtml(g, inks));
@@ -897,7 +1113,7 @@ function seaHtml(g, inks) {
 		marks[from] = marks[to] = "cqLit";
 		if (map) more += `<path class="cqArrow ${cls}" style="--ink:${inks[seat]}" d="${curve(from, to, 260)}"/>`;
 	};
-	const e = g.anim?.e;
+	const e = g.tape ? g.view : g.anim?.e;
 	if (e?.t === "battle" || e?.t === "move") arrow(e.from, e.to, e.seat, "cqMarch");
 	else if (e?.t === "pick") marks[e.land] = "cqLit";
 	else if (e?.t === "place") for (const [land] of e.put) marks[land] = "cqLit";
@@ -923,7 +1139,7 @@ const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6,
 
 function battleHtml(g, inks) {
 	const { e, at } = g.anim;
-	const i = Math.min(e.rolls.length - 1, Math.floor(((Date.now() - at) / ROLL_MS) * e.rolls.length));
+	const i = Math.min(e.rolls.length - 1, Math.floor(((Date.now() - at) / rollMs(g, e)) * e.rolls.length));
 	const r = e.rolls[i];
 	const side = (land, left, dice, ink, cls) =>
 		`<span class="cqArmy ${cls}" style="--ink:${ink}"><span class="cqDice">${dice.map((d) => dieHtml(d, "")).join("")}</span><strong>${left}</strong><small>${LANDS[land]}</small></span>`;
@@ -986,9 +1202,10 @@ function infoHtml(g, inks) {
 
 function keysHtml(g) {
 	const { st, ui } = g;
-	if (mySeat(g) < 0 || isOver(g)) return "";
+	if (mySeat(g) < 0 || isOver(g)) return againHtml(g);
 	const on = canAct(g);
 	const key = (what, label, ok = true) => duelButton(g, what, t(`game.cq_${label}`, { land: ui.sel === null ? "" : LANDS[ui.sel] }), on && ok);
+	if (botsTurn(g)) return duelButton(g, "skip", t("game.cq_skip"));
 	if (st.phase === "pick") return ui.sel === null || !on ? "" : key("claim", "claim");
 	if (st.phase === "place" && st.seat === mySeat(g)) {
 		const { length } = ui.put;
@@ -1131,7 +1348,7 @@ function tapMap(g, e) {
 	paint(g);
 }
 
-addDuel(TYPE, { start, tap, second, playing: () => [...tables.values()].some((g) => g.go && mySeat(g) >= 0 && !isOver(g)) });
+addDuel(TYPE, { start, tap, second, resume, playing: () => [...tables.values()].some((g) => g.go && mySeat(g) >= 0 && !isOver(g)) });
 
 // a small flat world with a flag in it, for the games panel
 export const conquestIconSvg =
