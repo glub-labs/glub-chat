@@ -124,6 +124,17 @@
 				// a renamed theme takes its readers with it
 				if (localStorage.getItem("glub_theme") === "liquid-glass") localStorage.setItem("glub_theme", "bioluma");
 				root.setAttribute("data-theme", localStorage.getItem("glub_theme") || "cyberpunk-2077");
+				// AN ICON IS NOT A LINK. One on the home screen keeps the address it was added
+				// at for good, and the address bar follows the reader (core/guild-link.js), so
+				// an icon made in #dr would open #dr for ever, over their home channel and
+				// over having turned that off. So a launch from an icon forgets the channel in
+				// its address, before anything reads it. A reload is somebody already here
+				// (js/features/self-update.js does them too) and stays where it was.
+				var icon = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+				var nav = performance.getEntriesByType("navigation")[0];
+				if (icon && location.hash && !/^\/guild\/?$/.test(location.pathname) && !(nav && nav.type === "reload")) {
+					history.replaceState(history.state, "", location.pathname + location.search);
+				}
 				// a link to a channel is not the global feed, so the busy page the server
 				// may have asked for must not flash up over it before app.js knows better
 				if (location.hash.length > 1) root.setAttribute("data-feed-hash", "");
