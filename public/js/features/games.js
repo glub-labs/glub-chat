@@ -8,6 +8,7 @@ import * as TTT from "../tictactoe.js";
 import * as C4 from "../connectfour.js";
 import * as DB from "../dotsboxes.js";
 import * as SU from "../sudoku.js";
+import { thinkC4, thinkDb, thinkTtt } from "../game-bots.js";
 import { MAX_FUTURE_SECS } from "../core/limits.js";
 import { clipText, escapeHtml } from "../core/text.js";
 import { entries, profileCache } from "../core/state.js";
@@ -51,6 +52,7 @@ export function wireGames(app) {
 		sendSide,
 		sideTarget,
 	} = app);
+	setTimeout(resumeBotGames, 0); // once everything else has started
 }
 
 // --- board games on the side channel (tic-tac-toe, connect four, dots and boxes) ---
@@ -125,6 +127,26 @@ const gameKinds = new Map(); // side-channel type -> kind
 // no more trustworthy than any other name in this protocol - which is the point,
 // because it is the same trust the rest of the client already extends.
 export const sideNames = new Map(); // pubkey -> handle, learned from any side-channel envelope they sent
+
+// --- somebody to play when nobody is around ---------------------------------------------
+//
+// A bot is a player like any other to everything that draws or checks a game: it has a
+// key, for a color and a name to hang on, that nobody holds the other half of. A game
+// against one is only on this device. Nothing about it is sent, once whoever was offered
+// the open seat has been told that it is gone.
+const bots = new Set(); // their pubkeys
+
+export function newBot(botName) {
+	const pk = Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) => v.toString(16).padStart(2, "0")).join("");
+	knowBot(pk, botName);
+	return pk;
+}
+export function knowBot(pk, botName) {
+	bots.add(pk);
+	sideNames.set(pk, botName);
+}
+export const isBot = (pk) => bots.has(pk);
+export const BOT_NAME = "glubbot";
 
 // short, unguessable enough that two games started in the same second in the same
 // channel do not collide. Not a secret: it names a game, it does not protect one.
@@ -217,6 +239,7 @@ function gameMyMark(game) {
 // makes them match it against their own.
 export function gameWhoHtml(pk, { self = false } = {}) {
 	if (self && pk && pk === String(identity.pk || "").toLowerCase()) return escapeHtml(t("game.you"));
+	if (bots.has(pk)) return `@${escapeHtml(sideNames.get(pk))}`; // nobody to look up
 	// what they called themselves in the game first, then whatever they have said in
 	// chat, then anon
 	return handleHtml(sideNames.get(pk) || displayNameForPubkey(pk), pk);
@@ -318,7 +341,15 @@ function gameHeadLine(kind, game) {
 }
 
 function gameHtml(kind, game) {
-	return `${gameHeadLine(kind, game)}\n${kind.boardHtml(game, gameMyTurn(kind, game))}`;
+	return `${gameHeadLine(kind, game)}\n${kind.boardHtml(game, gameMyTurn(kind, game))}${botKeysHtml(kind, game)}`;
+}
+
+// under my own board: a bot while nobody has sat down, another game once one is over
+function botKeysHtml(kind, game) {
+	const over = kind.rules.isOver(game.b);
+	const what = game.bot && over ? "again" : !game.o && !over && gameMyMark(game) === "x" ? "play" : "";
+	if (!what) return "";
+	return `<span class="duelKeys gameKeys"><button class="duelBtn" type="button" data-game="${kind.type}" data-game-id="${escapeHtml(game.g)}" data-game-at="bot">${escapeHtml(t(`game.bot_${what}`))}</button></span>`;
 }
 
 // What a board shows in the global feed - its own head line, and nothing else.
@@ -339,6 +370,14 @@ function gameBriefHtml(kind, game) {
 // Rewriting in place would leave the board wherever it was, which for anything but a
 // completely idle channel means losing it up the scrollback.
 function gameRender(kind, game) {
+	// Against a bot it stays where it is: nobody else is talking over it, and the moves
+	// come too fast for one board to be fading out under the next.
+	if (game.bot && entries.includes(game.entry) && Date.now() - game.drawnAt < GAME_TTL_MS / 2) {
+		gameRepaint(kind, game);
+		botsMove(kind, game);
+		return;
+	}
+	game.drawnAt = Date.now();
 	if (game.entry) dismissEntry(game.entry);
 	// the room goes in with the row: a board is filtered like a message rather than
 	// following the reader into channels it has nothing to do with (see pushSystem)
@@ -346,6 +385,7 @@ function gameRender(kind, game) {
 	// anything the board wanted and did not have yet - a player's picture, say. Runs
 	// after the render, so the board is on screen either way and only improves.
 	if (kind.warm) kind.warm(game);
+	botsMove(kind, game);
 }
 
 // Redraw a board WHERE IT IS.
@@ -360,6 +400,77 @@ function gameRepaint(kind, game) {
 	game.entry.html = gameHtml(kind, game);
 	game.entry.brief = gameBriefHtml(kind, game);
 	rerenderEntryEl(game.entry);
+}
+
+// --- a game against a bot ---
+
+const BOT_MS = 650; // to be seen to think
+
+// What I do and what it does go through the same checks as a stranger's would.
+function here(kind, game, b, pk) {
+	applyGameState(kind, { g: game.g, b, x: game.x, o: game.o }, { pubkey: pk, scope: game.scope, here: true });
+	keepBotGame(kind, game);
+}
+
+function botsMove(kind, game) {
+	const turn = kind.rules.turnOf(game.b);
+	if (!game.bot || !turn || game[turn] !== game.bot) return;
+	clearTimeout(game.botTimer);
+	const was = game.b;
+	game.botTimer = setTimeout(() => {
+		if (games.get(`${kind.type}:${game.g}`) !== game || game.b !== was) return;
+		here(kind, game, kind.rules.place(was, kind.think(was, turn), turn), game.bot);
+	}, BOT_MS);
+}
+
+const withdraw = (game) => sendSide(game.type, { g: game.g, x: game.x, off: 1 }, gameScopeTo(game.scope));
+
+export function gameBot(type, gameId) {
+	const kind = gameKinds.get(type);
+	const game = kind && games.get(`${type}:${gameId}`);
+	const me = String(identity.pk || "").toLowerCase();
+	if (!game) return;
+	if (game.bot) {
+		// again, and whoever went second goes first
+		if (!kind.rules.isOver(game.b)) return;
+		if (game.entry) dismissEntry(game.entry);
+		games.delete(`${type}:${gameId}`);
+		const [x, o] = [game.o, game.x];
+		const next = { type, g: newGameId(), scope: game.scope, entry: null, last: -1, b: kind.rules.EMPTY_BOARD, x, o, bot: game.bot };
+		gameRemember(next);
+		keepBotGame(kind, next);
+		gameRender(kind, next);
+	} else if (!game.o && game.x === me && !kind.rules.isOver(game.b)) {
+		withdraw(game);
+		game.o = game.bot = newBot(BOT_NAME);
+		sideNames.set(me, clipText(String(name || ""), SIDE_NAME_MAX));
+		keepBotGame(kind, game);
+		gameRender(kind, game);
+	}
+}
+
+// Nobody can say a game again that is only here, so this tab keeps it for a reload.
+const botKey = (type, g) => `glub_bot_${type}_${g}`;
+function keepBotGame(kind, game) {
+	try {
+		if (kind.rules.isOver(game.b)) sessionStorage.removeItem(botKey(game.type, game.g));
+		else sessionStorage.setItem(botKey(game.type, game.g), JSON.stringify({ type: game.type, g: game.g, scope: game.scope, last: game.last, b: game.b, x: game.x, o: game.o, bot: game.bot }));
+	} catch {}
+}
+function resumeBotGames() {
+	try {
+		const me = String(identity.pk || "").toLowerCase();
+		for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(botKey("", "").slice(0, -1)))) {
+			const s = JSON.parse(sessionStorage.getItem(key));
+			const kind = gameKinds.get(s?.type);
+			if (!kind || !kind.rules.isReachable(s.b) || (s.x !== me && s.o !== me)) continue;
+			knowBot(s.bot, BOT_NAME);
+			sideNames.set(me, clipText(String(name || ""), SIDE_NAME_MAX));
+			const game = { ...s, entry: null };
+			gameRemember(game);
+			gameRender(kind, game);
+		}
+	} catch {}
 }
 
 function gameRemember(game) {
@@ -403,6 +514,19 @@ function applyGameState(kind, d, meta) {
 	const x = typeof d.x === "string" ? d.x.toLowerCase() : "";
 	const o = typeof d.o === "string" ? d.o.toLowerCase() : "";
 	if (!/^[0-9a-f]{4,16}$/.test(g)) return;
+	const held = games.get(`${kind.type}:${g}`);
+	if (d.off) {
+		// the host is not waiting for anybody after all
+		if (!held || held.bot || held.x !== String(meta.pubkey || "").toLowerCase() || R.isOver(held.b)) return;
+		if (held.entry) dismissEntry(held.entry);
+		games.delete(`${kind.type}:${g}`);
+		if (gameMyMark(held) === "o") appendSystem(t("game.duel_nohost"));
+		return;
+	}
+	if (held?.bot && !meta.here) {
+		if (!meta.mine) withdraw(held); // somebody who has not heard
+		return;
+	}
 	if (!R.isReachable(b)) return;
 	if (!/^[0-9a-f]{64}$/.test(x)) return;
 	if (o && !/^[0-9a-f]{64}$/.test(o)) return;
@@ -512,6 +636,10 @@ export function gamePlay(type, gameId, at) {
 	const mark = mine === "?" ? "o" : mine;
 	const next = kind.rules.place(game.b, at, mark);
 	if (!next) return;
+	if (game.bot) {
+		here(kind, game, next, String(identity.pk).toLowerCase());
+		return;
+	}
 	const o = mine === "?" ? String(identity.pk).toLowerCase() : game.o;
 	if (!sendSide(type, { g: game.g, b: next, x: game.x, o, n: name }, gameScopeTo(game.scope))) {
 		appendSystem(t("game.nowhere"));
@@ -562,6 +690,7 @@ function registerGame(kind) {
 registerGame({
 	type: "ttt",
 	rules: TTT,
+	think: thinkTtt,
 	boardHtml(game, myTurn) {
 		const win = TTT.winnerOf(game.b);
 		// every line, flattened - the move that finishes a fork completes two of them,
@@ -597,6 +726,7 @@ registerGame({
 registerGame({
 	type: "c4",
 	rules: C4,
+	think: thinkC4,
 	boardHtml(game, myTurn) {
 		const win = C4.winnerOf(game.b);
 		// every run of four, flattened - one move can finish two of them, and a run of
@@ -647,7 +777,7 @@ registerGame({
 	warm(game) {
 		if (!profilesActive()) return;
 		for (const pk of [game.x, game.o]) {
-			if (!pk || profileCache.has(pk)) continue;
+			if (!pk || isBot(pk) || profileCache.has(pk)) continue;
 			fetchProfile(pk).then(() => {
 				// still the same game, still on screen, and there is now a face to add
 				if (games.get(`c4:${game.g}`) === game && avatarSrc(pk)) gameRender(gameKinds.get("c4"), game);
@@ -871,6 +1001,7 @@ let dbPick = { game: "", dot: -1 };
 registerGame({
 	type: "db",
 	rules: DB,
+	think: thinkDb,
 
 	// One tap. Returns { move } to play, { repaint } if only the selection changed,
 	// or null for a tap that means nothing.

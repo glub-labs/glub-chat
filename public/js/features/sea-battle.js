@@ -8,6 +8,7 @@ import { t } from "../i18n/index.js";
 import { gameColors, gameWhoHtml } from "./games.js";
 import { announceTurn, bannerHtml, callHtml, canSit, clockHtml, createDuel, dimmed, duelButton, me, movement, mySeat, other, pkOf, sha, shortWho } from "./duel.js";
 import { playGameSound } from "./game-sounds.js";
+import { thinkSea } from "../game-bots.js";
 import { shipSvg } from "./sea-ships.js";
 import { CELLS, FLEET, SIZE, answer, emptySide, merge, moveShip, pack, playSea, promiseAll, randomFleet, shotChar, shotsOf, useHash, valuesOf } from "../seabattle.js";
 
@@ -178,7 +179,7 @@ function banner(g, p, { seat, over, winner }, ink) {
 	return bannerHtml(g, { seat, over, winner, turn: p.turn, ink, say, news: newsText(g, p, ink) });
 }
 
-function table(g, p, { seat, seated, over, winner }) {
+function table(g, p, { seat, seated, over, winner, keys }) {
 	const ink = gameColors(g);
 	const wrap = (html) => `<span class="seaTable${over ? " seaOver" : ""}${seat && seated && !over && p.turn === seat ? " duelGo" : ""}">${html}</span>`;
 	const note = (html) => `<span class="t21Mid"><span>${html}</span></span>`;
@@ -216,7 +217,7 @@ function table(g, p, { seat, seated, over, winner }) {
 			`<span class="seaMine">${seaHtml(g, seat, { mine: true, values: known(g, seat, true), damage: damage[seat], small: true })}` +
 			`<span class="seaSide">${nameHtml(g, seat, ink[seat])}${fleetHtml(damage[seat])}` +
 			(over ? "" : duelButton(g, "fire", t(live && g.aim < 0 ? "game.sea_aim" : "game.sea_fire"), live && g.aim >= 0)) +
-			`</span></span>${clockHtml(g, turn, ink[turn])}`,
+			`</span></span>${clockHtml(g, turn, ink[turn])}${keys && `<span class="duelKeys">${keys}</span>`}`,
 	);
 }
 
@@ -257,6 +258,11 @@ const duel = createDuel({
 		merge(g.sides.o, s.so, at(g, "o"));
 	},
 	tap,
+	botMs: 1000,
+	think(g, seat) {
+		g.aim = thinkSea(new Map([...g.sides[other(seat)].a].map(([c, [v]]) => [c, v])), rand);
+		fire(g);
+	},
 	changed,
 	busy: () => t("game.sea_waiting"),
 	table,

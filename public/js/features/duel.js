@@ -36,7 +36,7 @@ import { entries } from "../core/state.js";
 import { identity, name } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
 import { gameSoundOn, gameSoundWanted, playGameSound, setGameSound, wakeGameSound } from "./game-sounds.js";
-import { SIDE_NAME_MAX, gameResolveOpponent, gameScopeTo, gameWhoHtml, newGameId, sideNames } from "./games.js";
+import { BOT_NAME, SIDE_NAME_MAX, gameResolveOpponent, gameScopeTo, gameWhoHtml, knowBot, newBot, newGameId, sideNames } from "./games.js";
 
 // The app's own functions this calls. app.js hands them over before anything here runs.
 export let appendSystem, dismissEntry, pushSystem, rerenderEntryEl, sendSide, sideTarget, stayAtBottom;
@@ -67,7 +67,9 @@ export const other = (seat) => (seat === "x" ? "o" : "x");
 export const pkOf = (g, seat) => (seat === "x" ? g.x : g.o);
 // the seat this client is playing. The seed is what says so: without it (another tab,
 // another device) there is nothing to play with, and it is a table being watched.
-export const mySeat = (g) => (!g.seed ? "" : me() === g.x ? "x" : me() === g.o ? "o" : "");
+export const mySeat = (g) => (!g.seed ? "" : playerOf(g) === g.x ? "x" : playerOf(g) === g.o ? "o" : "");
+// who a table is being played by here: me, or a bot at its own copy of it (see playBot)
+export const playerOf = (g) => g.as || me();
 export const canSit = (g) => g.x !== me() && !mySeat(g) && !g.placing && (!g.o || g.o === me());
 
 // my own handle at the table, which nobody else is going to tell me
@@ -82,7 +84,7 @@ export const duelButton = (g, what, label, on = true) =>
 	`<button class="duelBtn duel-${what}" type="button" data-game="${g.type}" data-game-id="${escapeHtml(g.g)}" data-game-at="${what}"${on ? "" : " disabled"}>${escapeHtml(label)}</button>`;
 
 export function clockHtml(g, turn, ink) {
-	if (!turn) return `<span class="duelClock"></span>`;
+	if (!turn || g.bot) return `<span class="duelClock"></span>`;
 	const spent = Math.min(TURN_MS, Date.now() - Math.max(g.since, g.rest));
 	return `<span class="duelClock"><span style="animation-duration:${TURN_MS}ms;animation-delay:${-Math.round(spent)}ms;background:${ink || "var(--accent)"}"></span></span>`;
 }
@@ -170,6 +172,7 @@ export function createDuel(kind) {
 			placing: null, // getting ready to sit down
 			seed: "", since: Date.now(), rest: 0, left: "",
 			sentAt: 0, sendTimer: 0, repeats: 0, entry: null, drawnAt: 0, bumpKey: "",
+			as: "", bot: null, withBot: false, botTimer: 0, // playing a bot: its copy of the table
 		};
 		kind.blank(g);
 		return g;
@@ -182,6 +185,7 @@ export function createDuel(kind) {
 			const dead = [...tables.values()].find((x) => x !== g && !mySeat(x) && !x.placing) || tables.values().next().value;
 			tables.delete(dead.g);
 			clearTimeout(dead.sendTimer);
+			clearTimeout(dead.botTimer);
 			takeDown(dead);
 		}
 	}
@@ -190,7 +194,7 @@ export function createDuel(kind) {
 	const isOver = (g, p) => !!p.champ || !!g.left;
 	const winnerOf = (g, p) => (g.left ? (g.left === "both" ? "" : other(g.left)) : p.champ);
 	// how things stand, for the game to draw
-	const standing = (g, p) => ({ seat: mySeat(g), seated: seated(g), over: isOver(g, p), winner: winnerOf(g, p) });
+	const standing = (g, p) => ({ seat: mySeat(g), seated: seated(g), over: isOver(g, p), winner: winnerOf(g, p), keys: botKeys(g, p) });
 	// the seats everything is waiting for, whether for a decision or for their client
 	const waitedOn = (g, p) => (!seated(g) || isOver(g, p) ? [] : p.turn ? [p.turn] : p.need);
 
@@ -206,6 +210,7 @@ export function createDuel(kind) {
 			g.repeats = 0;
 			send(g);
 		}
+		botSoon(g);
 		keep(g);
 		draw(g);
 		keepTime();
@@ -214,11 +219,11 @@ export function createDuel(kind) {
 	// --- sending ---------------------------------------------------------------------------
 
 	function send(g) {
-		if (g.sendTimer) return;
+		if (g.sendTimer || g.bot || g.withBot) return;
 		g.sendTimer = setTimeout(() => {
 			g.sendTimer = 0;
 			const seat = mySeat(g);
-			if (!seat) return;
+			if (!seat || g.bot) return;
 			g.sentAt = Date.now();
 			sendSide(kind.type, { g: g.g, x: g.x, o: g.o, n: name, ...kind.body(g, seat) }, gameScopeTo(g.scope));
 		}, Math.max(0, g.sentAt + SEND_GAP_MS - Date.now()));
@@ -237,6 +242,18 @@ export function createDuel(kind) {
 		if (meta.mine || from === me()) return; // what I do is done here before it is sent
 		const id = typeof d.g === "string" && /^[0-9a-f]{4,16}$/.test(d.g) ? d.g : "";
 		const o = d.o || "";
+		const held = id && tables.get(id);
+		if (held && d.off) {
+			// the host is not waiting for anybody after all
+			if (from !== held.x || held.bot || isOver(held, kind.look(held))) return;
+			if (mySeat(held) || held.placing) appendSystem(t("game.duel_nohost"));
+			drop(held);
+			return;
+		}
+		if (held && held.bot) {
+			withdraw(held); // somebody who has not heard
+			return;
+		}
 		if (!id || !isKey(d.x) || (o && !isKey(o)) || o === d.x || (from !== d.x && from !== o)) return;
 		if (!kind.valid(d)) return;
 		const at = Number(meta.createdAt);
@@ -293,6 +310,85 @@ export function createDuel(kind) {
 	}
 	onSide(kind.type, apply);
 
+	function drop(g) {
+		clearTimeout(g.sendTimer);
+		clearTimeout(g.botTimer);
+		tables.delete(g.g);
+		takeDown(g);
+	}
+
+	// --- against a bot ------------------------------------------------------------------------
+	// A bot sits at a table of its own, with its own secret, and the two tables tell each other
+	// exactly what two clients would. So it knows of my hand or my ships what anybody else
+	// would, and there is nothing here that has to remember not to look. None of it is sent.
+
+	const HEARD_MS = 250; // for word to get across: a shot is in the air, a card on its way
+	const withdraw = (g) => sendSide(kind.type, { g: g.g, x: g.x, off: 1 }, gameScopeTo(g.scope));
+
+	function playBot(g) {
+		if (g.x !== me() || !g.seed || g.o || g.bot) return;
+		clearTimeout(g.sendTimer);
+		g.sendTimer = 0;
+		if (!g.withBot) withdraw(g);
+		g.o = newBot(BOT_NAME);
+		g.sure = true;
+		const b = (g.bot = botTable(g));
+		b.seed = newSeed();
+		kind.prepare?.(b);
+		kind.begin(b, "o");
+		b.placing = null;
+		g.since = Date.now();
+		settle(g);
+	}
+	function botTable(g) {
+		const b = newTable(g.g, g.x, g.o, g.scope);
+		b.as = g.o;
+		b.sure = true;
+		return b;
+	}
+	function again(old) {
+		if (!old.bot || !isOver(old, kind.look(old))) return;
+		drop(old);
+		const g = newTable(newGameId(), me(), "", old.scope);
+		g.withBot = true;
+		remember(g);
+		comeToTable(g);
+	}
+
+	const tell = (from, to) => kind.take(to, mySeat(from), JSON.parse(JSON.stringify(kind.body(from, mySeat(from)))), playerOf(from), false);
+
+	function botSoon(g, wait = HEARD_MS) {
+		if (!g.bot || g.botTimer) return;
+		g.botTimer = setTimeout(() => {
+			g.botTimer = 0;
+			if (tables.get(g.g) === g) botHears(g);
+		}, wait);
+	}
+	function botHears(g) {
+		const b = g.bot;
+		const seat = mySeat(b);
+		tell(g, b);
+		while (kind.doMyPart(b, seat)); // whatever its client owes
+		if (tell(b, g)) {
+			g.since = Date.now();
+			settle(g);
+			return;
+		}
+		if (isOver(g, kind.look(g)) || kind.look(b).turn !== seat || g.rest > Date.now()) return;
+		g.botTimer = setTimeout(() => {
+			g.botTimer = 0;
+			if (tables.get(g.g) !== g || kind.look(b).turn !== seat) return;
+			kind.think(b, seat);
+			botSoon(g, 0);
+		}, kind.botMs);
+	}
+
+	// a bot while nobody has sat down, another game once one is over
+	function botKeys(g, p) {
+		const what = g.bot && isOver(g, p) ? "again" : g.x === me() && g.seed && !g.o && !g.withBot ? "play" : "";
+		return what && duelButton(g, `bot${what}`, t(`game.bot_${what}`));
+	}
+
 	function lostSeat(g) {
 		g.asked = 0;
 		g.seed = "";
@@ -309,6 +405,14 @@ export function createDuel(kind) {
 		for (const g of tables.values()) {
 			const p = kind.look(g);
 			if (isOver(g, p)) continue;
+			if (g.bot) {
+				// no clock; and kept in the log, but not for ever after somebody has walked away
+				if (now - g.since > 30 * 60_000) continue;
+				live = true;
+				botSoon(g);
+				if (now - g.drawnAt > REDRAW_MS) draw(g, true);
+				continue;
+			}
 			if (g.asked) {
 				live = true;
 				if (now - g.asked > ANSWER_MS) {
@@ -352,7 +456,7 @@ export function createDuel(kind) {
 			if (isOver(g, kind.look(g))) sessionStorage.removeItem(keepKey(g.g));
 			else {
 				const { x, o, scope, seed, sure, asked } = g;
-				sessionStorage.setItem(keepKey(g.g), JSON.stringify({ x, o, scope, seed, sure, asked, ...kind.save(g) }));
+				sessionStorage.setItem(keepKey(g.g), JSON.stringify({ x, o, scope, seed, sure, asked, ...kind.save(g), bot: g.bot && { seed: g.bot.seed, ...kind.save(g.bot) } }));
 			}
 		} catch {}
 	}
@@ -365,9 +469,27 @@ export function createDuel(kind) {
 			const g = newTable(id, s.x, s.o, s.scope);
 			Object.assign(g, { seed: s.seed, sure: s.sure, asked: s.asked });
 			kind.load(g, s);
+			if (s.bot) {
+				knowBot(g.o, BOT_NAME);
+				g.bot = botTable(g);
+				g.bot.seed = s.bot.seed;
+				kind.load(g.bot, s.bot);
+			}
 			return g;
 		} catch {
 			return null;
+		}
+	}
+
+	// Nobody will send word of a game that is only here, so after a reload it is looked for.
+	function resume() {
+		for (const key of Object.keys(sessionStorage)) {
+			const id = key.startsWith(keepKey("")) ? key.slice(keepKey("").length) : "";
+			if (!id || tables.has(id) || !/"bot":\{/.test(sessionStorage.getItem(key))) continue;
+			const g = revive(id);
+			if (!g?.bot) continue;
+			remember(g);
+			settle(g);
 		}
 	}
 
@@ -385,6 +507,7 @@ export function createDuel(kind) {
 		g.placing = null;
 		g.since = Date.now();
 		settle(g, true);
+		if (g.withBot) playBot(g);
 	}
 
 	// ...or first whatever the game wants done before that
@@ -432,7 +555,9 @@ export function createDuel(kind) {
 			if (canSit(g)) comeToTable(g);
 		} else if (what === "ready") {
 			if (g.placing) sitDown(g);
-		} else kind.tap(g, what);
+		} else if (what === "botplay") playBot(g);
+		else if (what === "botagain") again(g);
+		else kind.tap(g, what);
 	}
 
 	// --- the table in the log ----------------------------------------------------------------------------
@@ -504,7 +629,7 @@ export function createDuel(kind) {
 	}
 
 	const playing = () => [...tables.values()].some((g) => mySeat(g) && seated(g) && !isOver(g, kind.look(g)));
-	const duel = { start, tap, settle, draw, second, playing };
+	const duel = { start, tap, settle, draw, second, playing, resume };
 	addDuel(kind.type, duel);
 	return duel;
 }

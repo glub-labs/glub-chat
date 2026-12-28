@@ -8,7 +8,8 @@ import { t } from "../i18n/index.js";
 import { escapeHtml } from "../core/text.js";
 import { gameColors, gameWhoHtml } from "./games.js";
 import { playGameSound } from "./game-sounds.js";
-import { announceTurn, bannerHtml, callHtml, canSit, clockHtml, createDuel, dimmed, duelButton, me, mySeat, other, pkOf, sha, shortWho } from "./duel.js";
+import { announceTurn, bannerHtml, callHtml, canSit, clockHtml, createDuel, dimmed, duelButton, me, mySeat, other, pkOf, playerOf, sha, shortWho } from "./duel.js";
+import { think21 } from "../game-bots.js";
 import { WINS, chainsFor, emptySide, firstOf, merge, pack, playRound, promises, total, useHash } from "../twentyone.js";
 
 useHash(sha);
@@ -21,7 +22,7 @@ const ROUND_MAX = 60;
 const sideOf = (g, seat, r) => g.sides[seat].get(r) || emptySide();
 
 function chainsOf(g, r) {
-	if (!g.chains.has(r)) g.chains.set(r, chainsFor({ g: g.g, r, pk: me() }, g.seed));
+	if (!g.chains.has(r)) g.chains.set(r, chainsFor({ g: g.g, r, pk: playerOf(g) }, g.seed));
 	return g.chains.get(r);
 }
 
@@ -268,7 +269,7 @@ function onTable(g, p, seated) {
 	return { r, v: seated ? roundOf(g, r, true) : nobody };
 }
 
-function table(g, p, { seat, seated, over, winner }) {
+function table(g, p, { seat, seated, over, winner, keys }) {
 	const { r, v } = onTable(g, p, seated);
 	const ink = gameColors(g);
 	const turn = r === p.r && !over && seated ? p.turn : "";
@@ -301,6 +302,7 @@ function table(g, p, { seat, seated, over, winner }) {
 		const mine = turn === seat && v.phase === "play";
 		controls = duelButton(g, "stand", t("game.t21_stand"), mine) + duelButton(g, "hit", t("game.t21_hit"), mine);
 	} else if (!seated && canSit(g)) controls = duelButton(g, "sit", t("game.duel_sit"));
+	else controls = keys;
 
 	return (
 		`<span class="t21Table${over ? " t21Ended" : ""}${seat && turn === seat ? " duelGo" : ""}">` +
@@ -367,6 +369,11 @@ const duel = createDuel({
 	tap(g, what) {
 		if (what === "hit") playGameSound("place");
 		act(g, what === "hit" ? "h" : "s");
+	},
+	botMs: 900,
+	think(g, seat) {
+		const { hands, stood } = roundOf(g, progress(g).r, true);
+		act(g, think21(hands[seat], hands[other(seat)], stood[other(seat)]));
 	},
 	changed,
 	busy: () => t("game.t21_dealing"),

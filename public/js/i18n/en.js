@@ -1257,15 +1257,18 @@ export default {
 		// one line each for the games panel: what the game IS, in the terms of the
 		// game, and who plays it. Not what the command takes - the panel starts an
 		// open seat and the command list already documents "@name to challenge".
-		blurb_ttt: "three in a row. two players.",
-		blurb_c4: "drop discs, four in a line. two players.",
-		blurb_db: "close more boxes than they do. two players.",
-		blurb_t21: "closest to 21 without going over. two players, best of five.",
-		blurb_sea: "find their ships before they find yours. two players.",
+		blurb_ttt: "three in a row. two players, or you against a bot.",
+		blurb_c4: "drop discs, four in a line. two players, or you against a bot.",
+		blurb_db: "close more boxes than they do. two players, or you against a bot.",
+		blurb_t21: "closest to 21 without going over. two players or a bot, best of five.",
+		blurb_sea: "find their ships before they find yours. two players, or you against a bot.",
 		blurb_cq: "take over the world, one land at a time. two to four players, or you against bots.",
 		blurb_sudoku: "one grid, filled in by the whole channel.",
 		// dots and boxes only: how its board is played, shown until you pick a dot
 		db_hint: "tap two dots",
+		// against a bot
+		bot_play: "play a bot",
+		bot_again: "play again",
 		// twenty-one and sea battle
 		duel_open: "waiting for somebody to sit down",
 		duel_waiting: "waiting for {name} to sit down",

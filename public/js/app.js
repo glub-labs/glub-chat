@@ -369,7 +369,7 @@ import {
 } from "./features/voice-notes.js";
 import { closeSettingsChecked, loadedProfileContent, profileEditLoadedPk, syncProfileEditVisibility, wireProfileEdit } from "./features/profile-edit.js";
 import { noteReactedByMe, openNoteReactPicker, openReactPicker, reactOnNote, wireReactionPicker } from "./features/reaction-picker.js";
-import { gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
+import { gameBot, gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
 import { duelStart, duelTap, isDuel, wireDuels } from "./features/duel.js";
 import "./features/twenty-one.js"; // a duel each, which sign themselves on
 import "./features/sea-battle.js";
@@ -13759,6 +13759,7 @@ terminal.addEventListener("click", (e) => {
 	if (move) {
 		e.stopPropagation();
 		if (isDuel(move.getAttribute("data-game"))) duelTap(move.getAttribute("data-game"), move.getAttribute("data-game-id"), move.getAttribute("data-game-at"));
+		else if (move.getAttribute("data-game-at") === "bot") gameBot(move.getAttribute("data-game"), move.getAttribute("data-game-id"));
 		else gamePlay(move.getAttribute("data-game"), move.getAttribute("data-game-id"), Number(move.getAttribute("data-game-at")));
 		return;
 	}

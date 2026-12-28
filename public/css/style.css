@@ -5269,6 +5269,10 @@ html.fxOff .c4Disc.c4Win {
 	gap: 10px;
 	margin-top: 10px;
 }
+/* under a board that has no table of its own */
+.gameKeys {
+	max-width: 240px;
+}
 .duelBtn {
 	flex: 1;
 	font: inherit;
