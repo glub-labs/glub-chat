@@ -24,7 +24,9 @@
 //   forget(g, seat)     somebody else has that seat now
 //   save(g), load(g, s) for a reload
 //   tap(g, what)        a button on the table that is not about sitting down
-//   table(g, look)      the table's html, and `busy(g, look)` a word for between turns
+//   changed(g, look, at)  optional: something may have happened, about to be drawn
+//   touched()           optional: any button on the table at all, sitting down too
+//   table(g, look, at)  the table's html, and `busy(g, look)` a word for between turns
 
 import { sha256 } from "https://esm.sh/@noble/hashes@2.0.1/sha2";
 import { t } from "../i18n/index.js";
@@ -115,6 +117,9 @@ export function createDuel(kind) {
 
 	const seated = (g) => !!g.o && !g.asked && kind.began(g, "x") && kind.began(g, "o");
 	const isOver = (g, p) => !!p.champ || !!g.left;
+	const winnerOf = (g, p) => (g.left ? (g.left === "both" ? "" : other(g.left)) : p.champ);
+	// how things stand, for the game to draw
+	const standing = (g, p) => ({ seat: mySeat(g), seated: seated(g), over: isOver(g, p), winner: winnerOf(g, p) });
 	// the seats everything is waiting for, whether for a decision or for their client
 	const waitedOn = (g, p) => (!seated(g) || isOver(g, p) ? [] : p.turn ? [p.turn] : p.need);
 
@@ -346,6 +351,7 @@ export function createDuel(kind) {
 	function tap(id, what) {
 		const g = tables.get(id);
 		if (!g) return;
+		kind.touched?.();
 		if (what === "sit") {
 			if (canSit(g)) comeToTable(g);
 		} else if (what === "ready") {
@@ -356,7 +362,7 @@ export function createDuel(kind) {
 	// --- the table in the log ----------------------------------------------------------------------------
 
 	function stateText(g, p) {
-		const winner = g.left && g.left !== "both" ? other(g.left) : p.champ;
+		const winner = winnerOf(g, p);
 		if (g.left === "both") return t("game.duel_empty");
 		if (winner) {
 			const won = pkOf(g, winner) === me() ? t("game.you_win") : t("game.win", { name: gameWhoHtml(pkOf(g, winner)) });
@@ -379,7 +385,7 @@ export function createDuel(kind) {
 		return `<span class="ts">* ${head} *</span>`;
 	}
 
-	const html = (g, p = kind.look(g)) => `${headHtml(g, p)}\n${kind.table(g, p, { seat: mySeat(g), seated: seated(g), over: isOver(g, p) })}`;
+	const html = (g, p = kind.look(g)) => `${headHtml(g, p)}\n${kind.table(g, p, standing(g, p))}`;
 
 	function takeDown(g) {
 		if (!g.entry) return;
@@ -393,6 +399,7 @@ export function createDuel(kind) {
 	// to the bottom of the log for what a person would want to see: a turn, the end.
 	function draw(g, again = false) {
 		const p = kind.look(g);
+		kind.changed?.(g, p, standing(g, p));
 		const full = html(g, p);
 		const over = isOver(g, p);
 		const brief = over ? "" : headHtml(g, p);

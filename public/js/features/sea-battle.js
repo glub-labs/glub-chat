@@ -7,6 +7,7 @@
 import { t } from "../i18n/index.js";
 import { gameColors, gameWhoHtml } from "./games.js";
 import { canSit, clockHtml, createDuel, duelButton, me, movement, mySeat, other, pkOf, sha, shortWho } from "./duel.js";
+import { gameSoundOn, gameSoundWanted, playGameSound, setGameSound, wakeGameSound } from "./game-sounds.js";
 import { shipSvg } from "./sea-ships.js";
 import { CELLS, FLEET, SIZE, answer, emptySide, merge, moveShip, pack, playSea, promiseAll, randomFleet, shotChar, shotsOf, useHash, valuesOf } from "../seabattle.js";
 
@@ -15,6 +16,10 @@ useHash(sha);
 const TYPE = "sea";
 const FLY_MS = 700; // a shot landing
 const SWEEP_MS = 5000; // once round for the radar
+const CALL_MS = 1700; // "your turn", across the sea
+const FLIGHT_MS = 450; // from the gun to the splash, to the ear
+const DIM_MS = 400;
+const BEAT_MS = 1400;
 
 const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const at = (g, seat) => ({ g: g.g, pk: pkOf(g, seat) });
@@ -48,8 +53,16 @@ function fire(g) {
 
 function tap(g, what) {
 	const cell = /^c\d+$/.test(what) ? Number(what.slice(1)) : -1;
+	if (what === "sound") {
+		setGameSound(!gameSoundOn());
+		wakeGameSound();
+		playGameSound("aim");
+		duel.draw(g);
+		return;
+	}
 	if (g.placing) {
 		const place = g.placing;
+		playGameSound("place");
 		if (what === "shuffle") {
 			place.ships = randomFleet(rand);
 			place.held = -1;
@@ -66,10 +79,61 @@ function tap(g, what) {
 		if (g.aim === cell) fire(g);
 		else {
 			g.aim = cell;
+			playGameSound("aim");
 			duel.draw(g);
 		}
 	}
 }
+
+// --- telling the player ------------------------------------------------------------------
+
+// What has happened since the last time, as sounds, and when the turn last changed hands.
+// Only for the two playing: a battle being watched is silent.
+function changed(g, p, { seat, seated, over, winner }) {
+	if (!seat || !seated) return;
+	const was = g.heard;
+	const { last } = p;
+	const shot = last ? `${last.by}${last.cell}:${last.value}` : "";
+	// a shot in the air is still its owner's turn, so a hit does not announce it again
+	const turn = over ? "" : p.turn || was?.turn || "";
+	g.heard = { shot, turn, over };
+	gameSoundWanted(!over);
+	let wait = 0;
+	if (was && shot && shot !== was.shot) {
+		const mine = last.by === seat;
+		if (last.value < 0) {
+			if (mine) playGameSound("fire");
+			g.firedAt = Date.now();
+		} else {
+			// an answer can be here before the gun has finished
+			wait = mine ? Math.max(0, FLIGHT_MS - (Date.now() - (g.firedAt || 0))) / 1000 : 0;
+			playGameSound(!last.value ? "miss" : last.sunk ? "sunk" : mine ? "hit" : "struck", { wait });
+			wait += last.sunk ? 1.2 : 0.7;
+		}
+	}
+	if (over && was && !was.over) playGameSound(winner === seat ? "win" : "lose", { wait });
+	if (turn && turn !== was?.turn) {
+		g.turns = (g.turns || 0) + 1;
+		g.callWait = wait * 1000;
+		if (turn === seat) {
+			playGameSound("turn", { wait, away: true });
+			callBack();
+		}
+	}
+}
+
+// a tab in the background says so where it can be seen
+let title = "";
+function callBack() {
+	if (!document.hidden || title) return;
+	title = document.title;
+	document.title = `● ${t("game.sea_yours")}`;
+}
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden || !title) return;
+	document.title = title;
+	title = "";
+});
 
 // --- drawing --------------------------------------------------------------------------------
 
@@ -85,7 +149,7 @@ function known(g, seat, mine) {
 
 // One sea: its squares, with the ships lying under them. A ship is drawn once all of it is
 // known - mine always, theirs when it has gone down or their sea has been opened.
-function seaHtml(g, seat, { mine = false, values, damage = [], live = false, held = -1, small = false, sweep = false }) {
+function seaHtml(g, seat, { mine = false, values, damage = [], live = false, held = -1, small = false, sweep = false, wait = false, call = "" }) {
 	const shots = seat ? shotsOf(g.sides[other(seat)]) : [];
 	const hit = new Map(shots.map((c, i) => [c, i]));
 	const answers = seat ? g.sides[seat].a : new Map();
@@ -116,7 +180,8 @@ function seaHtml(g, seat, { mine = false, values, damage = [], live = false, hel
 		}
 	}
 	const radar = sweep ? `<span class="seaSweep" style="animation-duration:${SWEEP_MS}ms;animation-delay:-${Date.now() % SWEEP_MS}ms"></span>` : "";
-	return `<span class="seaGrid${small ? " seaSmall" : ""}${live ? " seaLive" : ""}">${radar}${ships}${cells}</span>`;
+	const dim = wait ? movement(g, `dim:${g.turns}`, DIM_MS, 900) : "";
+	return `<span class="seaGrid${small ? " seaSmall" : ""}${live ? " seaLive" : ""}${wait ? " seaWait" : ""}${dim ? " seaDimming" : ""}"${dim ? ` style="${dim}"` : ""}>${radar}${ships}${cells}${call}</span>`;
 }
 
 function hullHtml(cell, number, down, sunk, held) {
@@ -141,9 +206,35 @@ function newsText(g, p, ink) {
 	return t(value < 0 ? "game.sea_fired" : sunk ? "game.sea_sank" : value ? "game.sea_hit" : "game.sea_miss", { name, ship: sunk ? t(`game.sea_ship_${value}`) : "" });
 }
 
-function table(g, p, { seat, seated, over }) {
+const SPEAKER = `<path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/>`;
+const soundButton = (g) => {
+	const on = gameSoundOn();
+	return (
+		`<button class="seaSound" type="button" data-game="${TYPE}" data-game-id="${g.g}" data-game-at="sound" aria-pressed="${on}" aria-label="${t("game.sea_sound")}">` +
+		`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SPEAKER}<path d="${on ? "M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" : "M16.5 9.5l5 5M21.5 9.5l-5 5"}"/></svg></button>`
+	);
+};
+
+// Whose turn it is, said so it cannot be missed: filled in when it is yours, an empty frame
+// when it is not, and always in the same place.
+function bannerHtml(g, p, { seat, over, winner }, ink) {
+	const live = !over && p.turn === seat;
+	const again = live && p.last?.by === seat;
+	let say;
+	if (over) say = t(!winner ? "game.duel_empty" : winner === seat ? "game.you_win" : "game.sea_lost");
+	else if (live) say = t(again ? "game.sea_again" : "game.sea_yours");
+	else if (p.turn) say = t("game.sea_theirs", { name: shortWho(pkOf(g, p.turn), ink[p.turn]) });
+	else say = t("game.sea_waiting");
+	const won = over && winner === seat;
+	return (
+		`<span class="seaBanner${live ? " seaYours" : won ? " seaWon" : ""}" style="--beat:-${Date.now() % BEAT_MS}ms">` +
+		`<span class="seaSay"><b>${say}</b><span class="seaNews">${newsText(g, p, ink)}</span></span>${soundButton(g)}</span>`
+	);
+}
+
+function table(g, p, { seat, seated, over, winner }) {
 	const ink = gameColors(g);
-	const wrap = (html) => `<span class="seaTable${over ? " seaOver" : ""}">${html}</span>`;
+	const wrap = (html) => `<span class="seaTable${over ? " seaOver" : ""}${seat && seated && !over && p.turn === seat ? " seaGo" : ""}">${html}</span>`;
 	const note = (html) => `<span class="t21Mid"><span>${html}</span></span>`;
 
 	if (g.placing) {
@@ -167,13 +258,19 @@ function table(g, p, { seat, seated, over }) {
 	}
 	const them = other(seat);
 	const live = turn === seat;
+	const calling = live && p.last?.by !== seat ? movement(g, `call:${g.turns}`, CALL_MS, g.callWait) : "";
 	return wrap(
 		`<span class="seaTop">${nameHtml(g, them, ink[them])}${fleetHtml(damage[them])}</span>` +
-			seaHtml(g, them, { values: known(g, them, false), damage: damage[them], live, sweep: seated && !over }) +
-			note(seated ? newsText(g, p, ink) : t("game.sea_rules")) +
+			seaHtml(g, them, { values: known(g, them, false), damage: damage[them], live,
+				sweep: seated && !over && turn !== them,
+				wait: turn === them,
+				call: calling ? `<span class="seaCall" style="${calling}">${t("game.sea_yours")}</span>` : "",
+			}) +
+			// between the seas, not on top: on a short screen the top of the table is out of sight
+			(seated ? bannerHtml(g, p, { seat, over, winner }, ink) : note(t("game.sea_rules"))) +
 			`<span class="seaMine">${seaHtml(g, seat, { mine: true, values: known(g, seat, true), damage: damage[seat], small: true })}` +
 			`<span class="seaSide">${nameHtml(g, seat, ink[seat])}${fleetHtml(damage[seat])}` +
-			(over ? "" : duelButton(g, "fire", t("game.sea_fire"), live && g.aim >= 0)) +
+			(over ? "" : duelButton(g, "fire", t(live && g.aim < 0 ? "game.sea_aim" : "game.sea_fire"), live && g.aim >= 0)) +
 			`</span></span>${clockHtml(g, turn, ink[turn])}`,
 	);
 }
@@ -215,6 +312,8 @@ const duel = createDuel({
 		merge(g.sides.o, s.so, at(g, "o"));
 	},
 	tap,
+	touched: wakeGameSound,
+	changed,
 	busy: () => t("game.sea_waiting"),
 	table,
 });
