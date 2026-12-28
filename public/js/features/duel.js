@@ -121,9 +121,9 @@ document.addEventListener("visibilitychange", () => {
 	title = "";
 });
 
-export function callHtml(g) {
+export function callHtml(g, more = "") {
 	const style = movement(g, `call:${g.turns}`, CALL_MS, g.callWait);
-	return style ? `<span class="duelCall" style="${style}">${t("game.duel_yours")}</span>` : "";
+	return style ? `<span class="duelCall" style="${style}">${t("game.duel_yours")}${more && `<small>${more}</small>`}</span>` : "";
 }
 
 export function dimmed(g, on) {

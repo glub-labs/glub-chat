@@ -27,8 +27,8 @@
 // then
 //   p<land><country>      claim a land; the country is whose flag it is, the first time
 //   r<land><n>...         put down new armies
-//   a<from><to>           attack, to the end
-//   m<from><to>           move all but one, which ends the turn
+//   a<from><to>[n]        attack with n armies, to the end; without a number, with all but one
+//   m<from><to>[n]        move n to any land joined to it by your own, which ends the turn
 //   e                     end the turn
 //   q                     give up
 // with lands as letters, a to t, and numbers in base 36.
@@ -100,7 +100,7 @@ export function useHash(fn) {
 // --- one player's side ---------------------------------------------------------------------
 
 const HEX = /^[0-9a-f]{64}$/;
-const DEED = /^[-0-3](p[a-t][a-z]{2}|r([a-t][1-9a-z])+|a[a-t]{2}|m[a-t]{2}|e|q)$/;
+const DEED = /^[-0-3](p[a-t][a-z]{2}|r([a-t][1-9a-z])+|[am][a-t]{2}[0-9a-z]{0,2}|e|q)$/;
 const VOTE = /^[0-3]\.\d{1,4}$/;
 const DEEDS_MAX = 600;
 const VOTES_MAX = 60;
@@ -213,6 +213,14 @@ export function oddsOf(attack, defend) {
 // --- the game ----------------------------------------------------------------------------------------
 
 export const landsOf = (own, seat) => own.flatMap((o, land) => (o === seat ? [land] : []));
+// the other lands `seat` can walk to from one of theirs without leaving their own
+export function reach(own, seat, from) {
+	const seen = [from];
+	for (const land of seen) for (const x of NEAR[land] || []) if (own[x] === seat && !seen.includes(x)) seen.push(x);
+	return seen.slice(1);
+}
+export const canAttack = (s, land) => s.own[land] === s.seat && s.n[land] > 1 && NEAR[land].some((x) => s.own[x] !== s.seat);
+export const canMove = (s, land) => s.own[land] === s.seat && s.n[land] > 1 && NEAR[land].some((x) => s.own[x] === s.seat);
 export const holds = (own, seat, c) => c.lands.every((land) => own[land] === seat);
 export const incomeOf = (own, seat) =>
 	Math.max(3, Math.floor(landsOf(own, seat).length / 2)) + CONTINENTS.reduce((sum, c) => sum + (holds(own, seat, c) ? c.bonus : 0), 0);
@@ -342,24 +350,25 @@ export function play(id, sides) {
 				if (deed === "gone") break;
 				const [from, to] = [landIn(deed, 1), landIn(deed, 2)];
 				if (deed === "e") moving = false;
-				else if (own[from] !== seat || n[from] < 2 || !NEAR[from]?.includes(to)) continue;
-				else if (deed[0] === "m" && own[to] === seat) {
-					const count = n[from] - 1;
+				const count = deed.length > 3 ? parseInt(deed.slice(3), 36) : n[from] - 1;
+				if (!moving) break;
+				if (own[from] !== seat || !(count >= 1 && count < n[from])) continue;
+				if (deed[0] === "m" && reach(own, seat, from).includes(to)) {
 					n[to] += count;
-					n[from] = 1;
+					n[from] -= count;
 					saw("move", { seat, from, to, count });
 					moving = false;
-				} else if (deed[0] === "a" && own[to] !== seat && s.e < CHAIN - 60) {
+				} else if (deed[0] === "a" && own[to] !== seat && NEAR[from].includes(to) && s.e < CHAIN - 60) {
 					s.now = { seat, from, to };
 					const dice = roll(seat, own[to], seat);
 					if (!dice) return s;
 					if (dice.alone) return lastOne();
 					s.now = null;
 					s.battles++;
-					const was = { a: n[from] - 1, d: n[to], def: own[to] };
+					const was = { a: count, d: n[to], def: own[to] };
 					const r = storm(was.a, was.d, dice);
 					const won = !r.defend;
-					n[from] = won ? 1 : 1 + r.attack;
+					n[from] -= won ? count : count - r.attack;
 					n[to] = won ? r.attack : r.defend;
 					if (won) own[to] = seat;
 					const beaten = won && was.def >= 0 && !own.includes(was.def) ? was.def : -1;

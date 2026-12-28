@@ -19424,7 +19424,7 @@ const GAMES = [
 	{ id: "db", start: () => gameStart("db", ""), name: "game.db", blurb: "game.blurb_db", icon: "db", cells: ["dot", "hbar", "dot", "vbar", "on", "vbar", "dot", "hbar", "dot"] },
 	{ id: "t21", start: () => duelStart("t21"), name: "game.t21", blurb: "game.blurb_t21", icon: "t21", cells: ["back", "face"] },
 	{ id: "sea", start: () => duelStart("sea"), name: "game.sea", blurb: "game.blurb_sea", icon: "sea", svg: seaIconSvg },
-	{ id: "cq", start: () => duelStart("cq"), name: "game.cq", blurb: "game.blurb_cq", icon: "sea", svg: conquestIconSvg },
+	{ id: "cq", start: () => duelStart("cq2"), name: "game.cq", blurb: "game.blurb_cq", icon: "sea", svg: conquestIconSvg },
 	{ id: "sudoku", start: () => sudoStart(""), name: "game.sudoku", blurb: "game.blurb_sudoku", icon: "su", cells: ["5", "", "3", "", "7", "", "1", "", "9"] },
 ];
 
@@ -20571,7 +20571,7 @@ const COMMANDS = [
 	{
 		name: "conquest",
 		run() {
-			duelStart("cq");
+			duelStart("cq2");
 		},
 	},
 	{

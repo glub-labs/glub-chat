@@ -5368,6 +5368,10 @@ html.fxOff .c4Disc.c4Win {
 	pointer-events: none;
 	animation: duelCall 1700ms both;
 }
+.duelCall small {
+	display: block;
+	font-size: 0.6em;
+}
 .duelWait {
 	opacity: 0.4;
 }
@@ -6048,7 +6052,7 @@ html.fxOff .duelDimming {
 .cqSea .cqMap {
 	border-top: 1px solid var(--chrome-border);
 	cursor: pointer;
-	touch-action: manipulation;
+	touch-action: none; /* a drag on it is an attack, not a scroll */
 	-webkit-tap-highlight-color: transparent;
 }
 @container (min-width: 700px) {
@@ -6097,6 +6101,58 @@ html.fxOff .duelDimming {
 .cqConts .cqHeld,
 .cqConts .cqHeld b {
 	color: var(--ink);
+}
+/* new armies, waiting to be put down */
+.cqPips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 7px;
+	margin-bottom: 6px;
+}
+.cqPips i {
+	width: 20px;
+	height: 20px;
+	border: 2px solid var(--ink);
+	border-radius: 50%;
+	background: var(--ink);
+	box-sizing: border-box;
+}
+.cqPips .cqSpent {
+	background: none;
+	opacity: 0.45;
+}
+.cqInfo > .cqSend {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.cqSend strong {
+	min-width: 40px;
+	color: var(--fg);
+	font-size: 24px;
+	line-height: 1;
+	text-align: center;
+}
+.cqSend > span {
+	margin-left: 8px;
+	color: var(--fg);
+}
+.cqStep {
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 1px solid var(--chrome-border-strong);
+	border-radius: 8px;
+	background: none;
+	color: var(--fg);
+	font: inherit;
+	font-size: 22px;
+	line-height: 1;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.cqStep:disabled {
+	opacity: 0.35;
 }
 .cqFlags {
 	display: flex;
@@ -6177,7 +6233,7 @@ html.fxOff .duelDimming {
 .duelBtn.duel-claim,
 .duelBtn.duel-done,
 .duelBtn.duel-attack,
-.duelBtn.duel-go {
+.duelBtn.duel-move {
 	border-color: var(--accent);
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	color: var(--accent);

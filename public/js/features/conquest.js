@@ -25,16 +25,21 @@ import {
 } from "./duel.js";
 import {
 	CHAIN, CONTINENTS, FLAGS, HOLD, LANDS, NEAR, PEACE_FROM, ROUNDS, SEATS_MAX, SEA_ROUTES, chainFor, continentOf,
-	emptySide, holds, isPromise, landsOf, letter, merge, oddsOf, pack, play, sizeOf, useHash,
+	canAttack, canMove, emptySide, holds, isPromise, landsOf, letter, merge, oddsOf, pack, play, reach, sizeOf, useHash,
 } from "../conquest.js";
 
 useHash(sha);
 
-const TYPE = "cq";
-const PICK_MS = 20_000;
+const TYPE = "cq2"; // on the wire. "cq" was the first week's, whose moves were simpler
+// How long somebody may do nothing. Anything they do, down to a tap on the map, starts it
+// again, so it only ever runs out on people who have stopped playing...
+const PICK_MS = 30_000;
 const TURN_MS = 45_000;
-const BATTLE_MS = 5000; // each battle gives that much of the turn back: they take time to watch
-const GRACE_MS = 12_000; // everybody else gives it this much longer, for a move on its way
+const SHUFFLE_MS = 10_000; // nothing left to attack with: only moving armies about
+const LONGEST_MS = 5 * 60_000; // ...or on a turn that has gone on this long all the same
+const TAP_MS = 8000; // the others are told of taps, at most this often
+const GRACE_MS = 20_000; // and give it this much longer, for word on its way
+const NOTHING_LEFT_MS = 1100; // for a turn with nothing left to do in it to be seen ending
 const STAND_IN_MS = 5000; // for a witness to answer before the next one does it
 const GIVE_UP_MS = 75_000; // past the end of a turn with nobody heard from at all
 const CALL_AGAIN_MS = 20_000; // an open table says so again, for people arriving
@@ -55,7 +60,8 @@ function newTable(id, x, scope) {
 		asked: 0, seed: "", chain: null,
 		got: new Set(), // host: who is known to have heard that it has begun
 		sentAt: 0, sendTimer: 0, repeats: 0, heardAt: Date.now(),
-		clock: { key: "", at: Date.now() },
+		clock: { turn: "", pos: -1, at: Date.now(), began: Date.now() },
+		taps: { turn: "", n: 0, at: 0 }, ending: 0,
 		rollKey: "", rollAt: 0, idle: 0, auto: false,
 		left: false, // everybody else has gone quiet
 		st: null, // where the game is (conquest.js, play)
@@ -63,7 +69,7 @@ function newTable(id, x, scope) {
 		ui: blankUi(), entry: null, drawnAt: 0, bumpKey: "",
 	};
 }
-const blankUi = () => ({ sel: null, to: null, cc: "", put: [], moving: false });
+const blankUi = () => ({ sel: null, to: null, count: 0, cc: "", put: [] });
 
 const seatOf = (g, pk = me()) => g.roster.indexOf(pk);
 const mySeat = (g) => (g.seed && !g.asked ? seatOf(g) : -1);
@@ -163,6 +169,7 @@ function say(g) {
 		d.r = g.roster.map((pk, i) => [pk, g.sides[i].k]);
 		Object.assign(d, pack(g.sides[seat]));
 		d.h = g.sides.map(sizeOf);
+		if (g.taps.turn === turnKey(g)) d.w = [g.taps.turn, g.taps.n];
 		d.s = g.sides.map((side, i) => (i === seat ? 0 : pack(side)));
 		if (JSON.stringify(d).length > 6500) delete d.s;
 	}
@@ -262,6 +269,12 @@ function apply(d, meta) {
 				if (merge(s, d.s[i], domain(g, g.roster[i]))) news = s.hearsay = true;
 			});
 		}
+		// still there, and thinking
+		if (Array.isArray(d.w) && d.w[0] === turnKey(g) && g.st.seat === seat && d.w[1] > (g.taps.turn === d.w[0] ? g.taps.n : 0)) {
+			g.taps = { turn: d.w[0], n: Number(d.w[1]) || 0, at: 0 };
+			g.clock.at = Date.now();
+			if (!news) draw(g);
+		}
 		// they have not heard all of mine
 		if (mine >= 0 && Array.isArray(d.h) && !(d.h[mine] >= sizeOf(g.sides[mine]))) answer = true;
 	}
@@ -279,10 +292,41 @@ onSide(TYPE, apply);
 
 function wind(g) {
 	const { st } = g;
-	const key = `${st.seat}|${st.turn}`;
-	if (g.clock.key !== key) g.clock = { key, at: Date.now() };
+	const turn = turnKey(g);
+	const now = Date.now();
+	if (g.clock.turn !== turn) g.clock = { turn, pos: st.pos, at: now, began: now };
+	else if (g.clock.pos !== st.pos) Object.assign(g.clock, { pos: st.pos, at: now });
 }
-const allowed = (g) => (g.st.round ? TURN_MS + g.st.battles * BATTLE_MS : PICK_MS);
+const turnKey = (g) => `${g.st?.seat}|${g.st?.round}|${g.st?.turn}`;
+const anyAttack = (g) => LANDS.some((_, land) => canAttack(g.st, land));
+const shuffling = (g) => g.st.phase === "act" && !anyAttack(g);
+const allowed = (g) => Math.min(shuffling(g) ? SHUFFLE_MS : g.st.round ? TURN_MS : PICK_MS, Math.max(0, g.clock.began + LONGEST_MS - g.clock.at));
+
+// a tap of mine, in my turn
+function stillHere(g) {
+	const now = Date.now();
+	const turn = turnKey(g);
+	g.clock.at = now;
+	if (g.taps.turn !== turn) g.taps = { turn, n: 0, at: 0 };
+	if (now - g.taps.at < TAP_MS) return;
+	g.taps.at = now;
+	g.taps.n++;
+	send(g);
+}
+
+// nothing to attack with and nothing to move: no reason to have to say so
+const nothingLeft = (g) => g.st.phase === "act" && !LANDS.some((_, land) => canAttack(g.st, land) || canMove(g.st, land));
+function endIfDone(g) {
+	if (!canAct(g) || !nothingLeft(g) || g.ending) return;
+	const { pos } = g.st;
+	g.ending = setTimeout(() => {
+		g.ending = 0;
+		if (tables.get(g.g) !== g || g.st.pos !== pos || !canAct(g)) return;
+		g.auto = true; // not a sign that anybody is there
+		act(g, "e");
+		g.auto = false;
+	}, NOTHING_LEFT_MS);
+}
 
 let lastSecond = 0; // when the clock last ticked
 function second() {
@@ -303,6 +347,7 @@ function second() {
 		// this device was asleep: nobody else is late for that
 		if (slept && !mine) {
 			g.clock.at += slept;
+			g.clock.began += slept;
 			g.rollAt += slept;
 			g.heardAt = now;
 		}
@@ -456,14 +501,17 @@ function tap(id, what) {
 	else if (what === "close") closeMap();
 	else if (!canAct(g)) return;
 	else if (what.startsWith("flag-")) {
+		stillHere(g);
 		ui.cc = what.slice(5);
 		paint(g);
 	} else if (what === "claim") {
 		if (st.phase === "pick" && ui.sel !== null) act(g, `p${letter(ui.sel)}${st.flags[mySeat(g)] || ui.cc}`);
 	} else if (what === "undo") {
+		stillHere(g);
 		ui.put.pop();
 		paint(g);
 	} else if (what === "rest") {
+		stillHere(g);
 		while (ui.put.length && ui.put.length < st.add) ui.put.push(ui.put[ui.put.length - 1]);
 		playGameSound("place");
 		paint(g);
@@ -472,10 +520,12 @@ function tap(id, what) {
 		const count = new Map();
 		for (const land of ui.put) count.set(land, (count.get(land) || 0) + 1);
 		act(g, `r${[...count].map(([land, n]) => letter(land) + n.toString(36)).join("")}`);
-	} else if (what === "attack" || what === "go") {
-		if (st.phase === "act" && ui.sel !== null && ui.to !== null) act(g, `${what === "go" ? "m" : "a"}${letter(ui.sel)}${letter(ui.to)}`);
-	} else if (what === "move" || what === "back") {
-		g.ui = { ...blankUi(), moving: what === "move" };
+	} else if (what === "attack" || what === "move") {
+		if (st.phase === "act" && ui.to !== null) act(g, `${what[0]}${letter(ui.sel)}${letter(ui.to)}${ui.count.toString(36)}`);
+	} else if (what === "less" || what === "more") {
+		if (ui.to === null) return;
+		stillHere(g);
+		ui.count = Math.max(1, Math.min(st.n[ui.sel] - 1, ui.count + (what === "more" ? 1 : -1)));
 		paint(g);
 	} else if (what === "end") {
 		if (st.phase === "act") act(g, "e");
@@ -518,7 +568,10 @@ function follow(g) {
 		g.anim = { e, at: Date.now(), ms, before: g.view };
 		step(g);
 	}
-	if (!g.anim && !isOver(g)) yourTurn(g);
+	if (!g.anim && !isOver(g)) {
+		yourTurn(g);
+		endIfDone(g);
+	}
 }
 
 // one frame of whatever is moving
@@ -687,7 +740,7 @@ function bannerHtml(g, inks) {
 		text =
 			st.phase === "pick" ? t(st.flags[seat] ? "game.cq_say_pick" : "game.cq_say_first")
 			: st.phase === "place" ? t(ui.put.length === st.add ? "game.cq_say_placed" : st.add - ui.put.length === 1 ? "game.cq_say_place1" : "game.cq_say_place", { n: st.add - ui.put.length })
-			: t(ui.moving ? "game.cq_say_move" : "game.cq_say_act");
+			: t(nothingLeft(g) ? "game.cq_say_nothing" : shuffling(g) ? "game.cq_say_shuffle" : "game.cq_say_act");
 	} else if (seat >= 0 && st.seat === seat) text = t(st.phase === "roll" || g.anim?.e.t === "battle" ? "game.cq_say_roll" : "game.duel_yours");
 	else text = t("game.duel_theirs", { name: shortWho(g.roster[st.seat], inks[st.seat]) });
 	return (
@@ -792,6 +845,10 @@ function buildGate() {
 		if (button) return tap(button.dataset.gameId, button.dataset.gameAt);
 		if (open && map && e.target.closest(".cqMap")) tapMap(open, e);
 	});
+	gate.addEventListener("pointerdown", dragStart);
+	gate.addEventListener("pointermove", dragMove);
+	gate.addEventListener("pointerup", dragEnd);
+	gate.addEventListener("pointercancel", dragEnd);
 	document.addEventListener("keydown", (e) => e.key === "Escape" && open && closeMap());
 	document.getElementById("app").append(gate);
 }
@@ -821,7 +878,7 @@ function paint(g) {
 	const inks = inksOf(g);
 	const { st } = g;
 	put("title", `${t("game.cq")}<small>${isOver(g) ? "" : st.round ? t("game.cq_round", { n: st.round, of: ROUNDS }) : t("game.cq_claiming")}</small>`);
-	put("sea", seaHtml(g, inks) + (canAct(g) ? callHtml(g) : ""));
+	put("sea", seaHtml(g, inks) + (canAct(g) ? callHtml(g, st.phase === "place" ? t(st.add === 1 ? "game.cq_call_place1" : "game.cq_call_place", { n: st.add }) : "") : ""));
 	put("players", playersHtml(g, inks));
 	put("banner", bannerHtml(g, inks));
 	put("clock", clockHtml(g, inks));
@@ -829,9 +886,7 @@ function paint(g) {
 	put("keys", keysHtml(g));
 }
 
-const canAttack = (g, land) => g.st.own[land] === g.st.seat && g.st.n[land] > 1;
-const enemiesOf = (g, land) => NEAR[land].filter((x) => g.st.own[x] !== g.st.seat);
-const friendsOf = (g, land) => NEAR[land].filter((x) => g.st.own[x] === g.st.seat);
+const isMoving = (g) => g.ui.to !== null && g.st.own[g.ui.to] === g.st.seat;
 
 function seaHtml(g, inks) {
 	const { ui, st } = g;
@@ -849,12 +904,15 @@ function seaHtml(g, inks) {
 	else if (st.phase === "roll" && st.now) arrow(st.now.from, st.now.to, st.now.seat, "cqMarch");
 	else {
 		if (canAct(g)) {
-			if (st.phase === "place") for (const land of ui.put) add[land] = (add[land] || 0) + 1;
-			if (st.phase === "act" && ui.sel !== null && ui.to === null && canAttack(g, ui.sel)) {
-				for (const land of ui.moving ? friendsOf(g, ui.sel) : enemiesOf(g, ui.sel)) marks[land] = "cqAim";
+			if (st.phase === "place") {
+				for (const land of ui.put) add[land] = (add[land] || 0) + 1;
+				if (ui.put.length < st.add) for (const land of landsOf(st.own, st.seat)) marks[land] = "cqAim";
+			}
+			if (st.phase === "act" && ui.sel !== null && ui.to === null && canAttack(st, ui.sel)) {
+				for (const land of NEAR[ui.sel]) if (st.own[land] !== st.seat) marks[land] = "cqAim";
 			}
 		}
-		if (ui.sel !== null) marks[ui.sel] = "cqLit";
+		if (ui.sel !== null && marks[ui.sel] !== "cqAim") marks[ui.sel] = "cqLit";
 		if (ui.to !== null) arrow(ui.sel, ui.to, st.seat);
 	}
 	return mapHtml(g, inks, { marks, more, add, big: true });
@@ -893,7 +951,7 @@ function infoHtml(g, inks) {
 	const { st, ui } = g;
 	if (g.anim?.e.t === "battle") return battleHtml(g, inks);
 	if (st.phase === "roll" && st.now) return `<b>${t("game.cq_versus", { a: LANDS[st.now.from], b: LANDS[st.now.to] })}</b><span class="cqDice cqTumble">${dieHtml(5, "") + dieHtml(3, "") + dieHtml(6, "")}</span>`;
-	const tip = (key) => `<span>${t(`game.cq_tip_${key}`)}</span>`;
+	const tip = (key) => `<span>${t(`game.cq_tip_${key}`, { land: ui.to === null ? "" : LANDS[ui.to] })}</span>`;
 	if (!canAct(g)) return ui.sel !== null ? landHtml(g, ui.sel, inks) : (isOver(g) ? "" : tip("wait")) + continentsHtml(g, inks);
 	const { sel, to } = ui;
 	if (st.phase === "pick") {
@@ -902,15 +960,28 @@ function infoHtml(g, inks) {
 		const flags = FLAGS[sel].map((cc) => `<button class="cqPick${cc === ui.cc ? " on" : ""}" type="button" data-game="${TYPE}" data-game-id="${g.g}" data-game-at="flag-${cc}" aria-label="${cc}">${flagOf(cc)}</button>`);
 		return `<b>${LANDS[sel]}</b><span class="cqFlags">${flags.join("")}</span>`;
 	}
-	if (st.phase === "place") return sel === null ? tip("place") + continentsHtml(g, inks) : landHtml(g, sel, inks, ui.put.filter((land) => land === sel).length);
-	if (to !== null && ui.moving) return `<b>${t("game.cq_moving", { n: st.n[sel] - 1, a: LANDS[sel], b: LANDS[to] })}</b>`;
+	if (st.phase === "place") {
+		// the armies themselves, to be used up
+		const pips = Array.from({ length: st.add }, (_, i) => `<i${i < ui.put.length ? ' class="cqSpent"' : ""}></i>`).join("");
+		return (
+			`<span class="cqPips" style="--ink:${inks[st.seat]}">${pips}</span>` +
+			(sel === null ? tip("place") + continentsHtml(g, inks) : landHtml(g, sel, inks, ui.put.filter((land) => land === sel).length))
+		);
+	}
 	if (to !== null) {
-		const [a, d] = [st.n[sel] - 1, st.n[to]];
+		const [a, d] = [ui.count, st.n[to]];
+		const most = st.n[sel] - 1;
 		const chance = Math.min(99, Math.max(1, Math.round(oddsOf(a, d) * 100)));
-		return `<b>${t("game.cq_versus", { a: LANDS[sel], b: LANDS[to] })}</b><span>${t("game.cq_chance", { a, b: d, n: chance })}</span>`;
+		const step = (what, sign, on) => `<button class="cqStep" type="button" data-game="${TYPE}" data-game-id="${g.g}" data-game-at="${what}" aria-label="${t(`game.cq_${what}`)}"${on ? "" : " disabled"}>${sign}</button>`;
+		return (
+			`<b>${t(isMoving(g) ? "game.cq_moving" : "game.cq_versus", { a: LANDS[sel], b: LANDS[to] })}</b>` +
+			`<span class="cqSend">${step("less", "−", a > 1)}<strong>${a}</strong>${step("more", "+", a < most)}` +
+			`<span>${isMoving(g) ? t("game.cq_stay", { n: st.n[sel] - a }) : t("game.cq_chance", { b: d, n: chance })}</span></span>` +
+			(isMoving(g) ? tip(canAttack(st, to) ? "switch" : "last") : "")
+		);
 	}
 	if (sel !== null) return landHtml(g, sel, inks) + (st.own[sel] === st.seat && st.n[sel] < 2 ? `<span>${t("game.cq_alone")}</span>` : "");
-	return tip(ui.moving ? "move" : "act") + continentsHtml(g, inks);
+	return tip(nothingLeft(g) ? "nothing" : anyAttack(g) ? "act" : "noattack") + continentsHtml(g, inks);
 }
 
 function keysHtml(g) {
@@ -924,8 +995,7 @@ function keysHtml(g) {
 		return key("undo", "undo", length > 0) + (length === st.add ? key("done", "ready_place") : key("rest", "rest", length > 0));
 	}
 	if (st.seat !== mySeat(g)) return "";
-	if (ui.moving) return key("back", "back") + key("go", "go", ui.to !== null);
-	return key("end", "end") + key("move", "move") + key("attack", "attack", ui.to !== null);
+	return key("end", "end") + (isMoving(g) ? key("move", "move") : key("attack", "attack", ui.to !== null));
 }
 
 // --- a finger on the map ---------------------------------------------------------------------------------------------------
@@ -956,18 +1026,80 @@ function landAt(x, y, scale, useful) {
 	return exact >= 0 ? { land: exact, cc } : null;
 }
 
+// from one land to another, all that can go: true if that is something to do
+function aim(g, from, to) {
+	const { st } = g;
+	if (st.phase !== "act" || st.own[from] !== st.seat || st.n[from] < 2) return false;
+	const ok = st.own[to] === st.seat ? reach(st.own, st.seat, from).includes(to) : NEAR[from].includes(to);
+	if (ok) Object.assign(g.ui, { sel: from, to, count: st.n[from] - 1 });
+	return ok;
+}
+
+// The same by dragging from one to the other, with an arrow under the finger.
+let drag = null;
+function mapPoint(el, e) {
+	const box = el.getBoundingClientRect();
+	const scale = map.MAP_W / box.width;
+	return [(e.clientX - box.left) * scale, (e.clientY - box.top) * scale, scale];
+}
+function dragStart(e) {
+	const el = e.target.closest(".cqMap");
+	drag = null;
+	if (!el || !map || !open || !e.isPrimary || !canAct(open) || open.st.phase !== "act") return;
+	const { st } = open;
+	const hit = landAt(...mapPoint(el, e), (land) => st.own[land] === st.seat && st.n[land] > 1);
+	if (hit && st.own[hit.land] === st.seat && st.n[hit.land] > 1) drag = { from: hit.land, x: e.clientX, y: e.clientY, on: false, pos: st.pos };
+}
+function dragMove(e) {
+	if (!drag || !open) return;
+	if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 14) return;
+	const el = gate.querySelector(".cqMap");
+	if (!drag.on) {
+		drag.on = true;
+		// the map is about to be drawn again, and a finger stays with what it first touched
+		gate.setPointerCapture(e.pointerId);
+		Object.assign(open.ui, { sel: drag.from, to: null });
+		stillHere(open);
+		paint(open);
+	}
+	const svg = (el.isConnected ? el : gate.querySelector(".cqMap")).querySelector("svg");
+	let line = svg.querySelector(".cqDrag");
+	if (!line) {
+		line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+		line.setAttribute("class", "cqArrow cqDrag");
+		svg.append(line);
+	}
+	const [x, y] = mapPoint(svg, e);
+	line.setAttribute("d", `M${map.SPOTS[drag.from].join(" ")}L${Math.round(x)} ${Math.round(y)}`);
+}
+function dragEnd(e) {
+	const d = drag;
+	drag = null;
+	if (!d?.on || !open) return;
+	draggedAt = Date.now(); // the click that comes after it is not a tap
+	gate.querySelector(".cqDrag")?.remove();
+	const g = open;
+	if (e.type === "pointerup" && canAct(g) && g.st.pos === d.pos) {
+		const { st } = g;
+		const near = new Set([...reach(st.own, st.seat, d.from), ...NEAR[d.from].filter((x) => st.own[x] !== st.seat)]);
+		const hit = landAt(...mapPoint(gate.querySelector(".cqMap"), e), (land) => near.has(land));
+		if (hit && aim(g, d.from, hit.land)) playGameSound("aim");
+	}
+	paint(g);
+}
+let draggedAt = 0;
+
 function tapMap(g, e) {
+	if (Date.now() - draggedAt < 300) return;
 	const box = e.target.closest(".cqMap").getBoundingClientRect();
 	const scale = map.MAP_W / box.width;
 	const { ui, st } = g;
 	const mine = canAct(g);
 	const isMine = (land) => st.own[land] === st.seat;
-	const near = (land) => ui.sel !== null && isMine(ui.sel) && st.n[ui.sel] > 1 && NEAR[ui.sel].includes(land);
 	const useful = (land) => {
 		if (!mine) return true;
 		if (st.phase === "pick") return st.own[land] < 0;
-		if (st.phase === "place") return isMine(land);
-		return isMine(land) || (!ui.moving && (near(land) || NEAR[land].some((x) => canAttack(g, x))));
+		return isMine(land) || (st.phase === "act" && NEAR[land].some((x) => canAttack(st, x)));
 	};
 	const hit = landAt((e.clientX - box.left) * scale, (e.clientY - box.top) * scale, scale, useful);
 	if (!hit) {
@@ -977,6 +1109,7 @@ function tapMap(g, e) {
 	}
 	const { land } = hit;
 	wakeGameSound();
+	if (mine) stillHere(g);
 	if (mine && useful(land) && st.phase !== "place") playGameSound("aim");
 	if (!mine) ui.sel = ui.sel === land ? null : land;
 	else if (st.phase === "pick") {
@@ -987,16 +1120,13 @@ function tapMap(g, e) {
 			ui.put.push(land);
 			playGameSound("place");
 		}
-	} else if (isMine(land)) {
-		if (ui.moving && near(land)) ui.to = land;
-		else Object.assign(ui, { sel: land, to: null });
-	} else if (!ui.moving) {
-		if (near(land)) ui.to = land;
-		else {
-			// straight at them: from whichever of mine beside it is strongest
-			const from = NEAR[land].filter((x) => canAttack(g, x)).sort((a, b) => st.n[b] - st.n[a])[0];
-			Object.assign(ui, from === undefined ? { sel: land, to: null } : { sel: from, to: land });
-		}
+	} else if (ui.sel !== null && ui.to !== land && aim(g, ui.sel, land)) {
+		// from the land picked before to this one, whether to attack it or to join it
+	} else if (isMine(land)) Object.assign(ui, { sel: land, to: null });
+	else {
+		// straight at them: from whichever of mine beside it is strongest
+		const from = NEAR[land].filter((x) => canAttack(st, x)).sort((a, b) => st.n[b] - st.n[a])[0];
+		if (from === undefined || !aim(g, from, land)) Object.assign(ui, { sel: land, to: null });
 	}
 	paint(g);
 }
