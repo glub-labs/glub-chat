@@ -517,6 +517,7 @@ function applyGameState(kind, d, meta) {
 	const held = games.get(`${kind.type}:${g}`);
 	if (d.off) {
 		// the host is not waiting for anybody after all
+		if (meta.mine) return; // me saying so, which comes back here like everything I send
 		if (!held || held.bot || held.x !== String(meta.pubkey || "").toLowerCase() || R.isOver(held.b)) return;
 		if (held.entry) dismissEntry(held.entry);
 		games.delete(`${kind.type}:${g}`);
