@@ -166,6 +166,29 @@ export function soundDesk(ac) {
 			tone(t + 0.5, 1.5, "sawtooth", 115, 46, 0.2, 0.25); // the hull going
 			bubbles(t + 1, 6);
 		},
+		// cards: flicked onto cloth, turned over, a knuckle on the table for "enough"
+		card(t) {
+			hiss(t, 0.09, "bandpass", 2600, 5200, 1.1, { q: 1.2, attack: 0.02 });
+			hiss(t + 0.07, 0.05, "lowpass", 1300, 500, 1.4);
+		},
+		flip(t) {
+			hiss(t, 0.12, "bandpass", 1500, 4200, 1, { q: 1.4, attack: 0.05 });
+			hiss(t + 0.12, 0.04, "highpass", 2200, 2200, 0.9);
+		},
+		stand(t) {
+			for (const at of [0, 0.15]) {
+				hiss(t + at, 0.05, "bandpass", 900, 500, 1.6);
+				tone(t + at, 0.11, "sine", 260, 150, 0.9);
+			}
+		},
+		full: (t) => [1047, 1319, 1568, 2093].forEach((f, i) => tone(t + i * 0.07, 0.7, "sine", f, f, 0.3)),
+		bust(t) {
+			tone(t, 0.5, "sawtooth", 240, 62, 0.32);
+			hiss(t, 0.35, "bandpass", 1200, 250, 0.9);
+		},
+		took: (t) => notes(t, [659, 988], 0.13, 0.25),
+		gave: (t) => notes(t, [392, 294], 0.17, 0.25),
+		even: (t) => notes(t, [440, 440], 0.17, 0.2),
 		win: (t) => notes(t, [523, 659, 784, 1047], 0.13, 0.3),
 		lose: (t) => notes(t, [392, 330, 262, 196], 0.2, 0.4),
 	};

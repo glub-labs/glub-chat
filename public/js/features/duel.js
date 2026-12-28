@@ -24,8 +24,8 @@
 //   forget(g, seat)     somebody else has that seat now
 //   save(g), load(g, s) for a reload
 //   tap(g, what)        a button on the table that is not about sitting down
-//   changed(g, look, at)  optional: something may have happened, about to be drawn
-//   touched()           optional: any button on the table at all, sitting down too
+//   changed(g, look, at)  optional: something may have happened in a game I am playing, and
+//                       is about to be drawn: the sounds of it, and announceTurn
 //   table(g, look, at)  the table's html, and `busy(g, look)` a word for between turns
 
 import { sha256 } from "https://esm.sh/@noble/hashes@2.0.1/sha2";
@@ -35,6 +35,7 @@ import { displayNameForPubkey } from "../core/names.js";
 import { entries } from "../core/state.js";
 import { identity, name } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
+import { gameSoundOn, gameSoundWanted, playGameSound, setGameSound, wakeGameSound } from "./game-sounds.js";
 import { SIDE_NAME_MAX, gameResolveOpponent, gameScopeTo, gameWhoHtml, newGameId, sideNames } from "./games.js";
 
 // The app's own functions this calls. app.js hands them over before anything here runs.
@@ -82,6 +83,74 @@ export function clockHtml(g, turn, ink) {
 	if (!turn) return `<span class="duelClock"></span>`;
 	const spent = Math.min(TURN_MS, Date.now() - Math.max(g.since, g.rest));
 	return `<span class="duelClock"><span style="animation-duration:${TURN_MS}ms;animation-delay:${-Math.round(spent)}ms;background:${ink || "var(--accent)"}"></span></span>`;
+}
+
+// --- whose turn, said so it cannot be missed ------------------------------------------------
+// A banner that fills in when it is yours and is an empty frame when it is not, words that
+// cross the table as it arrives, what is not for you to touch gone dim, and a sound.
+
+const CALL_MS = 1700;
+const DIM_MS = 400;
+const BEAT_MS = 1400;
+
+// Told by a game's `changed` whenever it is somebody's turn; `turn` is empty while the
+// clients are busy, which does not count as it having gone. `wait`: seconds until whatever
+// led to it has been seen and heard. True if I was told.
+export function announceTurn(g, turn, seat, over, wait = 0) {
+	if (over) g.toldTurn = "";
+	if (over || !turn || turn === g.toldTurn) return false;
+	g.toldTurn = turn;
+	g.turns = (g.turns || 0) + 1;
+	g.callWait = wait * 1000;
+	if (turn !== seat) return false;
+	playGameSound("turn", { wait, away: true });
+	callBack();
+	return true;
+}
+
+// a tab in the background says so where it can be seen
+let title = "";
+function callBack() {
+	if (!document.hidden || title) return;
+	title = document.title;
+	document.title = `● ${t("game.duel_yours")}`;
+}
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden || !title) return;
+	document.title = title;
+	title = "";
+});
+
+export function callHtml(g) {
+	const style = movement(g, `call:${g.turns}`, CALL_MS, g.callWait);
+	return style ? `<span class="duelCall" style="${style}">${t("game.duel_yours")}</span>` : "";
+}
+
+export function dimmed(g, on) {
+	const style = on ? movement(g, `dim:${g.turns}`, DIM_MS, 900) : "";
+	return { cls: on ? ` duelWait${style ? " duelDimming" : ""}` : "", style: style ? ` style="${style}"` : "" };
+}
+
+function soundButton(g) {
+	const on = gameSoundOn();
+	return (
+		`<button class="duelSound" type="button" data-game="${g.type}" data-game-id="${escapeHtml(g.g)}" data-game-at="sound" aria-pressed="${on}" aria-label="${t("game.duel_sound")}">` +
+		`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+		`<path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/><path d="${on ? "M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" : "M16.5 9.5l5 5M21.5 9.5l-5 5"}"/></svg></button>`
+	);
+}
+
+// `say` where a game has something better than whose turn it is; `news` is the line under it
+export function bannerHtml(g, { seat, over, winner, turn, ink, say = "", news }) {
+	const live = !over && turn === seat;
+	const won = over && winner === seat;
+	let text = say;
+	if (over) text = t(!winner ? "game.duel_empty" : won ? "game.you_win" : "game.duel_lost");
+	else if (!say) text = live ? t("game.duel_yours") : t("game.duel_theirs", { name: shortWho(pkOf(g, turn), ink[turn]) });
+	return (
+		`<span class="duelBanner${live ? " duelYours" : won ? " duelWon" : ""}" style="--beat:-${Date.now() % BEAT_MS}ms">` +
+		`<span class="duelSay"><b>${text}</b><span class="duelNews">${news}</span></span>${soundButton(g)}</span>`
+	);
 }
 
 function newSeed() {
@@ -328,6 +397,7 @@ export function createDuel(kind) {
 	}
 
 	function start(arg = "") {
+		wakeGameSound(); // a command typed is as good as a tap
 		const scope = sideTarget(null);
 		if (!scope) {
 			appendSystem(t("game.nowhere"));
@@ -351,8 +421,12 @@ export function createDuel(kind) {
 	function tap(id, what) {
 		const g = tables.get(id);
 		if (!g) return;
-		kind.touched?.();
-		if (what === "sit") {
+		if (what === "sound") setGameSound(!gameSoundOn());
+		wakeGameSound();
+		if (what === "sound") {
+			playGameSound("aim");
+			draw(g);
+		} else if (what === "sit") {
 			if (canSit(g)) comeToTable(g);
 		} else if (what === "ready") {
 			if (g.placing) sitDown(g);
@@ -399,7 +473,10 @@ export function createDuel(kind) {
 	// to the bottom of the log for what a person would want to see: a turn, the end.
 	function draw(g, again = false) {
 		const p = kind.look(g);
-		kind.changed?.(g, p, standing(g, p));
+		const at = standing(g, p);
+		// a game being watched is silent
+		if (at.seat && at.seated) kind.changed?.(g, p, at);
+		gameSoundWanted([...duels.values()].some((d) => d.playing()));
 		const full = html(g, p);
 		const over = isOver(g, p);
 		const brief = over ? "" : headHtml(g, p);
@@ -424,7 +501,8 @@ export function createDuel(kind) {
 		}, 1100);
 	}
 
-	const duel = { start, tap, settle, draw, second };
+	const playing = () => [...tables.values()].some((g) => mySeat(g) && seated(g) && !isOver(g, kind.look(g)));
+	const duel = { start, tap, settle, draw, second, playing };
 	duels.set(kind.type, duel);
 	return duel;
 }

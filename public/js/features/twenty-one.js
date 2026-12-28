@@ -7,7 +7,8 @@
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../core/text.js";
 import { gameColors, gameWhoHtml } from "./games.js";
-import { canSit, clockHtml, createDuel, duelButton, me, mySeat, other, pkOf, sha, shortWho } from "./duel.js";
+import { playGameSound } from "./game-sounds.js";
+import { announceTurn, bannerHtml, callHtml, canSit, clockHtml, createDuel, dimmed, duelButton, me, mySeat, other, pkOf, sha, shortWho } from "./duel.js";
 import { WINS, chainsFor, emptySide, firstOf, merge, pack, playRound, promises, total, useHash } from "../twentyone.js";
 
 useHash(sha);
@@ -137,6 +138,55 @@ function take(g, seat, d, from, fresh) {
 	return news;
 }
 
+// --- the sounds of it ---------------------------------------------------------------------
+
+const NOTHING = { r: -1, over: false };
+
+// what is on the table now against what was: cards that have come, cards that have turned
+// over, somebody standing or going over, the round, the game
+function changed(g, p, { seat, over, winner }) {
+	const { r, v } = onTable(g, p, true);
+	const was = g.heard || (g.back ? null : NOTHING);
+	const now = { r, over, done: v.phase === "done", bust: v.bust, stood: { ...v.stood }, cards: {}, faces: {}, full: {} };
+	for (const s of ["x", "o"]) {
+		now.cards[s] = v.hands[s].length;
+		now.faces[s] = v.hands[s].filter((c) => c !== null).length;
+		now.full[s] = now.cards[s] > 0 && now.faces[s] === now.cards[s] && total(v.hands[s]) === 21;
+	}
+	g.heard = now;
+	// one thing after another, however fast the messages come
+	let at = Math.max(0, ((g.soundTill || 0) - Date.now()) / 1000);
+	const say = (name, takes) => {
+		playGameSound(name, { wait: at });
+		at += takes;
+	};
+	if (was) {
+		const same = was.r === r;
+		const had = (what, s) => (same ? was[what][s] : 0);
+		const sum = (f) => f("x") + f("o");
+		const dealt = sum((s) => Math.max(0, now.cards[s] - had("cards", s)));
+		for (let i = 0; i < dealt; i++) say("card", DEAL_STEP_MS / 1000);
+		if (dealt) at += 0.2;
+		if (same && sum((s) => now.faces[s] - was.faces[s]) > dealt) say("flip", 0.25);
+		const news = (what, s) => now[what][s] && !had(what, s);
+		if (v.phase === "play" && ["x", "o"].some((s) => news("stood", s))) say("stand", 0.35);
+		if (now.bust && !(same && was.bust)) say("bust", 0.6);
+		else if (["x", "o"].some((s) => news("full", s))) say("full", 0.6);
+		if (over && !was.over) say(winner === seat ? "win" : "lose", 1);
+		else if (now.done && !(same && was.done)) say(!v.win ? "even" : v.win === seat ? "took" : "gave", 0.6);
+	}
+	const turn = r === p.r ? p.turn : "";
+	// the words cross the table for the first turn of a round. After that it goes back and
+	// forth too fast for them, and there are cards to look at.
+	if (turn === seat && g.calledFor !== r) {
+		g.calledFor = r;
+		g.calling = (g.turns || 0) + (g.toldTurn === turn ? 0 : 1);
+	}
+	if (announceTurn(g, turn, seat, over, at)) at += 0.35;
+	g.soundTill = Date.now() + at * 1000;
+	if (now.done) g.toldTurn = ""; // a new round is a new turn, even for the same player
+}
+
 // --- the table -------------------------------------------------------------------------------------
 
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
@@ -179,7 +229,7 @@ function cardHtml(g, key, card, { peek = false, order = 0 } = {}) {
 	);
 }
 
-function seatHtml(g, seat, r, v, score, { mine, ink, top, turn, out }) {
+function seatHtml(g, seat, r, v, score, { mine, ink, top, turn, out, dim, call }) {
 	const pk = pkOf(g, seat);
 	const cards = v.hands[seat];
 	const hidden = cards.length > 0 && cards[0] === null;
@@ -206,7 +256,7 @@ function seatHtml(g, seat, r, v, score, { mine, ink, top, turn, out }) {
 	const heat = Math.max(0, Math.min(1, (sum - 8) / 13)).toFixed(2);
 	return (
 		`<span class="${cls}" style="--ink:${ink || "var(--muted)"};--heat:${heat}">` +
-		(top ? who : "") + `<span class="t21Hand" style="--n:${Math.max(2, cards.length)}">${hand}</span>` + (top ? "" : who) +
+		(top ? who : "") + `<span class="t21Lay${dim.cls}"${dim.style}><span class="t21Hand" style="--n:${Math.max(2, cards.length)}">${hand}</span>${call}</span>` + (top ? "" : who) +
 		`</span>`
 	);
 }
@@ -218,7 +268,7 @@ function onTable(g, p, seated) {
 	return { r, v: seated ? roundOf(g, r, true) : nobody };
 }
 
-function table(g, p, { seat, seated, over }) {
+function table(g, p, { seat, seated, over, winner }) {
 	const { r, v } = onTable(g, p, seated);
 	const ink = gameColors(g);
 	const turn = r === p.r && !over && seated ? p.turn : "";
@@ -226,6 +276,8 @@ function table(g, p, { seat, seated, over }) {
 	const row = (s) =>
 		seatHtml(g, s, r, v, p.score, {
 			mine: s === seat, ink: ink[s], top: s !== low, out: g.left === s || g.left === "both", turn: turn === s,
+			dim: dimmed(g, seat && s === seat && turn && turn !== seat),
+			call: seat && s !== seat && turn === seat && g.calling === g.turns ? callHtml(g) : "",
 		});
 
 	let note = t("game.t21_round", { n: r + 1 });
@@ -235,6 +287,15 @@ function table(g, p, { seat, seated, over }) {
 		note = !v.win ? t("game.t21_even") : pk === me() ? t("game.t21_you_took") : t("game.t21_took", { name: shortWho(pk, ink[v.win]) });
 	}
 
+	let mid = `<span class="t21Mid"><span>${note}</span></span>`;
+	if (seat && seated) {
+		let news = t("game.t21_round", { n: r + 1 });
+		if (over) news = v.phase === "done" ? note : news;
+		else if (turn === seat && v.stood[other(seat)]) news = `${shortWho(pkOf(g, other(seat)), ink[other(seat)])} ${t("game.t21_stands")}`;
+		const say = over || turn ? "" : v.phase === "done" ? note : t("game.t21_dealing");
+		mid = bannerHtml(g, { seat, over, winner, turn, ink, say, news });
+	}
+
 	let controls = "";
 	if (seat && seated && !over) {
 		const mine = turn === seat && v.phase === "play";
@@ -242,8 +303,8 @@ function table(g, p, { seat, seated, over }) {
 	} else if (!seated && canSit(g)) controls = duelButton(g, "sit", t("game.duel_sit"));
 
 	return (
-		`<span class="t21Table${over ? " t21Ended" : ""}">` +
-		row(other(low)) + `<span class="t21Mid"><span>${note}</span></span>` + row(low) +
+		`<span class="t21Table${over ? " t21Ended" : ""}${seat && turn === seat ? " duelGo" : ""}">` +
+		row(other(low)) + mid + row(low) +
 		clockHtml(g, turn, ink[turn]) +
 		(controls ? `<span class="duelKeys">${controls}</span>` : "") +
 		`</span>`
@@ -295,6 +356,7 @@ const duel = createDuel({
 	},
 	load(g, s) {
 		g.restFor = s.restFor;
+		g.back = true;
 		for (const [seat, list] of [["x", s.sx], ["o", s.so]]) {
 			for (const [r, wire] of list) {
 				const side = emptySide();
@@ -302,7 +364,11 @@ const duel = createDuel({
 			}
 		}
 	},
-	tap: (g, what) => act(g, what === "hit" ? "h" : "s"),
+	tap(g, what) {
+		if (what === "hit") playGameSound("place");
+		act(g, what === "hit" ? "h" : "s");
+	},
+	changed,
 	busy: () => t("game.t21_dealing"),
 	table,
 });

@@ -195,7 +195,7 @@ html.desk[data-theme="bitchat"] .deskBadge:not([hidden]) {
 	background: none;
 }
 .seaGrid,
-.seaBanner {
+.duelBanner {
 	border-radius: 0;
 }
 .seaSweep {

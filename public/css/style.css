@@ -5274,6 +5274,119 @@ html.fxOff .c4Disc.c4Win {
 	cursor: default;
 }
 
+/* Whose turn. Yours: the banner fills in and glows, the words cross the table and it
+   gets a bright edge. Not yours: the banner is only a frame, and what waits goes dim. */
+.duelGo {
+	border-color: var(--accent);
+}
+.duelBanner {
+	position: relative;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: 48px;
+	margin: 10px 0;
+	padding-left: 12px;
+	border: 1px solid var(--chrome-border-strong);
+	border-radius: 6px;
+	color: var(--muted);
+}
+.duelSay {
+	flex: 1;
+	min-width: 0;
+}
+.duelSay > * {
+	display: flex;
+	min-width: 0;
+	overflow: hidden;
+	white-space: pre;
+}
+.duelSay b {
+	font-size: 1.15em;
+	color: var(--fg);
+}
+.duelNews {
+	font-size: 0.8em;
+}
+.duelYours,
+.duelWon {
+	border-color: var(--accent);
+	background: var(--accent);
+}
+.duelYours,
+.duelWon,
+.duelYours *,
+.duelWon * {
+	color: var(--bg) !important; /* over the players' own colours, which are inline */
+	text-shadow: none;
+}
+.duelYours b,
+.duelWon b {
+	font-size: 1.4em;
+	font-weight: 700;
+}
+.duelYours::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border-radius: inherit;
+	box-shadow: 0 0 20px 2px var(--accent);
+	pointer-events: none;
+	animation: duelBeat 700ms ease-in-out var(--beat) infinite alternate;
+}
+.duelSound {
+	flex: none;
+	position: relative;
+	z-index: 1;
+	width: 44px;
+	height: 44px;
+	padding: 12px;
+	appearance: none;
+	border: 0;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+}
+.duelSound svg {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+.duelCall {
+	position: absolute;
+	z-index: 3;
+	left: 0;
+	right: 0;
+	top: 36%;
+	padding: 0.35em 0;
+	text-align: center;
+	font-size: 2em;
+	font-weight: 700;
+	background: var(--accent);
+	color: var(--bg);
+	text-shadow: none;
+	pointer-events: none;
+	animation: duelCall 1700ms both;
+}
+.duelWait {
+	opacity: 0.4;
+}
+.duelDimming {
+	animation: duelDim 400ms ease-out both;
+}
+/* over their cards, never over yours */
+.t21Lay {
+	position: relative;
+	display: block;
+}
+.t21Lay .duelCall {
+	top: 22%;
+	border-radius: 4px;
+}
+.t21Lay.duelWait {
+	opacity: 0.6;
+}
+
 /* whose turn, 21, over, and who took it */
 .t21Turn .t21Card {
 	border-color: color-mix(in srgb, currentColor 90%, transparent);
@@ -5574,107 +5687,6 @@ html.fxOff .t21Table .t21Card {
 	display: flex;
 	gap: 12px;
 }
-
-/* Whose turn. Yours: the banner fills in and glows, the words cross the sea and the table
-   gets a bright edge. Not yours: the banner is only a frame and the sea goes dim. */
-.seaGo {
-	border-color: var(--accent);
-}
-.seaBanner {
-	position: relative;
-	display: flex;
-	align-items: center;
-	box-sizing: border-box;
-	height: 48px;
-	margin: 10px 0;
-	padding-left: 12px;
-	border: 1px solid var(--chrome-border-strong);
-	border-radius: 6px;
-	color: var(--muted);
-}
-.seaSay {
-	flex: 1;
-	min-width: 0;
-}
-.seaSay > * {
-	display: flex;
-	min-width: 0;
-	overflow: hidden;
-	white-space: pre;
-}
-.seaSay b {
-	font-size: 1.15em;
-	color: var(--fg);
-}
-.seaNews {
-	font-size: 0.8em;
-}
-.seaYours,
-.seaWon {
-	border-color: var(--accent);
-	background: var(--accent);
-}
-.seaYours,
-.seaWon,
-.seaYours *,
-.seaWon * {
-	color: var(--bg) !important; /* over the players' own colours, which are inline */
-	text-shadow: none;
-}
-.seaYours b,
-.seaWon b {
-	font-size: 1.4em;
-	font-weight: 700;
-}
-.seaYours::after {
-	content: "";
-	position: absolute;
-	inset: -1px;
-	border-radius: inherit;
-	box-shadow: 0 0 20px 2px var(--accent);
-	pointer-events: none;
-	animation: seaBeat 700ms ease-in-out var(--beat) infinite alternate;
-}
-.seaSound {
-	flex: none;
-	position: relative;
-	z-index: 1;
-	width: 44px;
-	height: 44px;
-	padding: 12px;
-	appearance: none;
-	border: 0;
-	background: none;
-	color: inherit;
-	cursor: pointer;
-}
-.seaSound svg {
-	display: block;
-	width: 20px;
-	height: 20px;
-}
-.seaCall {
-	position: absolute;
-	z-index: 3;
-	left: 0;
-	right: 0;
-	top: 36%;
-	padding: 0.35em 0;
-	text-align: center;
-	font-size: 2em;
-	font-weight: 700;
-	background: var(--accent);
-	color: var(--bg);
-	text-shadow: none;
-	pointer-events: none;
-	animation: seaCall 1700ms both;
-}
-.seaWait {
-	opacity: 0.4;
-}
-.seaDimming {
-	animation: seaDim 400ms ease-out both;
-}
 .seaMine > .seaGrid {
 	flex: none;
 	width: 45%;
@@ -5743,17 +5755,17 @@ html.fxOff .t21Table .t21Card {
 		opacity: 0;
 	}
 }
-@keyframes seaBeat {
+@keyframes duelBeat {
 	from {
 		opacity: 0.15;
 	}
 }
-@keyframes seaDim {
+@keyframes duelDim {
 	from {
 		opacity: 1;
 	}
 }
-@keyframes seaCall {
+@keyframes duelCall {
 	0% {
 		transform: translateX(-100%);
 		animation-timing-function: cubic-bezier(0.1, 0.8, 0.2, 1);
@@ -5774,22 +5786,22 @@ html.fxOff .t21Table .t21Card {
 }
 @media (prefers-reduced-motion: reduce) {
 	.seaSweep,
-	.seaCall,
+	.duelCall,
 	.seaNew i::after {
 		display: none;
 	}
-	.seaYours::after,
-	.seaDimming {
+	.duelYours::after,
+	.duelDimming {
 		animation: none;
 	}
 }
 html.fxOff .seaSweep,
-html.fxOff .seaCall,
+html.fxOff .duelCall,
 html.fxOff .seaNew i::after {
 	display: none;
 }
-html.fxOff .seaYours::after,
-html.fxOff .seaDimming {
+html.fxOff .duelYours::after,
+html.fxOff .duelDimming {
 	animation: none;
 }
 
