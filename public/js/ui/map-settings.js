@@ -5,13 +5,16 @@ export const mapMenu = document.getElementById("mapMenu");
 const mapLayerCaches = document.getElementById("mapLayerCaches");
 
 // --- map configuration (the title-dropdown menu) -----------------------------
-// the whole map setup - the layers (live activity, location notes) plus the
-// display toggles (day/night shading, street tiles, idle globe spin) - persists
-// as one blob, so the map reopens exactly the way you left it.
+// what you can change (live activity, location notes, satellite close up, the idle
+// spin) persists as one blob, so the map reopens the way you left it. The rest of
+// mapConfig - day/night shading, the crosshair, the streets - is simply how the map
+// is, and only ?view=map's url says otherwise. They had switches once: a "false" saved by one
+// is not read back, since there is nothing left to undo it with.
 //
 // THE LAYERS ARE INDEPENDENT. Either, both, or neither: neither is a plain globe to
 // pick a place on, which is a fine thing to want.
 const STORAGE_MAP_KEY = "glub_map";
+const CHOICES = ["live", "notes", "caches", "sat", "spin"];
 
 // Whether the geocaching overlay is offered at all.
 //
@@ -99,7 +102,7 @@ function loadMapConfig() {
 		// default being saved along with something else, not somebody's choice.
 		if (s.v >= 2 && s.notes === false) cfg.notes = false;
 		cfg.caches = MAP_CACHES_MODE && s.caches === true && !cfg.notes;
-		for (const k of ["live", "night", "crosshair", "tiles", "sat", "spin"]) if (s[k] === false) cfg[k] = false;
+		for (const k of ["live", "sat", "spin"]) if (s[k] === false) cfg[k] = false;
 	} catch {}
 	return cfg;
 }
@@ -110,7 +113,8 @@ export const mapLent = new Set();
 export function saveMapConfig() {
 	if (MAP_ONLY) return; // ?view=map's look comes from its url, and must not become the reader's
 	try {
-		const own = { ...mapConfig, v: 2 };
+		const own = { v: 2 };
+		for (const k of CHOICES) own[k] = mapConfig[k];
 		for (const k of mapLent) own[k] = false;
 		localStorage.setItem(STORAGE_MAP_KEY, JSON.stringify(own));
 	} catch {}
@@ -129,6 +133,7 @@ export function toggleMapMenu(show) {
 	const on = show !== undefined ? show : mapMenu.hidden;
 	if (on) renderMapMenu();
 	mapMenu.hidden = !on;
+	if (!on) mapMenu.querySelector("details").open = false;
 	// drives the caret flip as well as announcing the state to a screen reader
 	mapMenuBtn.setAttribute("aria-expanded", on ? "true" : "false");
 }

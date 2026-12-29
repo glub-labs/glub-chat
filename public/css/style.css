@@ -8226,10 +8226,21 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	contain: inline-size;
 	margin-top: 4px;
 	border-top: 1px solid var(--chrome-border-strong);
-	padding: 7px 8px 4px;
-	font-size: calc(9px * var(--font-scale, 1));
+	font-size: calc(10px * var(--font-scale, 1));
 	line-height: 1.5;
 	color: var(--muted);
+}
+.mapMenuCredit summary {
+	padding: 7px 8px;
+	list-style: none;
+	cursor: pointer;
+}
+.mapMenuCredit summary::-webkit-details-marker {
+	display: none;
+}
+.mapMenuCredit p {
+	margin: 0;
+	padding: 0 8px 6px;
 }
 .mapMenuCredit a {
 	color: inherit;
