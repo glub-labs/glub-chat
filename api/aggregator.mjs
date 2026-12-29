@@ -11,6 +11,7 @@ import {
 	DELETE_KIND,
 	SIDE_KIND,
 	getGeohash,
+	placeOfNote,
 	getName,
 	noteExpiration,
 	deletionTargets,
@@ -420,8 +421,8 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 		if (!ev || ev.kind !== NOTE_KIND) return false;
 		if (typeof ev.id !== "string" || typeof ev.pubkey !== "string") return false;
 		if (ev.created_at > Math.floor(Date.now() / 1000) + MAX_FUTURE_SECS) return false;
-		const geo = getGeohash(ev);
-		if (!geo || geo.length > MAX_GEOHASH_LEN) return false; // not a geohash note - ignore
+		const geo = placeOfNote(ev);
+		if (!geo) return false; // not a geohash note - ignore
 		const expiresAt = noteExpiration(ev);
 		if (expiresAt != null && expiresAt <= Math.floor(Date.now() / 1000)) return false; // already expired
 		if (!verifyCounted(ev)) return false;
@@ -429,7 +430,7 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 			spamDrops.note++;
 			return false;
 		}
-		const inserted = store.insertNote(ev, geo.toLowerCase(), expiresAt);
+		const inserted = store.insertNote(ev, geo, expiresAt);
 		return inserted;
 	}
 
@@ -554,8 +555,8 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 				trackPresence(ev); // record our own presence like any relay-sourced one
 			}
 		} else if (ev.kind === NOTE_KIND) {
-			const geo = getGeohash(ev);
-			if (!geo || geo.length > MAX_GEOHASH_LEN) return -1;
+			const geo = placeOfNote(ev);
+			if (!geo) return -1;
 			const expiresAt = noteExpiration(ev);
 			if (expiresAt != null && expiresAt <= Math.floor(Date.now() / 1000)) return -1;
 			if (!verifyCounted(ev)) return -1;
@@ -563,7 +564,7 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 				publishDrops.note++;
 				return -2;
 			}
-			store.insertNote(ev, geo.toLowerCase(), expiresAt); // idempotent
+			store.insertNote(ev, geo, expiresAt); // idempotent
 		} else if (ev.kind === DELETE_KIND) {
 			const targets = deletionTargets(ev);
 			if (targets.length === 0) return -1;

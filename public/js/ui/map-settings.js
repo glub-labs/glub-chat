@@ -84,12 +84,13 @@ if (MAP_ONLY) {
 	// this view's own, not the reader's saved map options - nothing here is written back
 	mapConfig.crosshair = MAP_ONLY_OPTS.crosshair;
 	mapConfig.spin = MAP_ONLY_OPTS.spin !== 0;
+	mapConfig.sat = false; // the stream keeps its streets
 	const mode = new URLSearchParams(location.search).get("mode");
 	mapConfig.live = mode !== "notes" && mode !== "none";
 	mapConfig.notes = mode === "notes" || mode === "both";
 }
 function loadMapConfig() {
-	const cfg = { live: true, notes: true, caches: false, night: true, crosshair: true, tiles: true, spin: true };
+	const cfg = { live: true, notes: true, caches: false, night: true, crosshair: true, tiles: true, sat: true, spin: true };
 	try {
 		const s = JSON.parse(localStorage.getItem(STORAGE_MAP_KEY) || "{}");
 		// (an older blob has a `mode` instead. It is not carried over: whichever way in
@@ -98,7 +99,7 @@ function loadMapConfig() {
 		// default being saved along with something else, not somebody's choice.
 		if (s.v >= 2 && s.notes === false) cfg.notes = false;
 		cfg.caches = MAP_CACHES_MODE && s.caches === true && !cfg.notes;
-		for (const k of ["live", "night", "crosshair", "tiles", "spin"]) if (s[k] === false) cfg[k] = false;
+		for (const k of ["live", "night", "crosshair", "tiles", "sat", "spin"]) if (s[k] === false) cfg[k] = false;
 	} catch {}
 	return cfg;
 }

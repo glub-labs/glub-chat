@@ -504,6 +504,7 @@ export default {
 		opt_night: "昼夜明暗",
 		opt_crosshair: "准星",
 		opt_tiles: "街道图层",
+		opt_sat: "近距离卫星图",
 		opt_spin: "地球自转",
 		mode_caches: "地理藏宝",
 		caches_found: "视野内有 {count} 个藏宝点 · 点击打开",

@@ -88,6 +88,20 @@ export function getGeohash(ev) {
 	return getTag(ev, "g");
 }
 
+// Where a location note is: the most exact place it names (some apps tag one post at
+// every size of cell), or "" when its g tags are not places at all. Plenty are not -
+// group chats, backups and test rigs use the tag as a mailbox.
+const PLACE = /^[0-9b-hjkmnp-z]{1,18}$/;
+export function placeOfNote(ev) {
+	let best = "";
+	for (const t of Array.isArray(ev?.tags) ? ev.tags : []) {
+		if (!Array.isArray(t) || t[0] !== "g") continue;
+		const g = String(t[1] || "").trim().toLowerCase();
+		if (PLACE.test(g) && (!best || (g.length > best.length && g.startsWith(best)))) best = g;
+	}
+	return best;
+}
+
 export function getName(ev) {
 	return getTag(ev, "n");
 }

@@ -525,6 +525,7 @@ export default {
 		opt_night: "تظليل الليل والنهار",
 		opt_crosshair: "علامة التصويب",
 		opt_tiles: "بلاطات الشوارع",
+		opt_sat: "صور الأقمار عند التقريب",
 		opt_spin: "دوران الكرة",
 		mode_caches: "الجيوكاشينغ",
 		caches_found: "{count} مخابئ في الأفق · اضغط لفتح أحدها",

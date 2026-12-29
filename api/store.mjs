@@ -13,7 +13,8 @@ const MAX_HISTORY = 5000; // hard ceiling on a single history response
 // than this share of a global page, so a flooded channel cannot BE the global feed.
 const GLOBAL_CHANNEL_SHARE = 0.25;
 const GLOBAL_OVERFETCH = 4; // rows to read per row returned, so there is something to balance with
-const MAX_NOTES = 20_000; // rolling ceiling on cached location notes
+const MAX_NOTES = 60_000; // rolling ceiling on cached location notes
+const MAX_NOTES_EACH = 1000; // of them by any one author, so nobody can push the rest out
 const MAX_NOTES_RESPONSE = 500; // hard ceiling on a single /api/notes response
 
 export function openStore(dbPath) {
@@ -236,6 +237,24 @@ export function openStore(dbPath) {
 	const pruneNotesCountStmt = db.prepare(
 		`DELETE FROM notes WHERE id NOT IN (SELECT id FROM notes ORDER BY created_at DESC LIMIT ?)`
 	);
+	// a g tag is only a place if it is spelt like one (see placeOfNote): what was let in
+	// before that was asked
+	const pruneNowhereStmt = db.prepare(`DELETE FROM notes WHERE geohash GLOB '*[^0-9b-hjkmnp-z]*'`);
+	const pruneNotesEachStmt = db.prepare(
+		`DELETE FROM notes WHERE id IN (
+			SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY pubkey ORDER BY created_at DESC) AS nth FROM notes) WHERE nth > ?
+		)`
+	);
+	// what the whole globe is given: pictures first, then words, then the passing hellos
+	// of the chat apps (the ones that sign with a throwaway name tag)
+	const HAS_MEDIA = ["jpg", "jpeg", "png", "webp", "gif", "avif", "mp4", "mov", "webm"].map((x) => `json LIKE '%.${x}%'`).join(" OR ");
+	const worldStmt = (where) =>
+		db.prepare(`SELECT pubkey, json FROM notes WHERE (expires_at IS NULL OR expires_at > ?) AND length(json) < 8000 AND (${where}) ORDER BY created_at DESC LIMIT 4000`);
+	const worldStmts = [
+		{ stmt: worldStmt(HAS_MEDIA), total: 600, each: 200 },
+		{ stmt: worldStmt(`NOT (${HAS_MEDIA}) AND json NOT LIKE '%["n",%'`), total: 600, each: 40 },
+		{ stmt: worldStmt(`NOT (${HAS_MEDIA}) AND json LIKE '%["n",%'`), total: 300, each: 3 },
+	];
 	const notesCountStmt = db.prepare(`SELECT COUNT(*) AS n FROM notes`);
 
 	const insertShoutStmt = db.prepare(`INSERT INTO shouts (pubkey, tier, at) VALUES (?, ?, ?)`);
@@ -468,6 +487,24 @@ export function openStore(dbPath) {
 			return rows.map((r) => JSON.parse(r.json));
 		},
 
+		// A share of everybody's, for the globe: newest first, no one author filling it.
+		worldNotes() {
+			const now = Math.floor(Date.now() / 1000);
+			const out = [];
+			for (const { stmt, total, each } of worldStmts) {
+				const by = new Map();
+				let n = 0;
+				for (const r of stmt.iterate(now)) {
+					const had = by.get(r.pubkey) || 0;
+					if (had >= each) continue;
+					by.set(r.pubkey, had + 1);
+					out.push(JSON.parse(r.json));
+					if (++n >= total) break;
+				}
+			}
+			return out;
+		},
+
 		// one author's cached location notes, unexpired, newest first.
 		notesByAuthor(pubkey, limit) {
 			const lim = Math.min(Math.max(1, limit | 0 || 100), MAX_NOTES_RESPONSE);
@@ -489,8 +526,10 @@ export function openStore(dbPath) {
 		pruneNotes() {
 			const now = Math.floor(Date.now() / 1000);
 			const expired = pruneExpiredStmt.run(now).changes;
+			const nowhere = pruneNowhereStmt.run().changes;
+			const each = pruneNotesEachStmt.run(MAX_NOTES_EACH).changes;
 			const trimmed = pruneNotesCountStmt.run(MAX_NOTES).changes;
-			return expired + trimmed;
+			return expired + nowhere + each + trimmed;
 		},
 
 		stats() {

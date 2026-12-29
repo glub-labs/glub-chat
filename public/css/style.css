@@ -8220,6 +8220,21 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	display: none;
 }
 
+/* whose photographs those are, in the words they ask for (the map itself has room for a
+   short line only). contain: it wraps to the menu, and does not widen it */
+.mapMenuCredit {
+	contain: inline-size;
+	margin-top: 4px;
+	border-top: 1px solid var(--chrome-border-strong);
+	padding: 7px 8px 4px;
+	font-size: calc(9px * var(--font-scale, 1));
+	line-height: 1.5;
+	color: var(--muted);
+}
+.mapMenuCredit a {
+	color: inherit;
+}
+
 .mapMenuItem {
 	display: flex;
 	align-items: center;

@@ -508,6 +508,7 @@ export default {
 		opt_night: "낮/밤 음영",
 		opt_crosshair: "조준선",
 		opt_tiles: "거리 타일",
+		opt_sat: "가까이서 위성 사진",
 		opt_spin: "지구 회전",
 		mode_caches: "지오캐시",
 		caches_found: "화면에 {count}개의 캐시 · 눌러서 열기",

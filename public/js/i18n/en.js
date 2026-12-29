@@ -712,6 +712,7 @@ export default {
 		opt_night: "day/night shading",
 		opt_crosshair: "crosshair",
 		opt_tiles: "street tiles",
+		opt_sat: "satellite up close",
 		opt_spin: "globe spin",
 		mode_caches: "geocaches",
 		caches_found: "{count} geocaches in view · tap one to open",

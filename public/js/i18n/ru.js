@@ -508,6 +508,7 @@ export default {
 		opt_night: "день и ночь",
 		opt_crosshair: "перекрестие",
 		opt_tiles: "уличная карта",
+		opt_sat: "спутник вблизи",
 		opt_spin: "вращение глобуса",
 		mode_caches: "тайники",
 		caches_found: "тайников в поле зрения: {count} · нажмите, чтобы открыть",

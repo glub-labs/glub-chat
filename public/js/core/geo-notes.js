@@ -96,8 +96,12 @@ function placeOf(note) {
 
 const lapsed = (n) => !!n.expiresAt && n.expiresAt <= Date.now() / 1000;
 
+const gone = new Set(); // withdrawn this visit: a server that has not heard yet may still offer it
+// whether there is any use in handing this one over
+export const wantsGeoNote = (id) => !stopped && !held.has(id) && !gone.has(id);
+
 export function holdGeoNote(note) {
-	if (stopped || !note?.id) return;
+	if (stopped || !note?.id || gone.has(note.id)) return;
 	const geohash = placeOf(note);
 	if (!geohash || lapsed(note)) return;
 	const have = held.get(note.id);
@@ -122,6 +126,7 @@ export function dropGeoNote(id, by = "") {
 		if (!loaded) early.push([id, by]); // it may be among the ones still to be read
 		return;
 	}
+	if (n && !lapsed(n)) gone.add(id);
 	held.delete(id);
 	pending.set(id, null);
 	saveSoon();

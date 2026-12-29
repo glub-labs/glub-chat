@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=195" />
+		<link rel="stylesheet" href="/css/style.css?v=196" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -951,7 +951,9 @@
 							<button type="button" class="mapMenuItem" data-map-opt="night"><span class="mmMark">[x]</span><span data-i18n="map.opt_night">day/night shading</span></button>
 							<button type="button" class="mapMenuItem" data-map-opt="crosshair"><span class="mmMark">[x]</span><span data-i18n="map.opt_crosshair">crosshair</span></button>
 							<button type="button" class="mapMenuItem" data-map-opt="tiles"><span class="mmMark">[x]</span><span data-i18n="map.opt_tiles">street tiles</span></button>
+							<button type="button" class="mapMenuItem" data-map-opt="sat"><span class="mmMark">[x]</span><span data-i18n="map.opt_sat">satellite up close</span></button>
 							<button type="button" class="mapMenuItem" data-map-opt="spin"><span class="mmMark">[x]</span><span data-i18n="map.opt_spin">globe spin</span></button>
+							<div class="mapMenuCredit" dir="ltr">imagery: usgs the national map; <a href="https://cloudless.eox.at" target="_blank" rel="noopener noreferrer">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">cc by 4.0</a></div>
 						</div>
 					</div>
 					<!-- what the crosshair is on, and what to do with it. Stands in for the hint
@@ -1981,6 +1983,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=336"></script>
+		<script type="module" src="/js/app.js?v=337"></script>
 	</body>
 </html>

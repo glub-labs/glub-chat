@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import { verifyEvent } from "./nostr.mjs";
+import { placeOfNote, verifyEvent } from "./nostr.mjs";
 
 // One person's recent notes (kind 1), fetched from general relays on demand - for
 // `!notes @name` / `!notes npub1...`.
@@ -23,9 +23,12 @@ if (!NOTES_RELAYS.length) NOTES_RELAYS.push("wss://relay.damus.io", "wss://nos.l
 const TIMEOUT_MS = 5000;
 const NOTE_KIND = 1;
 
-function fromRelay(url, pubkey, limit) {
+// `until`: only older than this. `keep`: which are worth checking the signature of.
+// `out.oldest` is the oldest seen at all, kept or not, for asking for the page before.
+function fromRelay(url, pubkey, limit, { until = 0, kinds = [NOTE_KIND], keep = null } = {}) {
 	return new Promise((resolve) => {
 		const out = [];
+		out.oldest = 0;
 		let ws;
 		let done = false;
 		const finish = () => {
@@ -48,7 +51,7 @@ function fromRelay(url, pubkey, limit) {
 		ws.on("close", finish);
 		ws.on("open", () => {
 			try {
-				ws.send(JSON.stringify(["REQ", sub, { kinds: [NOTE_KIND], authors: [pubkey], limit }]));
+				ws.send(JSON.stringify(["REQ", sub, { kinds, authors: [pubkey], limit, ...(until ? { until } : {}) }]));
 			} catch {
 				finish();
 			}
@@ -66,7 +69,9 @@ function fromRelay(url, pubkey, limit) {
 			const ev = f[2];
 			// a relay answering with somebody else's note, or a forged one, is not this
 			// person's note
-			if (!ev || ev.kind !== NOTE_KIND || ev.pubkey !== pubkey) return;
+			if (!ev || !kinds.includes(ev.kind) || ev.pubkey !== pubkey) return;
+			if (Number.isFinite(ev.created_at) && (!out.oldest || ev.created_at < out.oldest)) out.oldest = ev.created_at;
+			if (keep && !keep(ev)) return;
 			if (!verifyEvent(ev)) return;
 			out.push(ev);
 		});
@@ -81,4 +86,69 @@ export async function fetchAuthorNotes(pubkey, limit = 100, relays = NOTES_RELAY
 	const byId = new Map();
 	for (const list of lists) for (const ev of list) byId.set(ev.id, ev);
 	return [...byId.values()].sort((a, b) => b.created_at - a.created_at).slice(0, limit);
+}
+
+// Everybody's map from everybody's history. The live subscription only knows what was
+// posted while it was listening, so a person's older places were on their own map and
+// nobody else's. Whoever's profile somebody looks up is put in line here, and what they
+// have posted with a place on it is read back from the general relays: one person at a
+// time, once a day each. Nothing is written down about who was looked up.
+const FILL_GAP_MS = 4000;
+const FILL_AGAIN_MS = 24 * 60 * 60_000;
+const FILL_PAGES = 8;
+const FILL_PAGE = 500;
+const FILL_QUEUE = 1000;
+const FILL_KNOWN = 20_000;
+const DELETE_KIND = 5;
+
+// take(ev): what to do with each note (and then each deletion), already verified
+export function createNoteFiller({ take, relays = NOTES_RELAYS, gapMs = FILL_GAP_MS }) {
+	const known = new Map(); // pubkey -> when, oldest first
+	const queue = [];
+	let busy = false;
+
+	async function fill(pk) {
+		const got = new Map();
+		const keep = (ev) => !got.has(ev.id) && (ev.kind === DELETE_KIND || !!placeOfNote(ev));
+		await Promise.all(
+			relays.map(async (url) => {
+				let until = 0;
+				for (let i = 0; i < FILL_PAGES; i++) {
+					const page = await fromRelay(url, pk, FILL_PAGE, { until, kinds: [NOTE_KIND, DELETE_KIND], keep });
+					for (const ev of page) got.set(ev.id, ev);
+					if (!page.oldest || (until && page.oldest > until)) return;
+					until = page.oldest - 1;
+				}
+			}),
+		);
+		// the notes first: a deletion only removes what is there
+		for (const ev of [...got.values()].sort((a, b) => a.kind - b.kind)) take(ev);
+	}
+
+	async function next() {
+		if (busy || !queue.length) return;
+		busy = true;
+		try {
+			await fill(queue.shift());
+		} catch (e) {
+			console.error("[notes] could not read somebody's history:", e.message);
+		}
+		setTimeout(() => {
+			busy = false;
+			next();
+		}, gapMs).unref();
+	}
+
+	return {
+		want(pubkey) {
+			const pk = String(pubkey || "").toLowerCase();
+			if (!/^[0-9a-f]{64}$/.test(pk) || queue.length >= FILL_QUEUE) return;
+			if (Date.now() - (known.get(pk) || 0) < FILL_AGAIN_MS) return;
+			known.delete(pk);
+			known.set(pk, Date.now());
+			if (known.size > FILL_KNOWN) known.delete(known.keys().next().value);
+			queue.push(pk);
+			next();
+		},
+	};
 }

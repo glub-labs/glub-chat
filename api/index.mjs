@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from "node:zlib";
 import "dotenv/config";
 import express from "express";
 import { execFileSync } from "node:child_process";
@@ -10,7 +11,7 @@ import { createMeshBridge } from "./meshbridge.mjs";
 import { createHazards } from "./hazards.mjs";
 import { createBot } from "./bot.mjs";
 import { createProfiles } from "./profiles.mjs";
-import { fetchAuthorNotes } from "./authornotes.mjs";
+import { createNoteFiller, fetchAuthorNotes } from "./authornotes.mjs";
 import { proxyAvatar } from "./avatar.mjs";
 import { translateConfigured, translateText, translateCacheStats } from "./translate.mjs";
 import { geocode } from "./geocode.mjs";
@@ -206,6 +207,9 @@ const aggregator = createAggregator(store, {
 	// a channel dropped as the flood is not read at all (see feedmode.mjs)
 	dropChannel: (geo) => feedMode.isDropped(geo),
 	gate: channelGate,
+});
+const noteFiller = createNoteFiller({
+	take: (ev) => (ev.kind === 1 ? aggregator.ingestNote(ev, false) : aggregator.handleDeletion(ev, false)),
 });
 // declared after the aggregator and before the bot: the bot's !nip05 and its shout
 // allowance both ask it who is a patron.
@@ -951,6 +955,7 @@ app.get("/api/profile", async (req, res) => {
 		res.status(503).json({ error: "could not look" });
 		return;
 	}
+	if (profile) noteFiller.want(pubkey);
 	res.set("Cache-Control", force ? "no-store" : "public, max-age=60");
 	res.json({ profile: profileWire(profile) });
 });
@@ -972,6 +977,7 @@ app.get("/api/profiles", ipBucket({ capacity: 60, refillPerSec: 5 }), async (req
 		pubkeys.map(async (pubkey) => {
 			const profile = await profiles.get(pubkey).catch(() => null);
 			const sure = !!profile || profiles.isSure(pubkey);
+			if (profile) noteFiller.want(pubkey);
 			if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(sure ? { pubkey, profile: profileWire(profile) } : { pubkey, unsure: true }) + "\n");
 		}),
 	);
@@ -1704,6 +1710,22 @@ app.get("/api/history", ipBucket({ capacity: 12, refillPerSec: 0.5 }), (req, res
 		console.error("[history] query failed:", e.message);
 		res.status(503).json({ ok: false, events: [] });
 	}
+});
+
+// The whole globe's location notes, for a map that has just been opened: signed events as
+// they came, so the page checks them itself. Built at most once a minute, and squeezed,
+// since it is the same for everybody.
+const WORLD_NOTES_MS = 60_000;
+let worldNotes = { at: 0, gz: null };
+app.get("/api/notes/world", ipBucket({ capacity: 10, refillPerSec: 0.2 }), (req, res) => {
+	if (!worldNotes.gz || Date.now() - worldNotes.at > WORLD_NOTES_MS) {
+		worldNotes = { at: Date.now(), gz: gzipSync(JSON.stringify({ notes: store.worldNotes() })) };
+	}
+	res.set({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60", Vary: "Accept-Encoding" });
+	if (req.acceptsEncodings("gzip")) {
+		res.set("Content-Encoding", "gzip");
+		res.end(worldNotes.gz);
+	} else res.end(gunzipSync(worldNotes.gz));
 });
 
 app.get("/api/notes", ipBucket({ capacity: 20, refillPerSec: 1 }), (req, res) => {

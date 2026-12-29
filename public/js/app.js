@@ -286,7 +286,8 @@ import { acceptedDms, deletedDms, saveAcceptedDms, saveDeletedDms } from "./core
 import { allowOnDisk, ephemeralName, isEphemeralDm, keepOffDisk, onEphemeralChange, readIds, rememberName, rememberRead, setEphemeralDm, wasRead } from "./core/dm-ephemeral.js";
 import { allowDmNotify, allowRequestNotify } from "./core/dm-notify.js";
 import { goneNotes, markNoteGone } from "./core/gone-notes.js";
-import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes, onGeoNotes, wipeGeoNotes } from "./core/geo-notes.js";
+import { isTagSpam } from "./nostr/spam.js";
+import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes, onGeoNotes, wantsGeoNote, wipeGeoNotes } from "./core/geo-notes.js";
 import { createMapPhotos, noteLabel, noteShows } from "./features/map-photos.js";
 import { asAudioFile, cleanEncodeImage, namedUploadFile } from "./core/upload-files.js";
 import { channelFromUrl, guildInvite, guildInviteUrl } from "./core/guild-link.js";
@@ -7336,6 +7337,39 @@ function gatherMapNotes() {
 	}
 }
 
+// Everybody's, from our server, which has been listening longer than any one visit. The
+// relays cannot be asked for "every post with a place on it", so without this the globe
+// had only what this device happened to come across. Checked here like anything else, a
+// few at a time so the globe keeps turning.
+const MAP_WORLD_MS = 10 * 60_000;
+let mapWorldAt = 0;
+async function gatherWorldMapNotes() {
+	if (Date.now() - mapWorldAt < MAP_WORLD_MS) return;
+	mapWorldAt = Date.now();
+	await loadGeoNotes(); // what is kept already need not be checked again
+	let notes = [];
+	try {
+		const res = await fetch(`${API_BASE}/api/notes/world`);
+		if (!res.ok) throw new Error(String(res.status));
+		notes = (await res.json()).notes || [];
+	} catch {
+		mapWorldAt = 0; // next time the map is opened
+		return;
+	}
+	const me = String(identity.pk).toLowerCase();
+	let t = performance.now();
+	for (const ev of notes) {
+		if (ev?.kind !== 1 || !wantsGeoNote(ev.id) || goneNotes.has(ev.id) || isTagSpam(ev)) continue;
+		if (performance.now() - t > 8) {
+			await new Promise((r) => setTimeout(r, 16));
+			t = performance.now();
+		}
+		try {
+			if (verifyEvent(ev)) noteFromEvent(ev, { geohash: geohashOf(ev), mine: ev.pubkey === me });
+		} catch {}
+	}
+}
+
 // Your own, all of them: back to the first the first time, and only the latest page after
 // that, once a visit. It is your map before it is anybody else's.
 const STORAGE_MAP_OWN_KEY = "glub_map_own";
@@ -7799,6 +7833,7 @@ function startMapNotes() {
 	gatherMapNotes();
 	pushMapNotes(); // everything seen so far shows immediately
 	gatherOwnMapNotes();
+	gatherWorldMapNotes();
 	mapNotesTick();
 	mapNotesTimer = setInterval(mapNotesTick, 1200);
 }

@@ -503,6 +503,7 @@ export default {
 		opt_night: "दिन/रात छाया",
 		opt_crosshair: "क्रॉसहेयर",
 		opt_tiles: "सड़क नक्शा",
+		opt_sat: "पास से सैटेलाइट",
 		opt_spin: "ग्लोब घुमाव",
 		mode_caches: "जियोकैश",
 		caches_found: "दृश्य में {count} जियोकैश · खोलने के लिए टैप करें",

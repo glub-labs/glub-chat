@@ -29,6 +29,7 @@ const TWO_PI = Math.PI * 2;
 const NIGHT_ALPHA = 0.58; // how dark the night hemisphere shade sits over the land
 const NIGHT_SHADE = "#03060c"; // near-black blue the night side dims toward
 const TWILIGHT_BAND = 0.16; // half-width (in surface-normal dot units) of the soft dawn/dusk falloff
+import { createSatellite } from "./satellite.js";
 import { decodeTile, paintTile, placeLabels, tileParent, VECTOR_TILE_URL, VECTOR_LAYERS } from "./basemap.js";
 
 const NIGHT_GRID_DIM = 0.78; // how much a deep-night cell's outline/label fades (0 = none, 1 = gone)
@@ -50,6 +51,8 @@ const PHOTO_OVERLAP = 5; // two may cover this much of each other before one ste
 // --- globe -> flat street-map handoff ---------------------------------------
 const FLAT_LO = 26; // below this zoom the view is pure globe
 const FLAT_HI = 34; // above it, pure flat map; in between the two cross-fade
+const SAT_DEPTH = 5; // cells this long or longer lie on a photograph of the place
+const SAT_FADE_S = 0.45;
 const FLAT_MAX_DEPTH = 12; // flat grid enumerates to full geohash precision (viewport-bounded, so it's cheap)
 const MERC_LAT_MAX = 85.0511; // web-mercator's latitude limit
 const TILE_SIZE = 256;
@@ -209,6 +212,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 	let pinKind = null;
 	let optNight = true; // day/night terminator + cell dimming
 	let optTiles = true; // street raster tiles under the flat grid
+	let optSat = true; // a photograph of the ground, close up
 	let optSpin = true; // gentle idle auto-spin of the globe
 	let spotGeo = null; // the cell outlined at the end of a trip (see travelTo)
 	let holdSpin = false; // ...held off all the same: the app is in a channel, beside the map
@@ -478,6 +482,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 	function drawFlat(c) {
 		const wpx = worldPx();
 		drawTiles(wpx);
+		drawSatellite(wpx);
 		// UNDER the veil, exactly where they sat when they were baked into the raster -
 		// so they are toned by the theme like the rest of the basemap rather than
 		// floating over it as chrome.
@@ -493,6 +498,35 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		drawFlatGrid(c, wpx, sun);
 		drawFlatParentFrames(c, wpx, sun);
 		drawAttribution(c);
+	}
+
+	// The streets give way to a photograph as the cells get small enough to be a place
+	// somebody could stand in. It fades rather than cuts, over the streets, which are what
+	// is left where a picture has not come or would only be a blur.
+	const satellite = createSatellite();
+	let satMix = 0; // 0 streets .. 1 photograph
+	let satCredit = [];
+	let satAt = 0;
+	function drawSatellite(wpx) {
+		const now = performance.now();
+		const dt = Math.min(0.1, (now - satAt) / 1000);
+		satAt = now;
+		const want = optSat && optTiles && tilesOn() && flatDepthFor(wpx) >= SAT_DEPTH ? 1 : 0;
+		satMix = Math.max(0, Math.min(1, satMix + (want ? dt : -dt) / SAT_FADE_S));
+		satCredit = satMix > 0 ? satellite.draw(ctx, { wpx, yaw, my: mercY01(pitch), cx, cy, W, H, dpr }, satMix * ctx.globalAlpha) : [];
+	}
+
+	// a cell's name, legible on whatever is under it
+	function cellText(str, x, y) {
+		if (satCredit.length) {
+			ctx.save();
+			ctx.lineJoin = "round";
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = `rgba(0,0,0,${0.7 * satMix})`;
+			ctx.strokeText(str, x, y);
+			ctx.restore();
+		}
+		ctx.fillText(str, x, y);
 	}
 
 	// flat twin of drawParentFrames: once the grid is length 4+, overlay the parent
@@ -560,7 +594,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		ctx.lineTo(W, edgeY);
 		ctx.lineTo(0, edgeY);
 		ctx.closePath();
-		ctx.fillStyle = withAlpha(NIGHT_SHADE, NIGHT_ALPHA);
+		ctx.fillStyle = withAlpha(NIGHT_SHADE, NIGHT_ALPHA * (satCredit.length ? 1 - 0.5 * satMix : 1)); // a photograph is dark enough
 		ctx.fill();
 
 		// twilight rim: trace just the terminator so the boundary reads as a lit edge.
@@ -811,7 +845,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
 			ctx.lineWidth = Math.max(2, l.size / 5);
 			ctx.strokeText(l.text, px, py);
-			ctx.fillStyle = l.colour;
+			ctx.fillStyle = satCredit.length && satMix > 0.4 ? "#e6e9ec" : l.colour; // greys made for a black map
 			ctx.fillText(l.text, px, py);
 		}
 		ctx.restore();
@@ -826,8 +860,8 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		ctx.font = "9px ui-monospace, monospace";
 		ctx.textAlign = "right";
 		ctx.textBaseline = "bottom";
-		ctx.fillStyle = withAlpha(c.muted, 0.9);
-		ctx.fillText(credit, W - 6, H - 5);
+		ctx.fillStyle = withAlpha(satCredit.length ? "#eef0f2" : c.muted, 0.9);
+		cellText([credit, ...satCredit].join(", "), W - 6, H - 5); // the imagery's in full: the map's menu
 	}
 
 	// the same grid the globe draws, enumerated straight from the flat viewport -
@@ -875,7 +909,8 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		// stay full strength so talkers and the pointer always read (mirrors drawCell).
 		const night = sun ? flatNightFactor((b.latLo + b.latHi) / 2, (b.lonLo + b.lonHi) / 2, sun) : 0;
 		const local = isLocal(gh);
-		const dim = hovered || local || intensity > 0 || count > 0 ? 1 : 1 - NIGHT_GRID_DIM * night;
+		const photo = satCredit.length ? satMix : 0; // everything reads less easily on one
+		const dim = hovered || local || intensity > 0 || count > 0 ? 1 : 1 - NIGHT_GRID_DIM * night * (1 - photo);
 		ctx.beginPath();
 		ctx.rect(x0, y0, x1 - x0, y1 - y0);
 		// a local cell takes the channel colour over the heat map's accent - fill,
@@ -893,7 +928,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			ctx.fill();
 		}
 		ctx.lineWidth = hovered || local ? 1.6 : intensity > 0 ? 1.2 : 0.8;
-		ctx.strokeStyle = withAlpha(tone, (hovered || local ? 0.95 : 0.28 + 0.5 * intensity) * dim);
+		ctx.strokeStyle = withAlpha(tone, (hovered || local ? 0.95 : Math.min(0.9, 0.28 + 0.27 * photo + 0.5 * intensity)) * dim);
 		ctx.stroke();
 
 		if (label || hovered || local) {
@@ -903,11 +938,11 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			const my = labelY(mx, (y0 + y1) / 2);
 			// the street tiles are dark whatever the theme is, so a light theme's dark ink
 			// disappears on them: its labels go light instead
-			const ink = optTiles && tilesOn() && isDark(c.fg) ? "#eef0f2" : null;
+			const ink = photo > 0.4 || (optTiles && tilesOn() && isDark(c.fg)) ? "#eef0f2" : null;
 			ctx.font = `${hovered ? 13 : 11}px ui-monospace, monospace`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
-			ctx.fillStyle = withAlpha(ink || (local ? c.geo : c.fg), (hovered || local ? 1 : 0.8) * dim);
+			ctx.fillStyle = withAlpha(ink || (local ? c.geo : c.fg), (hovered || local || photo > 0.4 ? 1 : 0.8) * dim);
 			if (count > 0) {
 				const name = "#" + gh;
 				const suffix = "  " + count;
@@ -915,11 +950,11 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 				const sufW = ctx.measureText(suffix).width;
 				const left = mx - (nameW + sufW) / 2;
 				ctx.textAlign = "left";
-				ctx.fillText(name, left, my);
+				cellText(name, left, my);
 				ctx.fillStyle = withAlpha(ink || tone, hovered || local ? 1 : 0.9);
-				ctx.fillText(suffix, left + nameW, my);
+				cellText(suffix, left + nameW, my);
 			} else {
-				ctx.fillText("#" + gh, mx, my);
+				cellText("#" + gh, mx, my);
 			}
 		}
 	}
@@ -1739,6 +1774,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 	let spinning = false; // turning by itself, nobody at the wheel
 	const pointers = new Map();
 	let pinchBase = 0;
+	let pinchAt = null; // the middle of the two fingers, on the canvas
 
 	// --- motion: tweens and flings --------------------------------------------------
 	//
@@ -1868,9 +1904,15 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			yaw = wrapLon(yaw - (dx * 360) / wpx);
 			pitch = Math.max(-84.9, Math.min(84.9, invMercY01(mercY01(pitch) - dy / wpx)));
 		} else {
-			// globe spin: slower as you zoom in, so navigation stays controllable
-			const k = 0.25 / Math.sqrt(zoom);
-			yaw = wrapLon(yaw - dx * k);
+			// The ground stays under the finger, as on the flat map this turns into. It used
+			// to slow with the root of the zoom while the ground grew with the zoom itself, so
+			// close in the globe ran several times faster than the hand. Only the whole globe
+			// is different: a ball that size is turned, not dragged, at the speed it always was.
+			const far = Math.max(0, Math.min(1, (3 - zoom) / 2));
+			const track = 1 / (radius() * DEG);
+			const whole = 0.25 / (track * zoom); // that speed, in terms of the ground's at zoom 1
+			const k = track * (1 + (whole - 1) * far);
+			yaw = wrapLon(yaw - (dx * k) / Math.max(0.2, cosP()) ** (1 - far));
 			pitch = Math.max(-89, Math.min(89, pitch + dy * k));
 		}
 	}
@@ -1994,6 +2036,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		moveSamples = [];
 		if (pointers.size === 2) {
 			pinchBase = pinchDist();
+			pinchAt = pinchMid();
 		} else {
 			drag = { x: e.clientX, y: e.clientY, moved: false };
 		}
@@ -2003,8 +2046,13 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (pointers.size === 2) {
 			const d = pinchDist();
-			if (pinchBase) setZoom(zoom * (d / pinchBase));
+			const mid = pinchMid();
+			if (pinchBase) {
+				panBy(mid.x - pinchAt.x, mid.y - pinchAt.y); // two fingers drag as well as pinch
+				zoomAt(zoom * (d / pinchBase), mid.x, mid.y);
+			}
 			pinchBase = d;
+			pinchAt = mid;
 			lastInteract = performance.now();
 			drag = null; // a pinch is not a drag, and must not fling when it ends
 			return;
@@ -2041,6 +2089,13 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		const wasDrag = drag && drag.moved;
 		pointers.delete(e.pointerId);
 		if (pointers.size < 2) pinchBase = 0;
+		// one finger lifted out of a pinch: the other has hold of the map still
+		if (pointers.size === 1 && !drag) {
+			const [q] = pointers.values();
+			drag = { x: q.x, y: q.y, moved: true };
+			moveSamples = [];
+			return;
+		}
 		if (wasDrag && pointers.size === 0) {
 			// the release velocity: the last tenth of a second of the drag. A finger that
 			// stopped before lifting has no recent samples, and does not fling.
@@ -2121,11 +2176,25 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		const [a, b] = [...pointers.values()];
 		return Math.hypot(a.x - b.x, a.y - b.y);
 	}
+	function pinchMid() {
+		const r = canvas.getBoundingClientRect();
+		const [a, b] = [...pointers.values()];
+		return { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+	}
+	// zoom with the spot under (px, py) staying there - all but the whole globe, which
+	// grows about its own middle
+	function zoomAt(z, px, py) {
+		const before = zoom;
+		setZoom(z);
+		const f = zoom / before;
+		const hold = Math.max(0, Math.min(1, (zoom - 1.5) / 2));
+		if (f !== 1 && hold) panBy(-(f - 1) * (px - cx) * hold, -(f - 1) * (py - cy) * hold);
+	}
 	function onWheel(e) {
 		e.preventDefault();
 		motion = null;
-		setZoom(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
 		const r = canvas.getBoundingClientRect();
+		zoomAt(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX - r.left, e.clientY - r.top);
 		hoverGeo = geoAt(e.clientX - r.left, e.clientY - r.top);
 		lastInteract = performance.now();
 	}
@@ -2272,6 +2341,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		if (!o) return;
 		if (o.night !== undefined) optNight = !!o.night;
 		if (o.tiles !== undefined) optTiles = !!o.tiles;
+		if (o.sat !== undefined) optSat = !!o.sat;
 		if (o.spin !== undefined) optSpin = !!o.spin;
 		if (o.holdSpin !== undefined) holdSpin = !!o.holdSpin;
 		if (o.crosshair !== undefined) optCrosshair = !!o.crosshair;
@@ -2443,6 +2513,8 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			spinning,
 			local: localGh,
 			live: liveOn,
+			satellite: satMix,
+			credit: satCredit,
 		};
 		if (pinKind) {
 			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null, photo: p.cover ? { url: p.cover.m.url, id: p.cover.m.note.id, ready: !!p.cover.img, video: p.cover.m.video, shown: !!p.box } : null }));
