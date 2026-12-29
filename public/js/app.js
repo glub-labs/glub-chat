@@ -7786,6 +7786,10 @@ async function logCache(kind) {
 	}
 }
 
+// A picture stands for its pin only when it was left at a spot (a building, the finest
+// glub tags): those are of the place. One in #9q is as likely a joke told to a whole region,
+// and is a dot like any other post.
+const MAP_SPOT_LEN = 8;
 const mapPinOf = new WeakMap(); // a kept note -> what the map is given for it
 // Who left a picture and when, for its card on the map. Drawn with the map, so worked out
 // every few seconds rather than every frame; a name not known yet is asked for once.
@@ -7806,7 +7810,11 @@ function pushMapNotes() {
 	for (const n of geoNotes()) {
 		if (isBlocked(n.pubkey) || isForgotten(n.id)) continue;
 		let pin = mapPinOf.get(n);
-		if (!pin) mapPinOf.set(n, (pin = { id: n.id, geohash: n.geohash, content: n.content, createdAt: n.createdAt, shows: noteShows(n), label: noteLabel(n), by: { pubkey: n.pubkey, name: n.name } }));
+		if (!pin) {
+			const shows = noteShows(n);
+			const spot = String(n.geohash || "").length >= MAP_SPOT_LEN;
+			mapPinOf.set(n, (pin = { id: n.id, geohash: n.geohash, content: n.content, createdAt: n.createdAt, shows: spot ? shows : [], wordless: !spot && shows.length > 0, label: noteLabel(n), by: { pubkey: n.pubkey, name: n.name } }));
+		}
 		mapPins.push(pin);
 	}
 	mapInstance.setNotes(mapPins);

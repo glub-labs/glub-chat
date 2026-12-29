@@ -1375,7 +1375,7 @@ export function createMap({ canvas, photos, about, onPick, onNotesPick, onCacheP
 	// land on one already placed, or on somebody else's pin: the pin is the content, the
 	// card only a glance at it. purely from the notes already in hand - no fetch.
 	function drawNotePreviews(c) {
-		const cands = noteClusters.filter((p) => !p.past && !p.cover && p.notes.length); // a picture speaks for itself
+		const cands = noteClusters.filter((p) => !p.past && !p.cover && p.notes.some(previewable)); // a picture speaks for itself
 		if (!cands.length || cands.length > PREVIEW_MAX_PINS) return;
 		// bigger clusters win the space when cards would compete for it
 		cands.sort((a, b) => b.count - a.count);
@@ -1395,7 +1395,7 @@ export function createMap({ canvas, photos, about, onPick, onNotesPick, onCacheP
 	// or to its left where the right is not `clear`; null if neither side has room.
 	function layoutPreview(p, clear) {
 		ctx.font = PREVIEW_FONT;
-		const recent = p.notes.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+		const recent = p.notes.filter(previewable).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 		const shown = recent.slice(0, PREVIEW_LINES);
 		const lines = shown.map((n) => ({ text: clipToWidth(notePreviewText(n), PREVIEW_MAX_W - 2 * PREVIEW_PAD), muted: false, note: n }));
 		const more = p.count - shown.length;
@@ -1441,6 +1441,7 @@ export function createMap({ canvas, photos, about, onPick, onNotesPick, onCacheP
 	// one preview line: the note's text without its links, or where the link goes when that
 	// is all there is.
 	const noteWords = (n) => String(n.content || "").replace(/\[voice\]|https?:\/\/\S+|nostr:\S+/gi, " ").replace(/\s+/g, " ").trim();
+	const previewable = (n) => !n.wordless || !!noteWords(n);
 	function notePreviewText(n) {
 		return noteWords(n) || n.label || "\u2026";
 	}
@@ -2443,6 +2444,7 @@ export function createMap({ canvas, photos, about, onPick, onNotesPick, onCacheP
 					lat: (b.latLo + b.latHi) / 2,
 					shows: n.shows || [], // its pictures and videos (features/map-photos.js)
 					label: n.label || "",
+					wordless: !!n.wordless, // a picture that is not being shown: with no words either, there is nothing to preview
 					content: String(n.content || ""),
 					createdAt: n.createdAt || 0,
 					by: n.by,
