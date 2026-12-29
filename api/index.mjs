@@ -955,7 +955,7 @@ app.get("/api/profile", async (req, res) => {
 		res.status(503).json({ error: "could not look" });
 		return;
 	}
-	if (profile) noteFiller.want(pubkey);
+	if (profile) noteFiller.want(pubkey, true);
 	res.set("Cache-Control", force ? "no-store" : "public, max-age=60");
 	res.json({ profile: profileWire(profile) });
 });

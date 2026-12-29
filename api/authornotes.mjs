@@ -19,6 +19,8 @@ const NOTES_RELAYS = (process.env.GLUB_NOTES_RELAYS || "")
 	.split(",")
 	.map((s) => s.trim())
 	.filter(Boolean);
+// the ones that still have a post from half a year ago, which the biggest often do not
+const DEEP_RELAYS = NOTES_RELAYS.length ? [] : ["wss://relay.ditto.pub", "wss://relay.nostr.net"];
 if (!NOTES_RELAYS.length) NOTES_RELAYS.push("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net");
 const TIMEOUT_MS = 5000;
 const NOTE_KIND = 1;
@@ -29,6 +31,7 @@ function fromRelay(url, pubkey, limit, { until = 0, kinds = [NOTE_KIND], keep = 
 	return new Promise((resolve) => {
 		const out = [];
 		out.oldest = 0;
+		out.answered = false; // told us that was all, rather than refusing or going quiet
 		let ws;
 		let done = false;
 		const finish = () => {
@@ -64,6 +67,7 @@ function fromRelay(url, pubkey, limit, { until = 0, kinds = [NOTE_KIND], keep = 
 				return;
 			}
 			if (!Array.isArray(f) || f[1] !== sub) return;
+			if (f[0] === "EOSE") out.answered = true;
 			if (f[0] === "EOSE" || f[0] === "CLOSED") return finish();
 			if (f[0] !== "EVENT") return;
 			const ev = f[2];
@@ -91,9 +95,10 @@ export async function fetchAuthorNotes(pubkey, limit = 100, relays = NOTES_RELAY
 // Everybody's map from everybody's history. The live subscription only knows what was
 // posted while it was listening, so a person's older places were on their own map and
 // nobody else's. Whoever's profile somebody looks up is put in line here, and what they
-// have posted with a place on it is read back from the general relays: one person at a
+// have posted with a place on it is read back from the general relays: a few people at a
 // time, once a day each. Nothing is written down about who was looked up.
-const FILL_GAP_MS = 4000;
+const FILL_GAP_MS = 1500;
+const FILL_AT_ONCE = 3;
 const FILL_AGAIN_MS = 24 * 60 * 60_000;
 const FILL_PAGES = 8;
 const FILL_PAGE = 500;
@@ -102,12 +107,13 @@ const FILL_KNOWN = 20_000;
 const DELETE_KIND = 5;
 
 // take(ev): what to do with each note (and then each deletion), already verified
-export function createNoteFiller({ take, relays = NOTES_RELAYS, gapMs = FILL_GAP_MS }) {
+export function createNoteFiller({ take, relays = [...NOTES_RELAYS, ...DEEP_RELAYS], gapMs = FILL_GAP_MS }) {
 	const known = new Map(); // pubkey -> when, oldest first
 	const queue = [];
-	let busy = false;
+	let busy = 0;
 
 	async function fill(pk) {
+		let answers = 0;
 		const got = new Map();
 		const keep = (ev) => !got.has(ev.id) && (ev.kind === DELETE_KIND || !!placeOfNote(ev));
 		await Promise.all(
@@ -116,6 +122,7 @@ export function createNoteFiller({ take, relays = NOTES_RELAYS, gapMs = FILL_GAP
 				for (let i = 0; i < FILL_PAGES; i++) {
 					const page = await fromRelay(url, pk, FILL_PAGE, { until, kinds: [NOTE_KIND, DELETE_KIND], keep });
 					for (const ev of page) got.set(ev.id, ev);
+					if (page.answered && i === 0) answers++;
 					if (!page.oldest || (until && page.oldest > until)) return;
 					until = page.oldest - 1;
 				}
@@ -123,31 +130,39 @@ export function createNoteFiller({ take, relays = NOTES_RELAYS, gapMs = FILL_GAP
 		);
 		// the notes first: a deletion only removes what is there
 		for (const ev of [...got.values()].sort((a, b) => a.kind - b.kind)) take(ev);
+		if (!answers) known.delete(pk); // nobody to ask just now is not an answer
 	}
 
 	async function next() {
-		if (busy || !queue.length) return;
-		busy = true;
+		if (busy >= FILL_AT_ONCE || !queue.length) return;
+		busy++;
 		try {
 			await fill(queue.shift());
 		} catch (e) {
 			console.error("[notes] could not read somebody's history:", e.message);
 		}
 		setTimeout(() => {
-			busy = false;
+			busy--;
 			next();
 		}, gapMs).unref();
 	}
 
 	return {
-		want(pubkey) {
+		// `first`: somebody is looking at this very person, not at a list they are in
+		want(pubkey, first = false) {
 			const pk = String(pubkey || "").toLowerCase();
-			if (!/^[0-9a-f]{64}$/.test(pk) || queue.length >= FILL_QUEUE) return;
+			if (!/^[0-9a-f]{64}$/.test(pk) || (!first && queue.length >= FILL_QUEUE)) return;
+			const waiting = queue.indexOf(pk);
+			if (waiting >= 0) {
+				if (first) queue.unshift(...queue.splice(waiting, 1));
+				return;
+			}
 			if (Date.now() - (known.get(pk) || 0) < FILL_AGAIN_MS) return;
 			known.delete(pk);
 			known.set(pk, Date.now());
 			if (known.size > FILL_KNOWN) known.delete(known.keys().next().value);
-			queue.push(pk);
+			if (first) queue.unshift(pk);
+			else queue.push(pk);
 			next();
 		},
 	};
