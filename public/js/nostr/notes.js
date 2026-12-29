@@ -61,6 +61,7 @@ import {
 import { hasFormat, stripFormat } from "../format.js";
 import { mineNonceTag, validatedDifficulty } from "./pow.js";
 import { noteOutbox } from "./outbox.js";
+import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes } from "../core/geo-notes.js";
 
 // NIP-13 proof of work on every note we post. bitchat 2.0 badges a note "PoW N" and
 // lifts it in its Top sort once it carries a valid commitment of 8 bits or more, so
@@ -153,7 +154,11 @@ function cachePut(rec) {
 	if (!cacheSaveTimer) cacheSaveTimer = setTimeout(cacheFlush, CACHE_SAVE_DELAY_MS);
 }
 
+// every post this device has kept from a place's sheet or the map's sweep
+export const cachedNotes = () => Object.values(cacheLoad()).filter((r) => r?.id && !tombs.has(r.id));
+
 function cacheDelete(id) {
+	dropGeoNote(id);
 	cachePending.set(id, null);
 	if (!cacheSaveTimer) cacheSaveTimer = setTimeout(cacheFlush, CACHE_SAVE_DELAY_MS);
 }
@@ -237,6 +242,7 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 	let notes = []; // reverse-chron [{ id, pubkey, content, createdAt, name, geohash, expiresAt, mine }]
 	const seen = new Set(); // note ids, for dedupe only - cleared per sheet by open().
 	// (deletions are NOT tracked here; they need to outlive the sheet - see `tombs`)
+	let keepId = ""; // the note this sheet was opened for: never cut off for being old
 	let state = "idle"; // idle | loading | ready | empty | no_relays
 	// two subscriptions per socket: an exact #g filter so the channel's OWN notes
 	// + neighbors are always guaranteed, and a broad recent-kind-1 sample we
@@ -296,9 +302,10 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 			return false;
 		}
 		seen.add(note.id);
+		holdGeoNote(note); // the map keeps it, whether or not this sheet has room
 		notes.push(note);
 		notes.sort((a, b) => b.createdAt - a.createdAt);
-		if (notes.length > MAX_NOTES) notes = notes.slice(0, MAX_NOTES);
+		if (notes.length > MAX_NOTES) notes = notes.filter((n, i) => i < MAX_NOTES || n.id === keepId);
 		return true;
 	}
 
@@ -445,6 +452,7 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 		if (!targets.length || !verified(ev)) return;
 		let changed = false;
 		for (const id of targets) {
+			dropGeoNote(id, pubkey);
 			const r = reactions.get(id);
 			if (r) {
 				if (r.pubkey === pubkey) {
@@ -689,10 +697,23 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 		emit();
 	}
 
+	// what the map holds here: a pin's posts are in the sheet it opens, relays or no relays
+	function seedFromMap() {
+		const pk = String(getIdentity()?.pk || "").toLowerCase();
+		let seeded = false;
+		for (const { own, ...n } of geoNotes()) {
+			if (inNeighborhood(n.geohash) && !isHidden(n.pubkey) && insert({ ...n, mine: n.pubkey?.toLowerCase() === pk })) seeded = true;
+		}
+		if (seeded) setState("ready");
+		return seeded;
+	}
+
 	// open the notes stream for a geohash channel. safe to call repeatedly; each
 	// call retargets (closes the old sockets/timers, refetches for the new cell).
-	function open(gh) {
+	// `keep`: the id of the note it is being opened for.
+	function open(gh, { keep = "" } = {}) {
 		gen++;
+		keepId = keep;
 		closeAll();
 		clearInterval(pruneTimer);
 		clearInterval(assistTimer);
@@ -729,7 +750,10 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 			}
 			if (seeded) setState("ready");
 		} catch {}
+		seedFromMap();
 		emit();
+		const myGen = gen;
+		loadGeoNotes().then(() => myGen === gen && seedFromMap() && emit());
 
 		// steps 1 + 2 (always, standalone): the neighborhood #g request plus a
 		// firehose scan of recent kind-1 we filter client-side. relays are the

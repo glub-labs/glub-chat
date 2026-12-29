@@ -64,7 +64,7 @@ import {
 import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS } from "./nostr/dm.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
-import { createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
+import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
 import { createGuildClient, pickGuildRelays, deriveGuild, normalizeGuildName, serializeGuild, deserializeGuild } from "./nostr/guild.js";
 import { uploadToBlossom, uploadReason, UPLOAD_MAX_BYTES, UPLOAD_MAX_MB } from "./nostr/blossom.js";
 import { profileRelayUrls } from "./nostr/profileEdit.js";
@@ -286,6 +286,8 @@ import { acceptedDms, deletedDms, saveAcceptedDms, saveDeletedDms } from "./core
 import { allowOnDisk, ephemeralName, isEphemeralDm, keepOffDisk, onEphemeralChange, readIds, rememberName, rememberRead, setEphemeralDm, wasRead } from "./core/dm-ephemeral.js";
 import { allowDmNotify, allowRequestNotify } from "./core/dm-notify.js";
 import { goneNotes, markNoteGone } from "./core/gone-notes.js";
+import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes, onGeoNotes, wipeGeoNotes } from "./core/geo-notes.js";
+import { createMapPhotos, noteLabel, noteShows } from "./features/map-photos.js";
 import { asAudioFile, cleanEncodeImage, namedUploadFile } from "./core/upload-files.js";
 import { channelFromUrl, guildInvite, guildInviteUrl } from "./core/guild-link.js";
 import { loadCuratedAuthors } from "./core/curated-authors.js";
@@ -6643,6 +6645,7 @@ function ingestAuthorEvents(view, events) {
 				const own = view.notes.find((n) => n.id === id);
 				if (own && String(own.pubkey).toLowerCase() === pk) view.notes = view.notes.filter((n) => n.id !== id);
 				ex.gone.add(id);
+				dropGeoNote(id, pk);
 			}
 		}
 	}
@@ -7193,6 +7196,7 @@ function openMap({ need = null, geo = null } = {}) {
 	if (!mapInstance) {
 		mapInstance = createMap({
 			canvas: mapCanvas,
+			photos: createMapPhotos({ blurred: mediaBlurred, revealed: revealedImages }),
 			colors: mapColors,
 			onPick: (gh) => {
 				clearForChat();
@@ -7200,7 +7204,7 @@ function openMap({ need = null, geo = null } = {}) {
 			},
 			// a pin, or a cell when notes are all there is: the sheet opens over the
 			// map, so [EXIT] drops you right back on it
-			onNotesPick: (gh) => stepToNotes(gh),
+			onNotesPick: (gh, id) => stepToNotes(gh, id),
 			// a cache's pin is a cache, so it opens that cache's card. A tap
 			// that hit no pin passes the cell instead, which means "what is here" -
 			// and with nothing there, says so rather than opening an empty card.
@@ -7291,16 +7295,15 @@ function closeMap() {
 }
 
 // --- map notes: fetch what's under the viewport, pin it -----------------------
-// a second notes client feeds the map. the client itself retargets (and clears)
-// on every open(), so pins accumulate here instead: an id-keyed store that
-// survives panning - scroll around and the notes you've swept over stay pinned.
+// What is pinned is every post with a place on it that this device has seen, wherever it
+// was seen (core/geo-notes.js) - and a second notes client goes on looking for more under
+// the view. The client retargets (and clears) on every open(); what it finds stays.
 let mapNotesClient = null;
 let mapNotesTimer = null;
 let mapNotesPrefix = null;
 const mapNotesSwept = new Map(); // region -> when it was last asked about
 const MAP_NOTES_RESWEEP_MS = 10 * 60_000;
-const mapNotesStore = new Map(); // note id -> note
-const MAP_NOTES_MAX = 500; // cap the sweep cache; oldest fall off first
+let mapPins = []; // what the map has been given
 
 function ensureMapNotesClient() {
 	if (!mapNotesClient) {
@@ -7308,19 +7311,66 @@ function ensureMapNotesClient() {
 			isHidden: isBlocked,
 			getIdentity: () => identity,
 			getRelays: geoRelaysFor,
-			onChange: (snap) => {
-				const now = Math.floor(Date.now() / 1000);
-				for (const n of (snap && snap.notes) || []) {
-					if (n.expiresAt && n.expiresAt <= now) continue;
-					mapNotesStore.set(n.id, n);
-				}
-				pruneMapNotes(now);
-				pushMapNotes();
-			},
 			assist: notesAssistBridge,
 		});
 	}
 	return mapNotesClient;
+}
+
+// What earlier visits left on this device in other places: the sheets' own cache, and the
+// last page of each of your feeds.
+let mapGathered = false;
+function gatherMapNotes() {
+	loadGeoNotes();
+	if (mapGathered) return;
+	mapGathered = true;
+	const me = String(identity.pk).toLowerCase();
+	for (const n of cachedNotes()) holdGeoNote({ ...n, mine: String(n.pubkey).toLowerCase() === me });
+	for (const mode of ["following", "explore"]) {
+		const { events, quotes } = keptFeed(mode, identity.pk);
+		for (const ev of [...events, ...quotes]) {
+			try {
+				noteFromEvent(ev, { geohash: geohashOf(ev), mine: ev.pubkey === identity.pk }); // which is what puts it on the map
+			} catch {}
+		}
+	}
+}
+
+// Your own, all of them: back to the first the first time, and only the latest page after
+// that, once a visit. It is your map before it is anybody else's.
+const STORAGE_MAP_OWN_KEY = "glub_map_own";
+const MAP_OWN_PAGE = 100;
+const MAP_OWN_PAGES = 60;
+let mapOwnAsked = "";
+async function gatherOwnMapNotes() {
+	const pk = String(identity.pk).toLowerCase();
+	if (mapOwnAsked === pk) return;
+	mapOwnAsked = pk;
+	let whole = false;
+	try {
+		whole = localStorage.getItem(STORAGE_MAP_OWN_KEY) === pk;
+	} catch {}
+	const seen = new Set();
+	let until = 0;
+	let empty = 0;
+	for (let i = 0; i < (whole ? 1 : MAP_OWN_PAGES); i++) {
+		const page = await fetchNotesByAuthors([pk], { relays: authorNotesRelays(), selfPubkey: pk, limit: MAP_OWN_PAGE, until }).catch(() => []);
+		if (String(identity.pk).toLowerCase() !== pk) return;
+		const fresh = page.filter((n) => !seen.has(n.id));
+		if (!fresh.length) {
+			if (++empty < 2) continue; // relays that did not answer look the same as no more
+			// asked again next visit if there was nothing at all: that is not an answer
+			if (seen.size) {
+				try {
+					localStorage.setItem(STORAGE_MAP_OWN_KEY, pk);
+				} catch {}
+			}
+			return;
+		}
+		empty = 0;
+		for (const n of fresh) seen.add(n.id);
+		until = page[page.length - 1].createdAt;
+	}
 }
 
 // --- geocaches on the map (NIP-CC) ---------------------------------------------
@@ -7376,7 +7426,7 @@ function renderMapSel(gh) {
 		if (n) count = t("channels.users", { count: n });
 	}
 	if (gh && notes && !count) {
-		for (const note of mapNotesStore.values()) if (String(note.geohash || "").toLowerCase().startsWith(gh)) n++;
+		for (const note of mapPins) if (note.geohash.startsWith(gh)) n++;
 		if (n) count = t("map.sel_note_count", { count: n });
 	}
 	mapSelCount.textContent = count ? ` · ${count}` : "";
@@ -7701,22 +7751,28 @@ async function logCache(kind) {
 	}
 }
 
-function pruneMapNotes(nowSecs) {
-	for (const [id, n] of mapNotesStore) {
-		if (n.expiresAt && n.expiresAt <= nowSecs) mapNotesStore.delete(id);
-	}
-	if (mapNotesStore.size > MAP_NOTES_MAX) {
-		const keep = [...mapNotesStore.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, MAP_NOTES_MAX);
-		mapNotesStore.clear();
-		for (const n of keep) mapNotesStore.set(n.id, n);
-	}
-}
-
+const mapPinOf = new WeakMap(); // a kept note -> what the map is given for it
 function pushMapNotes() {
 	if (!mapInstance) return;
-	mapInstance.setNotes([...mapNotesStore.values()].filter((n) => !isBlocked(n.pubkey)));
+	mapPins = [];
+	for (const n of geoNotes()) {
+		if (isBlocked(n.pubkey) || isForgotten(n.id)) continue;
+		let pin = mapPinOf.get(n);
+		if (!pin) mapPinOf.set(n, (pin = { id: n.id, geohash: n.geohash, content: n.content, createdAt: n.createdAt, shows: noteShows(n), label: noteLabel(n) }));
+		mapPins.push(pin);
+	}
+	mapInstance.setNotes(mapPins);
 	renderMapSel(mapInstance.selected()); // the note count under the crosshair
 }
+
+// a sweep brings posts by the hundred: the map is given them together
+let mapPushTimer = null;
+onGeoNotes(() => {
+	if (mapNotesTimer) mapPushTimer ||= setTimeout(() => {
+		mapPushTimer = null;
+		pushMapNotes();
+	}, 300);
+});
 
 // poll the view center and retarget the fetch when it moves to a new prefix.
 // fetching one level above the display depth roughly covers the viewport (a
@@ -7740,7 +7796,9 @@ function mapNotesTick() {
 
 function startMapNotes() {
 	if (mapNotesTimer) return;
-	pushMapNotes(); // pins from earlier sweeps show immediately
+	gatherMapNotes();
+	pushMapNotes(); // everything seen so far shows immediately
+	gatherOwnMapNotes();
 	mapNotesTick();
 	mapNotesTimer = setInterval(mapNotesTick, 1200);
 }
@@ -8459,9 +8517,9 @@ function openNotes() {
 
 // A place picked by hand. Over a feed, [BACK] returns to the feed; from one place to
 // the next there is no trail, or walking the map would leave one a dozen deep.
-function stepToNotes(geo) {
+function stepToNotes(geo, id = "") {
 	if (authorNotesView && notesGate.classList.contains("show")) navPush();
-	openNotesForGeo(geo);
+	openNotesForGeo(geo, id);
 }
 
 // open the notes sheet for an arbitrary geohash - this is where map pin/cell
@@ -8470,7 +8528,8 @@ function stepToNotes(geo) {
 // cell you tapped: leave a note exactly where you're looking.
 const NOTES_CHANNEL_MAX = 64; // a tag, not an essay - bounds a pathological name
 
-function openNotesForGeo(geo) {
+// `id`: the note whose pin was tapped - the sheet opens at it.
+function openNotesForGeo(geo, id = "") {
 	geo = String(geo || "").trim().toLowerCase();
 	// any channel, geohash or not (see notesEnabledGeo). The bound is the only
 	// check left: this is also where map cell taps land, and a `g` tag has to stay
@@ -8503,7 +8562,10 @@ function openNotesForGeo(geo) {
 	// after the gate is shown, not before: a hidden textarea has no scrollHeight to
 	// size from (see autoGrowComposer)
 	autoGrowComposer(notesInput);
-	notesClient.open(geo);
+	notesList.scrollTop = 0; // the same place again, for another of its notes
+	notesAnchor.id = "";
+	notesAim = id ? { id, until: Date.now() + 6000 } : null;
+	notesClient.open(geo, { keep: id });
 	desk?.raise(notesGate); // already up as the feed, perhaps under another panel
 }
 
@@ -9493,7 +9555,23 @@ function drawNoteRows(rows, gently) {
 	patchRows(notesList, rows);
 	restoreNotesAnchor();
 	notesList.style.overflowAnchor = "";
+	aimNotes();
 }
+
+// The sheet was opened by tapping a note's pin: that note is brought to the top once it is
+// drawn, and held there while the rest of the place fills in around it - until it is
+// touched, or a few seconds have passed.
+let notesAim = null; // { id, until }
+function aimNotes() {
+	if (!notesAim) return;
+	if (Date.now() > notesAim.until) return void (notesAim = null);
+	const el = notesList.querySelector(`[data-note-id="${cssEscape(notesAim.id)}"]`);
+	if (!el) return;
+	const off = el.getBoundingClientRect().top - notesList.getBoundingClientRect().top;
+	if (Math.abs(off) > 1) notesList.scrollTop += off;
+}
+for (const ev of ["pointerdown", "wheel", "touchstart", "keydown"]) notesList.addEventListener(ev, () => (notesAim = null), { passive: true });
+notesList.addEventListener("load", aimNotes, true); // a picture above it took its room
 
 let notesRest = null; // what to do once the list is still
 function whenNotesRest(fn) {
@@ -10398,6 +10476,7 @@ async function submitGeotag() {
 			setGeotagHint(t("geotag.no_relays"), true);
 			return;
 		}
+		noteFromEvent(res.event, { geohash: cell, mine: true }); // on the map at once
 		closeGeotag();
 		// the note is in a cell the reader isn't looking at, so say where it went -
 		// with the cell as a tappable chip so they can go and see it
@@ -12945,6 +13024,7 @@ function blockPubkey(pubkey, theirName) {
 	saveBlocks();
 	saveBlockNames();
 	rerenderTerminal();
+	if (mapNotesTimer) pushMapNotes();
 	if (liveRoomAddress) renderLiveChat(); // ...and from a stream's room, if one is open
 	if (usersGate.classList.contains("show")) openUsers();
 	if (notesGate.classList.contains("show")) renderNotes(); // blocked authors' notes vanish too
@@ -12986,6 +13066,7 @@ function unblockPubkey(pubkey) {
 	saveBlocks();
 	saveBlockNames();
 	rerenderTerminal();
+	if (mapNotesTimer) pushMapNotes();
 	if (usersGate.classList.contains("show")) openUsers();
 	if (liveRoomAddress) renderLiveChat();
 	if (notesGate.classList.contains("show")) renderNotes(); // their notes and reactions come back
@@ -13685,6 +13766,7 @@ function walletHeldSats() {
 function panic() {
 	stopKeeping(); // nothing kept for the next visit may be written back
 	const anon = randomAnonName();
+	wipeGeoNotes(); // the posts and pictures the map kept
 	outbox.wipe(); // first: nothing queued may be sent, or written back, after this
 	walletModLoaded?.wipeWallet(); // ...and the wallet: gone, and a claim in flight cannot save it back
 	try {

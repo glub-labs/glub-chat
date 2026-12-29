@@ -21,6 +21,7 @@ import { isForgotten } from "./notes.js";
 import { collect, openPool, relayOf } from "./sockets.js";
 import { isRelayBlocked } from "./relayblock.js";
 import { isTagSpam } from "./spam.js";
+import { holdGeoNote } from "../core/geo-notes.js";
 
 export { openPool }; // for the callers that have always had it from here
 
@@ -82,7 +83,7 @@ export function noteFromEvent(ev, { geohash = "", mine = false } = {}) {
 	// render something other than the note itself
 	const richRaw = glubMeta(ev).rich || null;
 	const rich = richRaw && richRaw.length <= RICH_MAX && stripFormat(richRaw) === content ? richRaw : null;
-	return {
+	const note = {
 		id: ev.id,
 		pubkey: ev.pubkey,
 		content,
@@ -110,6 +111,10 @@ export function noteFromEvent(ev, { geohash = "", mine = false } = {}) {
 		raw: ev,
 		relay: relayOf(ev), // the relay label on its popup; "" for one kept on this device
 	};
+	// every way a post reaches a page comes through here, so a post with a place on it is
+	// on the map from the moment it has been seen anywhere
+	if (geohash && !isForgotten(ev.id)) holdGeoNote(note);
+	return note;
 }
 
 // One note, by id - what an inline "nostr:nevent1..." resolves to.

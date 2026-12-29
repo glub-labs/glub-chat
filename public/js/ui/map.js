@@ -41,6 +41,12 @@ const PREVIEW_PAD = 6;
 const PREVIEW_LH = 15; // line height
 const PREVIEW_FONT = "10.5px ui-monospace, monospace";
 
+// --- picture pins (notes mode) -------------------------------------------------
+const PHOTO_FAR = 42; // a picture pin's side on the whole globe
+const PHOTO_NEAR = 60; // ...and on the street map, where there is room to look
+const PHOTO_TAIL = 7; // the point under it
+const PHOTO_OVERLAP = 5; // two may cover this much of each other before one steps back to a dot
+
 // --- globe -> flat street-map handoff ---------------------------------------
 const FLAT_LO = 26; // below this zoom the view is pure globe
 const FLAT_HI = 34; // above it, pure flat map; in between the two cross-fade
@@ -160,7 +166,7 @@ function geohashBounds(gh) {
 	return { latLo, latHi, lonLo, lonHi };
 }
 
-export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, onSelect, colors }) {
+export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, onCenter, onSelect, colors }) {
 	const ctx = canvas.getContext("2d");
 	let W = 0, H = 0, cx = 0, cy = 0, dpr = 1;
 
@@ -947,13 +953,15 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// the longest common prefix of its members - that's the channel a tap opens
 	// (a lone note opens its exact cell, a mixed cluster the tightest region
 	// containing all of them).
-	function buildNoteClusters() {
-		const depth = displayDepth();
+	let grouped = { data: null, depth: 0, groups: [] }; // the last grouping: the same until the grid or the notes change
+	function noteGroups(depth) {
+		const data = pinKind === "caches" ? cacheData : noteData;
+		if (grouped.data === data && grouped.depth === depth) return grouped.groups;
 		const groups = new Map();
-		for (const n of (pinKind === "caches" ? cacheData : noteData)) {
+		for (const n of data) {
 			const key = n.gh.slice(0, Math.min(depth, n.gh.length));
 			let g = groups.get(key);
-			if (!g) groups.set(key, (g = { gh: n.gh, lon: 0, lat: 0, count: 0, notes: [] }));
+			if (!g) groups.set(key, (g = { key, gh: n.gh, lon: 0, lat: 0, count: 0, notes: [], shows: [] }));
 			else {
 				let i = 0;
 				while (i < g.gh.length && i < n.gh.length && g.gh[i] === n.gh[i]) i++;
@@ -964,18 +972,31 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			g.count++;
 			g.notes.push(n);
 		}
+		// A picture or a video always stands for its pin, however old it is and however
+		// many words have been left there since; among pictures, the newest.
+		for (const g of groups.values()) {
+			for (const n of g.notes) if (n.shows?.length) g.shows.push(n);
+			g.shows = g.shows.sort((a, b) => b.createdAt - a.createdAt).flatMap((n) => n.shows.map((m) => ({ ...m, note: n })));
+		}
+		grouped = { data, depth, groups: [...groups.values()] };
+		return grouped.groups;
+	}
+
+	function buildNoteClusters() {
+		const depth = displayDepth();
 		// anchor each pin at the mean of its members' cell centers (members share a
 		// display cell, so no antimeridian wraparound inside a group), then keep
 		// only the on-screen ones. hx/hy/r are the pin head's hit-test circle.
 		const out = [];
-		for (const g of groups.values()) {
+		for (const g of noteGroups(depth)) {
 			const p = projectPoint(wrapLon(g.lon / g.count), g.lat / g.count);
-			if (!p.front || p.x < -24 || p.x > W + 24 || p.y < -24 || p.y > H + 24) continue;
+			if (!p.front || p.x < -40 || p.x > W + 40 || p.y < -24 || p.y > H + 80) continue;
 			// a note tagged coarser than the depth we're viewing (placed in #9q, but
 			// we've zoomed into #9qh) knows its spot only to that cell - its pin sits
 			// at the cell center but could really be anywhere inside. mark it so the
 			// render grays it: a signal you've zoomed past what the note actually pins.
-			out.push({ gh: g.gh, count: g.count, x: p.x, y: p.y, past: g.gh.length < depth, notes: g.notes, hx: 0, hy: 0, r: 0 });
+			const cover = g.shows.length && photos ? photos.cover(g.shows) : null;
+			out.push({ key: g.key, gh: g.gh, count: g.count, x: p.x, y: p.y, past: g.gh.length < depth, notes: g.notes, cover, hx: 0, hy: 0, r: 0 });
 		}
 		return out;
 	}
@@ -992,12 +1013,16 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			const note = cd.lines[Math.max(0, Math.min(cd.lines.length - 1, line))].note;
 			return { cl, gh: note ? note.gh : cl.gh, note };
 		}
+		// the dots, then the pictures: of two that touch, the one in front
 		let best = null, bestD = Infinity;
 		for (const cl of noteClusters) {
+			if (cl.box) continue;
 			const d = Math.hypot(px - cl.hx, py - cl.hy) - cl.r;
 			if (d < bestD) { bestD = d; best = cl; }
 		}
-		return best && bestD <= 12 ? { cl: best, gh: best.gh, note: null } : null;
+		const front = [...photoPins].reverse().find((cl) => px >= cl.box.x && px <= cl.box.x + cl.box.w && py >= cl.box.y && py <= cl.box.y + cl.box.h);
+		if (best && bestD <= (front ? 2 : 12)) return { cl: best, gh: best.gh, note: best.count === 1 ? best.notes[0] : null };
+		return front ? { cl: front, gh: front.gh, note: front.cover.m.note } : null;
 	}
 
 	// the mouse on a pin or a card: the hand says it can be clicked, and the globe
@@ -1012,9 +1037,165 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 
 	function drawNotes(c) {
 		noteClusters = buildNoteClusters();
-		for (const cl of noteClusters) drawPin(cl, c);
+		placePhotos();
+		for (const cl of photoPins) drawPhotoPin(cl, c);
+		noteClusters = noteClusters.filter((cl) => !cl.under);
+		for (const cl of noteClusters) if (!cl.box) drawPin(cl, c);
 		drawNotePreviews(c);
 		syncHover(); // every frame: the pins move under a still mouse
+	}
+
+	// Which pins are pictures this frame. One that would sit on another steps back to an
+	// ordinary pin until there is room: the fuller first, then by name, so the choice holds
+	// still while the map is dragged. They grow in and out rather than appear.
+	let photoPins = []; // back to front
+	const photoSize = new Map(); // pin key -> { k: 0..1, at } how grown it is
+	function placePhotos() {
+		const now = performance.now();
+		const near = Math.max(0, Math.min(1, (zoom - 1) / (FLAT_HI - 1)));
+		const side = PHOTO_FAR + (PHOTO_NEAR - PHOTO_FAR) * Math.sqrt(near);
+		const cands = noteClusters.filter((cl) => cl.cover).sort((a, b) => a.past - b.past || b.count - a.count || (a.key < b.key ? -1 : 1));
+		const taken = [];
+		photoPins = [];
+		for (const cl of cands) {
+			const full = { x: cl.x - side / 2, y: cl.y - PHOTO_TAIL - side, w: side, h: side };
+			const inner = { x: full.x + PHOTO_OVERLAP, y: full.y + PHOTO_OVERLAP, w: side - 2 * PHOTO_OVERLAP, h: side - 2 * PHOTO_OVERLAP };
+			const room = !taken.some((o) => rectsOverlap(o, inner));
+			if (room) taken.push(full);
+			const s = photoSize.get(cl.key) || { k: 0, at: now, since: 0 };
+			const step = Math.min(0.1, (now - s.at) / 1000) * 6;
+			s.k = Math.max(0, Math.min(1, s.k + (room ? step : -step)));
+			s.at = now;
+			if (cl.cover.img && !s.since) s.since = now;
+			photoSize.set(cl.key, s);
+			if (s.k <= 0.15) continue; // still, or again, a dot
+			const over = !drag && mouseAt && mouseAt.x >= full.x && mouseAt.x <= full.x + side && mouseAt.y >= full.y && mouseAt.y <= full.y + side;
+			const z = side * (1 - (1 - s.k) ** 3) * (over ? 1.12 : 1);
+			cl.box = { x: cl.x - z / 2, y: cl.y - PHOTO_TAIL - z, w: z, h: z };
+			cl.hx = cl.x;
+			cl.hy = cl.box.y + z / 2;
+			cl.r = z / 2;
+			cl.lit = over;
+			cl.shown = s.since ? Math.min(1, (now - s.since) / 260) : 0;
+			photoPins.push(cl);
+		}
+		// A dot that would be drawn on a picture is counted in it instead, and opens with it:
+		// the badge says how many are under there, and zooming in lets them out.
+		for (const cl of noteClusters) {
+			if (cl.box) continue;
+			const over = photoPins.find((o) => cl.x > o.box.x - 4 && cl.x < o.box.x + o.box.w + 4 && cl.y - 14 > o.box.y - 4 && cl.y - 14 < o.box.y + o.box.h + 4);
+			if (!over) continue;
+			cl.under = true;
+			over.count += cl.count;
+			let i = 0;
+			while (i < over.gh.length && over.gh[i] === cl.gh[i]) i++;
+			if (i) over.gh = over.gh.slice(0, i); // the smallest place holding both, where there is one
+		}
+		if (photoSize.size > 600) for (const [k, s] of photoSize) if (now - s.at > 2000) photoSize.delete(k);
+		photoPins.sort((a, b) => a.lit - b.lit || a.y - b.y || a.x - b.x);
+	}
+
+	function drawPhotoPin(cl, c) {
+		const { x, y, w } = cl.box;
+		const rad = w * 0.2;
+		const col = cl.past ? c.muted : c.geo || c.accent;
+		ctx.save();
+		if (cl.past) ctx.globalAlpha *= 0.75;
+		// the point: exactly where it was
+		ctx.beginPath();
+		ctx.moveTo(cl.x - PHOTO_TAIL, y + w - 1);
+		ctx.lineTo(cl.x, cl.y);
+		ctx.lineTo(cl.x + PHOTO_TAIL, y + w - 1);
+		ctx.closePath();
+		ctx.fillStyle = col;
+		ctx.fill();
+		// a dark edge around the ring, so it stands off a map of any colour
+		ctx.beginPath();
+		roundRect(x - 1, y - 1, w + 2, w + 2, rad + 1);
+		ctx.fillStyle = withAlpha(c.bg, 0.85);
+		ctx.fill();
+		ctx.beginPath();
+		roundRect(x, y, w, w, rad);
+		ctx.fillStyle = c.bg;
+		ctx.fill();
+		ctx.save();
+		ctx.clip();
+		const { m, img, waiting } = cl.cover;
+		if (!img || cl.shown < 1) {
+			ctx.fillStyle = withAlpha(col, waiting ? 0.12 + 0.07 * Math.sin(performance.now() / 260) : 0.16);
+			ctx.fillRect(x, y, w, w);
+			if (!m.video) drawPictureMark(cl.x, y + w / 2, w * 0.4, withAlpha(col, 0.85));
+		}
+		if (img) {
+			ctx.globalAlpha *= cl.shown;
+			ctx.imageSmoothingQuality = "high";
+			ctx.drawImage(img, x, y, w, w);
+		}
+		ctx.restore();
+		if (m.video) drawPlayMark(cl.x, y + w / 2, w * 0.17, c, col, !!img);
+		ctx.beginPath();
+		roundRect(x, y, w, w, rad);
+		ctx.lineWidth = cl.lit ? 2.6 : 1.8;
+		ctx.strokeStyle = col;
+		ctx.stroke();
+		if (cl.count > 1 && w > 24) {
+			const txt = cl.count > 999 ? "999+" : String(cl.count);
+			ctx.font = "bold 10.5px ui-monospace, monospace";
+			const bw = Math.max(17, ctx.measureText(txt).width + 9);
+			const bx = Math.min(x + w - bw + 7, W - bw - 2), by = y - 7;
+			ctx.beginPath();
+			roundRect(bx, by, bw, 17, 8.5);
+			ctx.fillStyle = c.bg;
+			ctx.fill();
+			ctx.lineWidth = 1.4;
+			ctx.strokeStyle = col;
+			ctx.stroke();
+			ctx.fillStyle = col;
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.fillText(txt, bx + bw / 2, by + 9);
+		}
+		ctx.restore();
+	}
+
+	function roundRect(x, y, w, h, r) {
+		if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+		else ctx.rect(x, y, w, h); // an older browser gets square ones
+	}
+
+	// "there is a picture here": a frame with a hill and a sun in it
+	function drawPictureMark(px, py, s, col) {
+		const w = s, h = s * 0.76, l = px - w / 2, t = py - h / 2;
+		ctx.strokeStyle = ctx.fillStyle = col;
+		ctx.lineWidth = Math.max(1, s * 0.08);
+		ctx.lineJoin = "round";
+		ctx.beginPath();
+		roundRect(l, t, w, h, s * 0.1);
+		ctx.moveTo(l + w * 0.12, t + h * 0.84);
+		ctx.lineTo(l + w * 0.4, t + h * 0.45);
+		ctx.lineTo(l + w * 0.6, t + h * 0.7);
+		ctx.lineTo(l + w * 0.72, t + h * 0.56);
+		ctx.lineTo(l + w * 0.9, t + h * 0.84);
+		ctx.stroke();
+		ctx.beginPath();
+		ctx.arc(l + w * 0.7, t + h * 0.28, s * 0.07, 0, TWO_PI);
+		ctx.fill();
+	}
+
+	function drawPlayMark(px, py, s, c, col, over) {
+		if (over) {
+			ctx.beginPath();
+			ctx.arc(px, py, s * 1.45, 0, TWO_PI);
+			ctx.fillStyle = "rgba(0,0,0,.5)";
+			ctx.fill();
+		}
+		ctx.beginPath();
+		ctx.moveTo(px - s * 0.5, py - s * 0.8);
+		ctx.lineTo(px + s * 0.85, py);
+		ctx.lineTo(px - s * 0.5, py + s * 0.8);
+		ctx.closePath();
+		ctx.fillStyle = over ? "#fff" : col;
+		ctx.fill();
 	}
 
 	// a quick-glance card of the notes at a pin, so you can read what's here
@@ -1024,7 +1205,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 	// land on one already placed, or on somebody else's pin: the pin is the content, the
 	// card only a glance at it. purely from the notes already in hand - no fetch.
 	function drawNotePreviews(c) {
-		const cands = noteClusters.filter((p) => !p.past && p.notes.length);
+		const cands = noteClusters.filter((p) => !p.past && !p.cover && p.notes.length); // a picture speaks for itself
 		if (!cands.length || cands.length > PREVIEW_MAX_PINS) return;
 		// bigger clusters win the space when cards would compete for it
 		cands.sort((a, b) => b.count - a.count);
@@ -1063,6 +1244,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 
 	// the space a pin takes up, head and stem
 	function pinBox(p) {
+		if (p.box) return { x: p.box.x - 3, y: p.box.y - 9, w: p.box.w + 12, h: p.box.h + PHOTO_TAIL + 9 };
 		return { x: p.hx - p.r - 2, y: p.hy - p.r - 2, w: 2 * p.r + 4, h: p.y - p.hy + p.r + 4 };
 	}
 
@@ -1086,11 +1268,11 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 		}
 	}
 
-	// one preview line: the note's text with URLs stripped and whitespace folded,
-	// falling back to a marker when nothing but a link/image remains.
+	// one preview line: the note's text without its links, or where the link goes when that
+	// is all there is.
 	function notePreviewText(n) {
-		const s = String(n.content || "").replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim();
-		return s || "[link]";
+		const s = String(n.content || "").replace(/\[voice\]|https?:\/\/\S+|nostr:\S+/gi, " ").replace(/\s+/g, " ").trim();
+		return s || n.label || "\u2026";
 	}
 
 	// truncate to fit maxW at the current ctx.font, with an ellipsis (binary search
@@ -1890,7 +2072,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 				lastTap = null;
 				drag = null;
 				if (pinKind === "caches") onCachePick?.(hit.cl.notes.map((n) => n.id));
-				else onNotesPick?.(hit.gh);
+				else onNotesPick?.(hit.gh, hit.note?.id);
 				return;
 			}
 			// DOUBLE TAP: centre there and zoom in. Checked first, so the first tap's
@@ -2055,6 +2237,8 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 					gh,
 					lon: wrapLon((b.lonLo + b.lonHi) / 2),
 					lat: (b.latLo + b.latHi) / 2,
+					shows: n.shows || [], // its pictures and videos (features/map-photos.js)
+					label: n.label || "",
 					content: String(n.content || ""),
 					createdAt: n.createdAt || 0,
 				};
@@ -2261,7 +2445,7 @@ export function createMap({ canvas, onPick, onNotesPick, onCachePick, onCenter, 
 			live: liveOn,
 		};
 		if (pinKind) {
-			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null }));
+			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null, photo: p.cover ? { url: p.cover.m.url, id: p.cover.m.note.id, ready: !!p.cover.img, video: p.cover.m.video, shown: !!p.box } : null }));
 		}
 		return snap;
 	}
