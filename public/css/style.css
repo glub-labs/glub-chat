@@ -8232,6 +8232,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 }
 .mapMenuCredit summary {
 	padding: 7px 8px;
+	text-decoration: underline; /* as the links in it are */
 	list-style: none;
 	cursor: pointer;
 }
