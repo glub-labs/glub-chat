@@ -97,21 +97,22 @@ function placeOf(note) {
 const lapsed = (n) => !!n.expiresAt && n.expiresAt <= Date.now() / 1000;
 
 const gone = new Set(); // withdrawn this visit: a server that has not heard yet may still offer it
-// whether there is any use in handing this one over
-export const wantsGeoNote = (id) => !stopped && !held.has(id) && !gone.has(id);
+// whether there is any use in handing this one over: one kept without its signed event
+// (they used to be) is wanted again, for that
+export const wantsGeoNote = (id) => !stopped && !held.get(id)?.raw && !gone.has(id);
 
 export function holdGeoNote(note) {
 	if (stopped || !note?.id || gone.has(note.id)) return;
 	const geohash = placeOf(note);
 	if (!geohash || lapsed(note)) return;
 	const have = held.get(note.id);
-	// a second copy only matters when the first was kept without its pictures
-	if (have && (have.media || !note.raw) && (have.own || !note.mine)) return;
+	// a second copy only matters when the first was kept without its signed event
+	if (have && (have.raw || !note.raw) && (have.own || !note.mine)) return;
 	if (!note.mine && isTagSpam(note.raw || note)) return;
-	const { raw, relay, mine, ...rec } = note; // the signed event is not kept, nor where it came from
+	const { relay, mine, ...rec } = note; // where it came from is not kept
+	rec.raw ||= have?.raw; // the signed event is: it is what the popup's json shows
 	rec.geohash = geohash;
 	rec.own = !!mine || !!have?.own;
-	if (raw) rec.media ||= [];
 	held.set(note.id, rec);
 	pending.set(note.id, rec);
 	saveSoon();

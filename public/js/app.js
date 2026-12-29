@@ -294,7 +294,7 @@ import { channelFromUrl, guildInvite, guildInviteUrl } from "./core/guild-link.j
 import { loadCuratedAuthors } from "./core/curated-authors.js";
 import { loveHash, lovePercent, lovePool } from "./core/love.js";
 import { askConfirm } from "./ui/confirm.js";
-import { showJsonView } from "./ui/json-view.js";
+import { showJsonView, showJsonWhenFound } from "./ui/json-view.js";
 import { checkGalleryLinks, cssEscape, galleryGate, galleryGrid, renderGallery } from "./ui/gallery-grid.js";
 import { attachLiveSource } from "./ui/live-source.js";
 import { closeSettingHelp, markSettingNames, renderSettingHelp, settingsList } from "./ui/setting-help.js";
@@ -11986,7 +11986,8 @@ async function applyWhitelistAdminToggle(ctxPubkey) {
 // show. A system line was written by this client and never signed by anybody, and a
 // note restored from the local cache was verified when it first arrived but its wire
 // form was not kept (see notes.js) - in both cases there is a JSON we could invent
-// from what we have, and inventing it is the one thing this button must not do.
+// from what we have, and inventing it is the one thing this button must not do. For a
+// note there is another way: it has an id, so the real one is fetched (findNoteEvent).
 // Only kinds this client knows where to send: chat to the relays near its geohash,
 // notes to those plus the general relays. Anything else (a stream message, a guild's
 // sealed event) has a home of its own this would not reach.
@@ -12044,7 +12045,7 @@ async function rebroadcastTapped() {
 }
 
 function syncJsonAction() {
-	actionJson.hidden = !actionContext || !actionContext.raw;
+	actionJson.hidden = !actionContext?.raw && !actionContext?.noteId;
 }
 
 // --- THE READER'S OWN RELAY BLOCKS --------------------------------------------------
@@ -12150,9 +12151,40 @@ function redrawActionRelayRow() {
 	// popup out of the least final thing in the red group.
 }
 
+// The signed event of a note held without one: from our server, which has most of them, and
+// from the relays when it does not. Checked either way, and kept, so it is asked for once.
+async function findNoteEvent(id, geo) {
+	const keep = (raw) => {
+		const note = noteById(id);
+		if (note) note.raw ||= raw;
+	};
+	if (geo) {
+		try {
+			const res = await fetch(`${API_BASE}/api/notes?geo=${encodeURIComponent(geo)}`, { signal: AbortSignal.timeout(4000) });
+			const ev = ((await res.json()).notes || []).find((e) => e?.id === id);
+			if (ev && verifyEvent(ev)) {
+				noteFromEvent(ev, { geohash: geohashOf(ev), mine: ev.pubkey === identity.pk }); // the map's copy gets it too
+				keep(ev);
+				return { raw: ev, host: "" };
+			}
+		} catch {}
+	}
+	const relays = [...new Set([...(geo ? geoRelaysFor(geo).slice(0, 5) : []), ...authorNotesRelays()])];
+	const found = await fetchEventById(id, { relays, selfPubkey: identity.pk });
+	if (!found) return null;
+	keep(found.raw);
+	return { raw: found.raw, host: relayHost(found.relay) };
+}
+
 function openJsonView() {
-	const raw = actionContext && actionContext.raw;
-	if (!raw) return;
+	const { noteId, geo } = actionContext || {};
+	const raw = actionContext?.raw || (noteId && noteById(noteId)?.raw); // it may have come since the popup opened
+	if (!raw) {
+		if (!noteId) return;
+		closeActionPopup();
+		showJsonWhenFound(findNoteEvent(noteId, geo));
+		return;
+	}
 	// Both fields read out BEFORE anything closes: closeActionPopup nulls
 	// actionContext, so anything still reaching into it below this line is reaching
 	// into null.

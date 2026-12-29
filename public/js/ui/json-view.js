@@ -41,15 +41,34 @@ function eventJson(ev) {
 
 // The box itself, for anything holding an event: the action popup above.
 export function showJsonView(raw, host = "") {
+	show(eventJson(raw), host, true);
+}
+
+// The same box for an event that has to be fetched first: open at once and saying so, then
+// filled in. `find` resolves to { raw, host }, or null when nobody has it any more.
+export async function showJsonWhenFound(find) {
+	show(t("actions.json_finding"), "", false);
+	const mine = showing;
+	const got = await find.catch(() => null);
+	if (mine !== showing) return; // closed since, or showing something else
+	if (got?.raw) showJsonView(got.raw, got.host);
+	else show(t("actions.json_missing"), "", false);
+}
+
+let showing = 0;
+function show(text, host, copyable) {
+	showing++;
 	jsonRelay.textContent = host;
 	jsonRelay.hidden = !host;
-	jsonBody.textContent = eventJson(raw);
+	jsonCopy.hidden = !copyable;
+	jsonBody.textContent = text;
 	jsonBody.scrollTop = 0;
 	jsonBody.scrollLeft = 0;
 	jsonGate.classList.add("show");
 }
 
 function closeJsonView() {
+	showing++;
 	jsonGate.classList.remove("show");
 	jsonBody.textContent = ""; // nothing left holding an event once the box is shut
 	jsonRelay.textContent = "";
