@@ -2292,6 +2292,24 @@ export function createBot({
 			reply(aiStatusLine(), c.geo);
 			return;
 		}
+		// the mood it is in, in this channel: to try one, or to be rid of one
+		const [first, ...rest] = word.split(/\s+/);
+		if (first === "mood") {
+			const now = ai.moodOf(c.geo);
+			const list = `!ai mood <name>:\n${ai.moodNames.join("\n")}\nnormal`;
+			if (!rest.length) {
+				reply(`mood here: ${now ? `${now.mode || "normal"}, ${now.left} replies left` : "none yet"}\n\n${list}`, c.geo);
+				return;
+			}
+			const mood = ai.moodNamed(rest.join(" "));
+			if (mood === null) {
+				reply(`no such mood\n\n${list}`, c.geo);
+				return;
+			}
+			ai.setMood(c.geo, mood);
+			reply(ai.withMark(c.geo, mood, `mood here: ${mood || "normal"}`), c.geo);
+			return;
+		}
 		// who it answers - a separate switch from on/off, so opening it while the ai is
 		// off is allowed and simply takes effect when it comes back on
 		const access = AI_OPEN_WORDS.has(word) ? true : AI_LISTED_WORDS.has(word) ? false : null;
@@ -2326,7 +2344,7 @@ export function createBot({
 		reply(already ? `already ${want ? "on" : "off"}` : aiStatusLine(), c.geo);
 	}
 
-	const AI_USAGE = "!ai on\n!ai off\n!ai everyone (anyone may use it)\n!ai whitelist (whitelisted only)\n!ai (status)";
+	const AI_USAGE = "!ai on\n!ai off\n!ai everyone (anyone may use it)\n!ai whitelist (whitelisted only)\n!ai mood (which one, here)\n!ai mood <name>\n!ai (status)";
 
 	function aiStatusLine() {
 		if (!ai.enabled) return "ai: unavailable (no key)";
