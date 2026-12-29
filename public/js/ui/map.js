@@ -46,6 +46,17 @@ const PREVIEW_FONT = "10.5px ui-monospace, monospace";
 const PHOTO_FAR = 42; // a picture pin's side on the whole globe
 const PHOTO_NEAR = 60; // ...and on the street map, where there is room to look
 const PHOTO_TAIL = 7; // the point under it
+// Close up, where cells are places rather than regions, a picture opens out into a card:
+// bigger, with what was said, who by and when, and a row of the others left there.
+const CARD_FROM = 5; // cells this long are where it starts...
+const CARD_OVER = 1.1; // ...and it is full size this many doublings of the zoom later
+const CARD_SIDE = 172; // its picture's side, or
+const CARD_SHARE = 0.46; // ...this much of the map's width if that is less
+const CARD_MIN = 92; // smaller than this it stays a pin
+const CARD_LINE = 14;
+const CARD_FONT = "11px ui-monospace, monospace";
+const CARD_PAD = 7;
+const CARD_ROW = 4; // others in the row
 const PHOTO_OVERLAP = 5; // two may cover this much of each other before one steps back to a dot
 
 // --- globe -> flat street-map handoff ---------------------------------------
@@ -169,7 +180,7 @@ function geohashBounds(gh) {
 	return { latLo, latHi, lonLo, lonHi };
 }
 
-export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, onCenter, onSelect, colors }) {
+export function createMap({ canvas, photos, about, onPick, onNotesPick, onCachePick, onCenter, onSelect, colors }) {
 	const ctx = canvas.getContext("2d");
 	let W = 0, H = 0, cx = 0, cy = 0, dpr = 1;
 
@@ -1025,13 +1036,14 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		const out = [];
 		for (const g of noteGroups(depth)) {
 			const p = projectPoint(wrapLon(g.lon / g.count), g.lat / g.count);
-			if (!p.front || p.x < -40 || p.x > W + 40 || p.y < -24 || p.y > H + 80) continue;
+			const wide = g.shows.length ? 100 * cardT() : 0; // a card reaches further than its point
+			if (!p.front || p.x < -40 - wide || p.x > W + 40 + wide || p.y < -24 || p.y > H + 80 + 2 * wide) continue;
 			// a note tagged coarser than the depth we're viewing (placed in #9q, but
 			// we've zoomed into #9qh) knows its spot only to that cell - its pin sits
 			// at the cell center but could really be anywhere inside. mark it so the
 			// render grays it: a signal you've zoomed past what the note actually pins.
 			const cover = g.shows.length && photos ? photos.cover(g.shows) : null;
-			out.push({ key: g.key, gh: g.gh, count: g.count, x: p.x, y: p.y, past: g.gh.length < depth, notes: g.notes, cover, hx: 0, hy: 0, r: 0 });
+			out.push({ key: g.key, gh: g.gh, count: g.count, x: p.x, y: p.y, past: g.gh.length < depth, notes: g.notes, cover, shows: g.shows, hx: 0, hy: 0, r: 0 });
 		}
 		return out;
 	}
@@ -1057,7 +1069,10 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		}
 		const front = [...photoPins].reverse().find((cl) => px >= cl.box.x && px <= cl.box.x + cl.box.w && py >= cl.box.y && py <= cl.box.y + cl.box.h);
 		if (best && bestD <= (front ? 2 : 12)) return { cl: best, gh: best.gh, note: best.count === 1 ? best.notes[0] : null };
-		return front ? { cl: front, gh: front.gh, note: front.cover.m.note } : null;
+		if (!front) return null;
+		// one in a card's row opens at that one
+		const other = front.row?.find((o) => px >= o.x && px <= o.x + o.s && py >= o.y && py <= o.y + o.s);
+		return { cl: front, gh: front.gh, note: (other || front.cover).m.note };
 	}
 
 	// the mouse on a pin or a card: the hand says it can be clicked, and the globe
@@ -1085,6 +1100,74 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 	// still while the map is dragged. They grow in and out rather than appear.
 	let photoPins = []; // back to front
 	const photoSize = new Map(); // pin key -> { k: 0..1, at } how grown it is
+	// how far a picture has opened out into a card at this zoom, 0..1
+	function cardT() {
+		if (flatT() <= 0) return 0;
+		const from = Math.log2((46 * 360) / (360 / 2 ** bitsFor(CARD_FROM).lon)); // see flatDepthFor
+		const t = Math.max(0, Math.min(1, (Math.log2(worldPx()) - from) / CARD_OVER));
+		return t * t * (3 - 2 * t);
+	}
+	// what was said with a card's picture, in the lines it takes at that width: two at most
+	const captions = new Map(); // note id -> { w, lines }
+	function captionOf(cl, z) {
+		const n = cl.cover.m.note;
+		const w = Math.round(z) - 2 * CARD_PAD;
+		const had = captions.get(n.id);
+		if (had?.w === w && had.n === n) return had.lines;
+		const words = noteWords(n);
+		const lines = [];
+		if (words) {
+			ctx.save();
+			ctx.font = CARD_FONT;
+			let first = "";
+			for (const word of words.split(" ")) {
+				const more = first ? `${first} ${word}` : word;
+				if (ctx.measureText(more).width > w) break;
+				first = more;
+			}
+			if (first) lines.push(first);
+			const rest = words.slice(first.length).trim();
+			if (rest) lines.push(clipToWidth(rest, w));
+			ctx.restore();
+		}
+		if (captions.size > 300) captions.clear();
+		captions.set(n.id, { w, n, lines });
+		return lines;
+	}
+
+	// a card's whole height under its picture, when that is `z` wide
+	const rowSide = (z) => (z - 2 * CARD_PAD - 3 * (CARD_ROW - 1)) / CARD_ROW;
+	const footOf = (cl, z) => CARD_PAD + captionOf(cl, z).length * CARD_LINE + CARD_LINE + (cl.others.length ? rowSide(z) + 6 : 0) + 2;
+
+	// The size each picture is making for. Nothing is hidden for the sake of a card: it
+	// takes the most room there is without touching the other pins, and where there is
+	// not enough it stays a pin until the map is closer still.
+	function growPhotos(shown, side) {
+		const t = cardT();
+		for (const cl of shown) cl.want = side;
+		if (t <= 0) return;
+		const full = Math.min(CARD_SIDE, W * CARD_SHARE);
+		const at = (cl, z, foot) => ({ x: cl.x - z / 2, y: cl.y - PHOTO_TAIL - z - foot, w: z, h: z + foot });
+		const dots = noteClusters.filter((cl) => !cl.cover || !shown.includes(cl));
+		const boxes = new Map(shown.map((cl) => [cl, at(cl, side, 0)]));
+		for (const cl of shown) {
+			if (!cl.cover.img) continue; // nothing to look at closer
+			cl.others = photos.others(cl.shows, cl.cover.m, CARD_ROW);
+			const small = boxes.get(cl);
+			for (let z = full; z >= CARD_MIN; z *= 0.86) {
+				const box = at(cl, z, footOf(cl, z));
+				let clear = true;
+				for (const [o, b] of boxes) if (o !== cl && rectsOverlap(b, box)) clear = false;
+				// (one that is under the pin already is counted in it, card or no card)
+				for (const d of dots) if (clear && d.x > box.x - 10 && d.x < box.x + box.w + 14 && d.y > box.y && d.y - 20 < box.y + box.h && !(d.x > small.x - 4 && d.x < small.x + small.w + 4 && d.y - 14 > small.y - 4 && d.y - 14 < small.y + small.h + 4)) clear = false;
+				if (!clear) continue;
+				cl.want = side + (z - side) * t;
+				boxes.set(cl, box);
+				break;
+			}
+		}
+	}
+
 	function placePhotos() {
 		const now = performance.now();
 		const near = Math.max(0, Math.min(1, (zoom - 1) / (FLAT_HI - 1)));
@@ -1092,21 +1175,35 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		const cands = noteClusters.filter((cl) => cl.cover).sort((a, b) => a.past - b.past || b.count - a.count || (a.key < b.key ? -1 : 1));
 		const taken = [];
 		photoPins = [];
+		const fits = new Set();
 		for (const cl of cands) {
-			const full = { x: cl.x - side / 2, y: cl.y - PHOTO_TAIL - side, w: side, h: side };
-			const inner = { x: full.x + PHOTO_OVERLAP, y: full.y + PHOTO_OVERLAP, w: side - 2 * PHOTO_OVERLAP, h: side - 2 * PHOTO_OVERLAP };
-			const room = !taken.some((o) => rectsOverlap(o, inner));
-			if (room) taken.push(full);
+			const inner = { x: cl.x - side / 2 + PHOTO_OVERLAP, y: cl.y - PHOTO_TAIL - side + PHOTO_OVERLAP, w: side - 2 * PHOTO_OVERLAP, h: side - 2 * PHOTO_OVERLAP };
+			cl.others = [];
+			if (taken.some((o) => rectsOverlap(o, inner))) continue;
+			taken.push({ x: cl.x - side / 2, y: cl.y - PHOTO_TAIL - side, w: side, h: side });
+			fits.add(cl);
+		}
+		growPhotos([...fits], side);
+		for (const cl of cands) {
+			const room = fits.has(cl);
 			const s = photoSize.get(cl.key) || { k: 0, at: now, since: 0 };
 			const step = Math.min(0.1, (now - s.at) / 1000) * 6;
 			s.k = Math.max(0, Math.min(1, s.k + (room ? step : -step)));
+			const to = cl.want || side;
+			s.side = s.side ? s.side + (to - s.side) * (1 - Math.exp((-(now - s.at) / 1000) * 11)) : to;
+			if (Math.abs(to - s.side) < 0.4) s.side = to;
 			s.at = now;
 			if (cl.cover.img && !s.since) s.since = now;
 			photoSize.set(cl.key, s);
 			if (s.k <= 0.15) continue; // still, or again, a dot
-			const over = !drag && mouseAt && mouseAt.x >= full.x && mouseAt.x <= full.x + side && mouseAt.y >= full.y && mouseAt.y <= full.y + side;
-			const z = side * (1 - (1 - s.k) ** 3) * (over ? 1.12 : 1);
-			cl.box = { x: cl.x - z / 2, y: cl.y - PHOTO_TAIL - z, w: z, h: z };
+			const pic = s.side * (1 - (1 - s.k) ** 3);
+			// what is written under it comes in as there gets to be room to read it
+			cl.open = Math.max(0, Math.min(1, (pic - 78) / (CARD_MIN - 78)));
+			const foot = cl.open ? footOf(cl, pic) * cl.open : 0;
+			const top = cl.y - PHOTO_TAIL - pic - foot;
+			const over = !drag && mouseAt && mouseAt.x >= cl.x - pic / 2 && mouseAt.x <= cl.x + pic / 2 && mouseAt.y >= top && mouseAt.y <= cl.y - PHOTO_TAIL;
+			const z = pic * (over && !cl.open ? 1.12 : 1);
+			cl.box = { x: cl.x - z / 2, y: cl.y - PHOTO_TAIL - z - foot, w: z, h: z + foot };
 			cl.hx = cl.x;
 			cl.hy = cl.box.y + z / 2;
 			cl.r = z / 2;
@@ -1131,26 +1228,26 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 	}
 
 	function drawPhotoPin(cl, c) {
-		const { x, y, w } = cl.box;
-		const rad = w * 0.2;
+		const { x, y, w, h } = cl.box;
+		const rad = Math.min(w * 0.2, 12);
 		const col = cl.past ? c.muted : c.geo || c.accent;
 		ctx.save();
-		if (cl.past) ctx.globalAlpha *= 0.75;
+		if (cl.past) ctx.globalAlpha *= 0.75 + 0.25 * cl.open;
 		// the point: exactly where it was
 		ctx.beginPath();
-		ctx.moveTo(cl.x - PHOTO_TAIL, y + w - 1);
+		ctx.moveTo(cl.x - PHOTO_TAIL, y + h - 1);
 		ctx.lineTo(cl.x, cl.y);
-		ctx.lineTo(cl.x + PHOTO_TAIL, y + w - 1);
+		ctx.lineTo(cl.x + PHOTO_TAIL, y + h - 1);
 		ctx.closePath();
 		ctx.fillStyle = col;
 		ctx.fill();
 		// a dark edge around the ring, so it stands off a map of any colour
 		ctx.beginPath();
-		roundRect(x - 1, y - 1, w + 2, w + 2, rad + 1);
+		roundRect(x - 1, y - 1, w + 2, h + 2, rad + 1);
 		ctx.fillStyle = withAlpha(c.bg, 0.85);
 		ctx.fill();
 		ctx.beginPath();
-		roundRect(x, y, w, w, rad);
+		roundRect(x, y, w, h, rad);
 		ctx.fillStyle = c.bg;
 		ctx.fill();
 		ctx.save();
@@ -1164,12 +1261,13 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 		if (img) {
 			ctx.globalAlpha *= cl.shown;
 			ctx.imageSmoothingQuality = "high";
-			ctx.drawImage(img, x, y, w, w);
+			ctx.drawImage((cl.open && photos.big(m)) || img, x, y, w, w);
 		}
+		if (cl.open) drawCardFoot(cl, c, col);
 		ctx.restore();
 		if (m.video) drawPlayMark(cl.x, y + w / 2, w * 0.17, c, col, !!img);
 		ctx.beginPath();
-		roundRect(x, y, w, w, rad);
+		roundRect(x, y, w, h, rad);
 		ctx.lineWidth = cl.lit ? 2.6 : 1.8;
 		ctx.strokeStyle = col;
 		ctx.stroke();
@@ -1191,6 +1289,43 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			ctx.fillText(txt, bx + bw / 2, by + 9);
 		}
 		ctx.restore();
+	}
+
+	// under a card's picture: what was said, who by and when, and the others left there
+	function drawCardFoot(cl, c, col) {
+		const { x, y, w } = cl.box;
+		const n = cl.cover.m.note;
+		ctx.globalAlpha = cl.open;
+		ctx.textAlign = "left";
+		ctx.textBaseline = "middle";
+		let ty = y + w + CARD_PAD + CARD_LINE / 2 - 1;
+		const line = (str, font, ink) => {
+			ctx.font = font;
+			ctx.fillStyle = ink;
+			ctx.fillText(clipToWidth(str, w - 2 * CARD_PAD), x + CARD_PAD, ty);
+			ty += CARD_LINE;
+		};
+		for (const said of captionOf(cl, w)) line(said, CARD_FONT, c.fg);
+		line(about ? about(n) : "", "10px ui-monospace, monospace", c.muted);
+		if (!cl.others.length) return;
+		const s = rowSide(w);
+		const over = !drag && mouseAt;
+		cl.row = cl.others.map(({ m, img }, i) => ({ m, img, s, x: x + CARD_PAD + i * (s + 3), y: ty - CARD_LINE / 2 + 5 }));
+		for (const o of cl.row) {
+			ctx.save();
+			ctx.beginPath();
+			roundRect(o.x, o.y, s, s, 4);
+			ctx.clip();
+			ctx.drawImage(o.img, o.x, o.y, s, s);
+			ctx.restore();
+			if (o.m.video) drawPlayMark(o.x + s / 2, o.y + s / 2, s * 0.17, c, col, true);
+			if (!over || over.x < o.x || over.x > o.x + s || over.y < o.y || over.y > o.y + s) continue;
+			ctx.beginPath();
+			roundRect(o.x, o.y, s, s, 4);
+			ctx.lineWidth = 1.6;
+			ctx.strokeStyle = col;
+			ctx.stroke();
+		}
 	}
 
 	function roundRect(x, y, w, h, r) {
@@ -1305,9 +1440,9 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 
 	// one preview line: the note's text without its links, or where the link goes when that
 	// is all there is.
+	const noteWords = (n) => String(n.content || "").replace(/\[voice\]|https?:\/\/\S+|nostr:\S+/gi, " ").replace(/\s+/g, " ").trim();
 	function notePreviewText(n) {
-		const s = String(n.content || "").replace(/\[voice\]|https?:\/\/\S+|nostr:\S+/gi, " ").replace(/\s+/g, " ").trim();
-		return s || n.label || "\u2026";
+		return noteWords(n) || n.label || "\u2026";
 	}
 
 	// truncate to fit maxW at the current ctx.font, with an ellipsis (binary search
@@ -2310,6 +2445,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 					label: n.label || "",
 					content: String(n.content || ""),
 					createdAt: n.createdAt || 0,
+					by: n.by,
 				};
 			})
 			.filter(Boolean);
@@ -2517,7 +2653,7 @@ export function createMap({ canvas, photos, onPick, onNotesPick, onCachePick, on
 			credit: satCredit,
 		};
 		if (pinKind) {
-			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null, photo: p.cover ? { url: p.cover.m.url, id: p.cover.m.note.id, ready: !!p.cover.img, video: p.cover.m.video, shown: !!p.box } : null }));
+			snap.pins = noteClusters.map((p) => ({ gh: p.gh, count: p.count, x: p.hx, y: p.hy, r: p.r, card: p.card || null, photo: p.cover ? { url: p.cover.m.url, id: p.cover.m.note.id, ready: !!p.cover.img, video: p.cover.m.video, shown: !!p.box, box: p.box || null, open: p.open || 0, row: (p.row || []).map((o) => ({ id: o.m.note.id, x: o.x, y: o.y, s: o.s })) } : null }));
 		}
 		return snap;
 	}

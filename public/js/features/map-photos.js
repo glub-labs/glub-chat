@@ -14,6 +14,8 @@ import { verdictFor, requestScan, scannerEnabled, onVerdict } from "../imagescan
 
 const EDGE = 150; // px, square: a pin's picture at 2x and a little over
 const MAX_LIVE = 260; // decoded thumbnails held at once
+const CARD_EDGE = 420; // ...and one looked at close up, as a card
+const MAX_LIVE_CARDS = 24;
 const AT_ONCE = 3;
 const TRIES = 8; // how far down a pin's pictures to look for one that can be shown
 const TIMEOUT_MS = 20_000;
@@ -85,6 +87,37 @@ export function createMapPhotos({ blurred, revealed }) {
 		return held;
 	}
 
+	// a few more of them that are here to be shown, for the row under a card
+	function others(shows, not, max) {
+		const out = [];
+		for (let i = 0; i < shows.length && i < TRIES && out.length < max; i++) {
+			const m = shows[i];
+			if (m.url !== not.url && !out.some((o) => o.m.url === m.url) && state(m) === "ready") out.push({ m, img: live.get(m.url).img });
+		}
+		return out;
+	}
+
+	// The same picture sharp enough for a card, or null until it is here. Only asked for
+	// one that is already showing small, so whether it may be shown has been settled.
+	const cards = new Map(); // url -> { img, at } | { busy }
+	function big(m) {
+		const have = cards.get(m.url);
+		if (have) {
+			if (have.img) have.at = performance.now();
+			return have.img || null;
+		}
+		if ([...cards.values()].filter((c) => c.busy).length >= AT_ONCE) return null; // asked again next frame
+		cards.set(m.url, { busy: true });
+		(m.film ? frameOf(m.url, CARD_EDGE) : pictureOf(m.url, CARD_EDGE))
+			.catch(() => null)
+			.then((img) => {
+				cards.set(m.url, { img, at: performance.now() }); // none: the small one does
+				const old = [...cards].filter(([, c]) => !c.busy).sort((a, b) => a[1].at - b[1].at);
+				for (const [url] of old.slice(0, Math.max(0, old.length - MAX_LIVE_CARDS))) cards.delete(url);
+			});
+		return null;
+	}
+
 	function want(m, check) {
 		wanted.set(m.url, { m, check, at: performance.now() });
 		pump();
@@ -127,18 +160,19 @@ export function createMapPhotos({ blurred, revealed }) {
 		}
 	}
 
-	return { cover };
+	return { cover, others, big };
 }
 
 // the middle of it, square
-function square(src, w, h) {
+function square(src, w, h, most = EDGE) {
 	const side = Math.min(w, h);
 	if (!side) return null;
+	const edge = most === EDGE ? EDGE : Math.min(most, side); // a card is never blown up
 	const c = document.createElement("canvas");
-	c.width = c.height = EDGE;
+	c.width = c.height = edge;
 	const g = c.getContext("2d");
 	g.imageSmoothingQuality = "high";
-	g.drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, EDGE, EDGE);
+	g.drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, edge, edge);
 	return c;
 }
 
@@ -169,13 +203,14 @@ function element(tag, url, cors, ready) {
 	});
 }
 
-async function stored(url) {
-	const blob = await keptThumb(url);
+const nameOf = (url, edge) => (edge === EDGE ? url : `card:${url}`);
+async function stored(url, edge) {
+	const blob = await keptThumb(nameOf(url, edge));
 	if (!blob) return null;
 	const at = URL.createObjectURL(blob);
 	try {
 		const el = await element("img", at, false, "onload");
-		return square(el, el.naturalWidth, el.naturalHeight);
+		return square(el, el.naturalWidth, el.naturalHeight, edge);
 	} catch {
 		return null;
 	} finally {
@@ -183,22 +218,22 @@ async function stored(url) {
 	}
 }
 
-async function pictureOf(url) {
-	const have = await stored(url);
+async function pictureOf(url, edge = EDGE) {
+	const have = await stored(url, edge);
 	if (have) return have;
 	const el = await element("img", url, true, "onload").catch(() => element("img", url, false, "onload"));
-	const c = square(el, el.naturalWidth, el.naturalHeight);
-	if (c) keep(url, c);
+	const c = square(el, el.naturalWidth, el.naturalHeight, edge);
+	if (c) keep(nameOf(url, edge), c);
 	return c;
 }
 
-async function frameOf(url) {
-	const have = await stored(url);
+async function frameOf(url, edge = EDGE) {
+	const have = await stored(url, edge);
 	if (have) return have;
 	const at = url.includes("#") ? url : `${url}#t=0.1`;
 	const el = await element("video", at, true, "onloadeddata").catch(() => element("video", at, false, "onloadeddata"));
-	const c = square(el, el.videoWidth, el.videoHeight);
-	if (c) keep(url, c);
+	const c = square(el, el.videoWidth, el.videoHeight, edge);
+	if (c) keep(nameOf(url, edge), c);
 	el.removeAttribute("src"); // stop the download there
 	el.load();
 	return c;

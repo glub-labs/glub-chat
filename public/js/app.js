@@ -1,4 +1,4 @@
-import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, setStoredName } from "./nostr/identity.js";
+import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, getStoredName, setStoredName } from "./nostr/identity.js";
 import { collect } from "./nostr/sockets.js";
 import { freshRelays, keptRelays, likelyFirst } from "./core/relay-source.js";
 import { RelayPool } from "./nostr/relayPool.js";
@@ -7198,6 +7198,7 @@ function openMap({ need = null, geo = null } = {}) {
 		mapInstance = createMap({
 			canvas: mapCanvas,
 			photos: createMapPhotos({ blurred: mediaBlurred, revealed: revealedImages }),
+			about: mapPinBy,
 			colors: mapColors,
 			onPick: (gh) => {
 				clearForChat();
@@ -7786,13 +7787,26 @@ async function logCache(kind) {
 }
 
 const mapPinOf = new WeakMap(); // a kept note -> what the map is given for it
+// Who left a picture and when, for its card on the map. Drawn with the map, so worked out
+// every few seconds rather than every frame; a name not known yet is asked for once.
+const mapPinSaid = new Map(); // note id -> { at, text }
+function mapPinBy(n) {
+	const had = mapPinSaid.get(n.id);
+	if (had && Date.now() - had.at < 3000) return had.text;
+	if (!had && n.by && !n.by.name) fetchProfile(n.by.pubkey);
+	const mine = n.by?.pubkey === identity.pk && getStoredName();
+	const text = `${mine || (n.by ? noteAuthorName(n.by) : "")}, ${formatAgo(n.createdAt)}`;
+	mapPinSaid.set(n.id, { at: Date.now(), text });
+	return text;
+}
+
 function pushMapNotes() {
 	if (!mapInstance) return;
 	mapPins = [];
 	for (const n of geoNotes()) {
 		if (isBlocked(n.pubkey) || isForgotten(n.id)) continue;
 		let pin = mapPinOf.get(n);
-		if (!pin) mapPinOf.set(n, (pin = { id: n.id, geohash: n.geohash, content: n.content, createdAt: n.createdAt, shows: noteShows(n), label: noteLabel(n) }));
+		if (!pin) mapPinOf.set(n, (pin = { id: n.id, geohash: n.geohash, content: n.content, createdAt: n.createdAt, shows: noteShows(n), label: noteLabel(n), by: { pubkey: n.pubkey, name: n.name } }));
 		mapPins.push(pin);
 	}
 	mapInstance.setNotes(mapPins);
