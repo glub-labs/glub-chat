@@ -629,6 +629,7 @@ export function buildSystemPrompt(botName, geohash, persona = "", now = new Date
 		`!top - busiest channels\n` +
 		`!listen - recent messages elsewhere\n` +
 		`!seen <name> - when someone last spoke\n` +
+		`!stats - how busy the network is\n` +
 		`!news - world headlines\n` +
 		`!notes - notes left at a place\n` +
 		`!goto <place> - find a channel\n` +

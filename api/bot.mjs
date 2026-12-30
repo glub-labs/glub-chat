@@ -32,6 +32,7 @@ import * as echo from "./echo.mjs";
 // the same list the web client filters with, and the same instance /api/censor adds
 // to - so a term added at runtime applies here without a restart
 import { isProfane } from "../public/js/censor.js";
+import { RECORD_KINDS } from "./tally.mjs";
 // The other half of that non-sequitur: the /8ball answers. Imported from the client's
 // english dictionary rather than retyped here so the bot's oracle and the one people
 // already get from /8ball cannot drift into two different sets of twenty lines.
@@ -495,6 +496,7 @@ function isRenderable(ev, nowSec) {
 export function createBot({
 	broadcast,
 	store,
+	tally = null, // the counts behind !stats (tally.mjs). Absent, the command is not registered.
 	// The commit this api is running. Stamped onto every message the bot sends, because
 	// those carry `client: glub.chat` and a reader asks anything making that claim which
 	// build wrote it - see glubtag.js. Absent, the bot is silently dropped by every
@@ -1224,6 +1226,84 @@ export function createBot({
 		});
 
 		reply(`top channels:\n\n${lines.join("\n")}\n\nactive users: ${activeUserCount()}`, geo);
+	}
+
+	// !stats: how busy the network has been, and its records (see tally.mjs). Every row
+	// keeps to HELP_LINE_BUDGET, so the columns hold on a phone.
+	const num = (n) => n.toLocaleString("en-US");
+	const hh = (h) => `${String(h).padStart(2, "0")}:00`;
+	const utcDate = (sec) => {
+		const d = new Date(sec * 1000);
+		const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? "" : ` ${d.getUTCFullYear()}`; // a record can be old
+		return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).toLowerCase() + year;
+	};
+	const weekday = (sec) => new Date(sec * 1000).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }).toLowerCase();
+	const row = (k, v) => k.padEnd(11) + v;
+	// as many of these as the row has room for
+	const fitting = (items) => {
+		while (items.length > 1 && row("", items.join(", ")).length >= HELP_LINE_BUDGET) items = items.slice(0, -1);
+		return items.join(", ");
+	};
+	// the 24 hours of a day as one line, midnight utc first
+	const hoursLine = (byHour) => {
+		const max = Math.max(...byHour);
+		return `${byHour.map((n) => (n ? "▁▂▃▄▅▆▇█"[Math.ceil((n / max) * 8) - 1] : "·")).join("")}\n0     6     12    18   utc`;
+	};
+	const RECORD_TITLES = { day: "busiest day", hour: "busiest hour", minute: "busiest minute", people: "most people in a day" };
+	function recordLines(kind, n) {
+		return tally.records(kind, n).map((r, i) => {
+			const time = kind === "hour" || kind === "minute" ? ` ${new Date(r.at * 1000).toISOString().slice(11, 16)}` : "";
+			return `${i + 1}. ${(kind === "people" ? "~" : "") + num(r.value)}`.padEnd(12) + utcDate(r.at) + time;
+		});
+	}
+
+	function cmdStats(geo, args) {
+		const what = String(args[0] || "").toLowerCase();
+		const since = now() - tally.began < 7 * 86_400 ? `\n\ncounting since ${utcDate(tally.began)}` : "";
+
+		if (!what) {
+			const s = tally.day();
+			if (!s.msgs) return reply("stats: nothing counted yet", geo);
+			const lines = [
+				row("messages", num(s.msgs) + (s.change === null ? "" : ` (${s.change < 0 ? "" : "+"}${s.change}%)`)),
+				row("people", `~${num(s.people)}`),
+				row("channels", num(s.channels)),
+				s.busiest && row("busiest", `#${s.busiest}`),
+				s.peak && row("peak", `${hh(s.peak.hour)} utc (${num(s.peak.msgs)})`),
+				s.langs.length && row("languages", fitting(s.langs)),
+				s.said && row("most said", s.said),
+				s.emoji.length && row("emoji", s.emoji.join(" ")),
+			].filter(Boolean);
+			return reply(`stats, last 24 hours:\n\n${lines.join("\n")}${since}`, geo);
+		}
+
+		if (what === "records" || what === "record") {
+			const kind = String(args[1] || "").toLowerCase();
+			const one = Object.hasOwn(RECORD_TITLES, kind);
+			const blocks = (one ? [kind] : RECORD_KINDS).map((k) => [RECORD_TITLES[k], recordLines(k, one ? undefined : 3)]).filter(([, l]) => l.length);
+			if (!blocks.length) return reply("records: none yet", geo);
+			return reply(`${blocks.map(([title, l]) => `${title}:\n${l.join("\n")}`).join("\n\n")}\n\ntimes are utc${since}`, geo);
+		}
+
+		if (what === "week") {
+			const w = tally.week();
+			if (!w.msgs) return reply("stats: nothing counted yet", geo);
+			const max = Math.max(...w.days.map((d) => d.msgs));
+			const lines = w.days
+				.filter((d) => d.msgs || d.day >= tally.began)
+				.map((d) => `${weekday(d.day)}  ${"█".repeat(Math.max(d.msgs ? 1 : 0, Math.round((d.msgs / max) * 16))).padEnd(16)}  ${num(d.msgs)}`);
+			return reply(`stats, last 7 days:\n\n${lines.join("\n")}\n\nby hour:\n${hoursLine(w.byHour)}${since}`, geo);
+		}
+
+		// anything else is a channel
+		const g = what.replace(/^#/, "");
+		const w = isProfane(g) ? null : tally.week(g);
+		if (!w?.msgs) return reply("nothing counted there this week", geo);
+		// the four hours in a row with the most in them
+		const four = (h) => [0, 1, 2, 3].reduce((n, i) => n + w.byHour[(h + i) % 24], 0);
+		const best = w.byHour.map((_, h) => h).reduce((a, h) => (four(h) > four(a) ? h : a), 0);
+		const lines = [row("messages", num(w.msgs)), row("today", num(w.days[6].msgs)), row("rank", `${num(w.rank)} of ${num(w.of)}`), row("best time", `${hh(best)} to ${hh((best + 4) % 24)} utc`)];
+		reply(`#${g}, last 7 days:\n\n${lines.join("\n")}\n\n${hoursLine(w.byHour)}${since}`, geo);
 	}
 
 	// !hazards: every event the hazard alerts are still watching, the !top way - the
@@ -2640,6 +2720,17 @@ export function createBot({
 	// quietly ruining the layout for whoever is holding a narrow phone.
 	const COMMANDS = [
 		{ name: "top", aliases: ["t"], desc: "busiest channels", usage: "!top", run: (c) => cmdTop(c.geo) },
+		...(tally
+			? [
+					{
+						name: "stats",
+						aliases: ["stat"],
+						desc: "how busy the network is",
+						usage: "!stats\n!stats week\n!stats <#geohash>\n!stats records\n!stats records <day|hour|minute|people>",
+						run: (c) => cmdStats(c.geo, c.args),
+					},
+				]
+			: []),
 		{ name: "hazards", aliases: ["hazard", "alerts"], desc: "disasters being watched", usage: "!hazards", run: (c) => cmdHazards(c.geo) },
 		{
 			name: "listen",
@@ -2946,6 +3037,7 @@ export function createBot({
 		// included, exactly as before - a "!top" is too short for franc to latch onto).
 		updateChannelLanguage(geo, content);
 		noteActivePubkey(ev.pubkey, ev.created_at);
+		tally?.count(ev, geo);
 		noteSeen(nameOf(ev), geo, ev.created_at);
 		noteNameKey(nameOf(ev), ev.pubkey, ev.created_at);
 

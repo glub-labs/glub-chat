@@ -16,6 +16,7 @@ build/
 # api sqlite stores + their wal/shm sidecars. Two very different things live here:
 # glub-history.db is a rolling cache and safe to delete, while glub-patrons.db is
 # the ONLY record of who paid - never in git, but the one file worth backing up.
+# (glub-stats.db is !stats' counts and records: a few megabytes, and prunes itself.)
 *.db
 *.db-wal
 *.db-shm

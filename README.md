@@ -43,7 +43,7 @@ project and isn't made by the bitchat team.
 - tells you when someone named you in a channel you weren't reading
 - dresses your own line with color codes and ambient effects, if you want it to
 - carries a small set of local commands (help, weather, time, dice, and a few more)
-- can hand off to a lightweight global bot for shared commands like `!top` and `!notes`
+- can hand off to a lightweight global bot for shared commands like `!top`, `!stats` and `!notes`
 - reads and writes in your browser's language where a translation exists
 - translates messages on your device by default (Opus-MT models downloaded once from Hugging Face; nothing you translate leaves the phone), or, with that switched off in settings, through the assist api's DeepL key
 

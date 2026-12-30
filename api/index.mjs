@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import path from "path";
 import { fileURLToPath } from "url";
 import { openStore } from "./store.mjs";
+import { createTally } from "./tally.mjs";
 import { createAggregator } from "./aggregator.mjs";
 import { createWhitelist } from "./whitelist.mjs";
 import { createMeshBridge } from "./meshbridge.mjs";
@@ -319,8 +320,16 @@ const botKeys = createBotKeys({
 	maxAgeMs: Number(process.env.GLUB_BOT_KEYS_MAX_AGE_MS) || undefined,
 });
 
+// !stats' own small file. Not in the history's: that one is a cache, safe to delete.
+let tally = null;
+try {
+	tally = createTally(process.env.GLUB_STATS_DB || path.join(path.dirname(DB_PATH), "glub-stats.db"));
+} catch (e) {
+	console.error("[tally] off:", e.message); // no !stats, and nothing else the worse for it
+}
 bot = createBot({
 	store,
+	tally,
 	build: BUILD,
 	botKeys,
 	broadcast: (ev, geo) => aggregator.broadcast(ev, geo),
