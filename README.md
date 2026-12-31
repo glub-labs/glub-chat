@@ -128,6 +128,11 @@ are rolled into a "+N more nearby" note. Every message names its source and age.
 needs a special client. `!hazards` lists everything currently being watched, with the
 broadest channel each would be posted in. See `api/hazards.mjs`.
 
+It also answers a lonely "hello". When somebody greets an empty channel and nobody replies
+within a minute or so, the bot greets them back, in the language they used, and names a
+channel where people are talking in it. It stays quiet if there is no such channel, and
+speaks at most once a day per person. `!greet off` (admins) stops it. See `api/greeter.mjs`.
+
 ## from a terminal
 
 `scripts/glub-cli.mjs` reads and writes geohash channels from the command line - meant

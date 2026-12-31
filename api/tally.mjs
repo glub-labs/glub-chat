@@ -41,7 +41,8 @@ const LANG_CODES = Object.keys(LANGS);
 
 const WORD_RE = /^[\p{L}\p{M}]{2,16}$/u;
 const EMOJI_RE = /\p{RGI_Emoji}/gv;
-const REACTION_RE = /^\[react:[^\]]*\]$/u;
+const REACTION_RE = /^\[react:[^\]]*\]$/u; // a reaction as bitchat sends one: a chat message in this shape
+export const isReaction = (text) => REACTION_RE.test(text);
 
 // --- about how many different keys ---------------------------------------------------
 
@@ -167,7 +168,7 @@ export function createTally(dbPath, { now = () => Date.now() } = {}) {
 	// again within the hour is a bot or a stuck finger: neither counts.
 	function count(ev, geo) {
 		const text = String(ev.content || "").trim();
-		if (!text || text.startsWith("!") || REACTION_RE.test(text)) return;
+		if (!text || text.startsWith("!") || isReaction(text)) return;
 		const at = sec();
 		if (!cur || cur.hour !== hourOf(at)) {
 			save();

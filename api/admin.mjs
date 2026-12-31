@@ -63,6 +63,7 @@ export function createAdmin({ statePath, envPubkeys = [], codeTtlSec = 420, botN
 	// admins), true = anyone. Persisted for the same reason as aiOff - a deploy must not
 	// quietly close (or open) it again behind the operator's back.
 	let aiOpen = false;
+	let greetOff = false; // !greet: the bot pointing a lonely hello at a room with people in it
 	let code = genCode();
 	let expiresAt = nowSec() + codeTtlSec;
 	let fails = [];
@@ -88,6 +89,7 @@ export function createAdmin({ statePath, envPubkeys = [], codeTtlSec = 420, botN
 			}
 			aiOff = !!raw.aiOff;
 			aiOpen = !!raw.aiOpen;
+			greetOff = !!raw.greetOff;
 		} catch {
 			// first run, or a file we can't read. Either way an empty allow-list is the
 			// safe default: the code is still on every log line, so an operator can
@@ -100,7 +102,7 @@ export function createAdmin({ statePath, envPubkeys = [], codeTtlSec = 420, botN
 		try {
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			const tmp = `${file}.tmp`;
-			fs.writeFileSync(tmp, JSON.stringify({ authorized: [...authorized], aiOff, aiOpen }, null, 2));
+			fs.writeFileSync(tmp, JSON.stringify({ authorized: [...authorized], aiOff, aiOpen, greetOff }, null, 2));
 			fs.renameSync(tmp, file); // atomic: never a half-written allow-list
 			// our own write is not a change to react to
 			try {
@@ -223,6 +225,16 @@ export function createAdmin({ statePath, envPubkeys = [], codeTtlSec = 420, botN
 		return aiOff;
 	}
 
+	function getGreetOff() {
+		return greetOff;
+	}
+
+	function setGreetOff(off) {
+		greetOff = !!off;
+		save();
+		return greetOff;
+	}
+
 	function getAiOpen() {
 		return aiOpen;
 	}
@@ -285,6 +297,8 @@ export function createAdmin({ statePath, envPubkeys = [], codeTtlSec = 420, botN
 		setAiOff,
 		getAiOpen,
 		setAiOpen,
+		getGreetOff,
+		setGreetOff,
 		authorized: () => [...authorized],
 		permanent: () => [...permanent],
 		stats: () => ({

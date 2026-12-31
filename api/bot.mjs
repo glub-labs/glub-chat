@@ -33,6 +33,7 @@ import * as echo from "./echo.mjs";
 // to - so a term added at runtime applies here without a restart
 import { isProfane } from "../public/js/censor.js";
 import { RECORD_KINDS } from "./tally.mjs";
+import { createGreeter } from "./greeter.mjs";
 // The other half of that non-sequitur: the /8ball answers. Imported from the client's
 // english dictionary rather than retyped here so the bot's oracle and the one people
 // already get from /8ball cannot drift into two different sets of twenty lines.
@@ -1304,6 +1305,33 @@ export function createBot({
 		const best = w.byHour.map((_, h) => h).reduce((a, h) => (four(h) > four(a) ? h : a), 0);
 		const lines = [row("messages", num(w.msgs)), row("today", num(w.days[6].msgs)), row("rank", `${num(w.rank)} of ${num(w.of)}`), row("best time", `${hh(best)} to ${hh((best + 4) % 24)} utc`)];
 		reply(`#${g}, last 7 days:\n\n${lines.join("\n")}\n\n${hoursLine(w.byHour)}${since}`, geo);
+	}
+
+	// A lonely hello, pointed at a room with people in it (see greeter.mjs, which decides
+	// all of it). On unless an admin has said !greet off.
+	const greeter = createGreeter({
+		say: (text, geo) => {
+			console.log(`[bot] greet #${geo}`);
+			announce(text, geo);
+		},
+		enabled: () => !admin?.getGreetOff?.(),
+		allowed: (geo) => !feedMode?.isDropped?.(geo),
+	});
+	setInterval(() => greeter.tick(), 15_000).unref?.();
+
+	function cmdGreet(c) {
+		const word = String(c.args[0] || "").toLowerCase();
+		const want = AI_ON_WORDS.has(word) ? true : AI_OFF_WORDS.has(word) ? false : null;
+		if (word && want === null) return reply("!greet on\n!greet off\n!greet (status)", c.geo);
+		if (want !== null) admin.setGreetOff(!want);
+		const s = greeter.stats();
+		const open = greeter.talking().slice(0, 5).map((r) => `#${r.geo}  ${r.people} people  ${r.lang || "mixed"}`);
+		reply(
+			`greet: ${admin.getGreetOff() ? "off" : "on"}\n\n` +
+				`since restart:\npointed    ${s.sent}\nwent       ${s.went}\nanswered   ${s.answered} (by people)\nnowhere    ${s.nowhere} (no room to send to)\n\n` +
+				`rooms talking now:\n${open.join("\n") || "none"}`,
+			c.geo,
+		);
 	}
 
 	// !hazards: every event the hazard alerts are still watching, the !top way - the
@@ -2889,6 +2917,13 @@ export function createBot({
 						usage: () => `${AI_USAGE}\n\n${aiStatusLine()}`,
 						run: (c) => cmdAi(c),
 					},
+					{
+						name: "greet",
+						admin: true,
+						desc: "point lonely hellos at busy rooms",
+						usage: "!greet on\n!greet off\n!greet (status)",
+						run: (c) => cmdGreet(c),
+					},
 					...(feedMode
 						? [
 								{
@@ -3091,7 +3126,10 @@ export function createBot({
 			// The cost is honest and worth naming: on a channel where nobody is listed,
 			// the model's transcript is empty rather than partial. seedContext's backfill
 			// is not filtered this way, so history still reads whole.
-			if (!maybeAsk(ev, geo, content) && aiGateOk(ev, !!admin?.isAdmin(ev.pubkey)))
+			greeter.observe(ev, geo, nameOf(ev));
+			const asked = maybeAsk(ev, geo, content);
+			if (asked) greeter.cancel(geo); // it is being answered
+			if (!asked && aiGateOk(ev, !!admin?.isAdmin(ev.pubkey)))
 				ai.note(geo, `@${nameOf(ev)}#${String(ev.pubkey || "").slice(-4)}`, content, { at: ev.created_at, id: ev.id });
 		}
 	}
