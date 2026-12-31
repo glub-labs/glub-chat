@@ -5374,6 +5374,9 @@ html.fxOff .c4Disc.c4Win {
 	color: inherit;
 	cursor: pointer;
 }
+.duelSound + .duelSound {
+	margin-left: -8px;
+}
 .duelSound svg {
 	display: block;
 	width: 20px;
@@ -6029,6 +6032,12 @@ html.fxOff .duelDimming {
 	letter-spacing: -0.02em;
 	white-space: nowrap;
 }
+.cqWho .cqCountry {
+	overflow: hidden;
+	color: var(--fg);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .cqTip {
 	display: block;
 	margin-top: 10px;
@@ -6121,6 +6130,12 @@ html.fxOff .duelDimming {
 	gap: 4px;
 	min-height: 112px;
 	padding: 12px 0;
+}
+.cqInfo > b small {
+	margin-left: 8px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 400;
 }
 .cqInfo > span {
 	color: var(--muted);

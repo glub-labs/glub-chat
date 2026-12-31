@@ -819,6 +819,19 @@ function yourTurn(g) {
 
 const roundHtml = (g, n) => (n ? t("game.cq_round", { n, of: ROUNDS }) : t("game.cq_claiming"));
 const flagOf = (cc) => (cc ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "");
+// Its name, from the browser's own list, but for the few that are too long for a player's
+// box or say more than the name.
+const SHORT_NAMES = { ae: "uae", ba: "bosnia", cd: "dr congo", cf: "central africa", cg: "congo", mm: "myanmar", ps: "palestine" };
+let regions = null;
+function countryName(cc) {
+	if (!cc) return "";
+	try {
+		regions ||= new Intl.DisplayNames(["en"], { type: "region" });
+		return SHORT_NAMES[cc] || regions.of(cc.toUpperCase()).toLowerCase();
+	} catch {
+		return "";
+	}
+}
 const inksOf = (g) => playerColors(g.roster);
 const nameOf = (g, seat, inks) => (seat === mySeat(g) ? `<span style="color:${inks[seat]}">${t("game.you")}</span>` : shortWho(g.roster[seat], inks[seat]));
 
@@ -891,11 +904,12 @@ function playersHtml(g, inks) {
 			const lands = own ? landsOf(own, seat) : [];
 			const out = alive && !alive[seat];
 			const line = !g.go ? "" : out ? t("game.cq_out") : t(lands.length === 1 ? "game.cq_land" : "game.cq_lands", { n: lands.length, armies: lands.reduce((sum, l) => sum + n[l], 0) });
+			const country = countryName(g.st?.flags[seat]);
 			const turn = g.go && !isOver(g) && g.st.seat === seat;
 			return (
 				`<span class="cqPlayer${turn ? " cqTurn" : ""}${out ? " cqGone" : ""}" style="--ink:${inks[seat]}">` +
 				`<span class="cqFlag">${flagOf(g.st?.flags[seat]) || "<i></i>"}</span>` +
-				`<span class="cqWho">${shortWho(pk, inks[seat])}<small>${line}</small></span></span>`
+				`<span class="cqWho">${shortWho(pk, inks[seat])}${country ? `<small class="cqCountry">${country}</small>` : ""}<small>${line}</small></span></span>`
 			);
 		})
 		.join("")}</span>`;
@@ -923,6 +937,17 @@ function howHtml(g) {
 	return t(`game.cq_how_${how}`, { n: how === "you" ? g.st.round : HOLD });
 }
 
+// the whole game over again: a tape's rewind, and its stop while it runs
+function tapeButton(g) {
+	if (!g.tape && (!isOver(g) || g.anim || !g.st)) return "";
+	const what = g.tape ? "stop" : "replay";
+	const shape = g.tape ? "M7 7h10v10H7z" : "M11.5 6v12L3 12zM20.5 6v12L12 12z";
+	return (
+		`<button class="duelSound" type="button" data-game="${TYPE}" data-game-id="${escapeHtml(g.g)}" data-game-at="${what}" aria-label="${t(`game.cq_${what}`)}" title="${t(`game.cq_${what}`)}">` +
+		`<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="${shape}"/></svg></button>`
+	);
+}
+
 function bannerHtml(g, inks) {
 	const { st, ui } = g;
 	const seat = mySeat(g);
@@ -946,7 +971,7 @@ function bannerHtml(g, inks) {
 	else text = t("game.duel_theirs", { name: shortWho(g.roster[st.seat], inks[st.seat]) });
 	return (
 		`<span class="duelBanner${live ? " duelYours" : won ? " duelWon" : ""}" style="--beat:-${Math.round((Date.now() % BEAT_MS) / 100) * 100}ms">` +
-		`<span class="duelSay"><b>${text}</b><span class="duelNews">${news}</span></span>${seat >= 0 ? soundButton(g) : ""}</span>`
+		`<span class="duelSay"><b>${text}</b><span class="duelNews">${news}</span></span>${tapeButton(g)}${seat >= 0 ? soundButton(g) : ""}</span>`
 	);
 }
 
@@ -996,11 +1021,7 @@ function cardHtml(g) {
 	);
 }
 
-const againHtml = (g) => {
-	if (g.tape) return duelButton(g, "stop", t("game.cq_stop"));
-	if (!isOver(g) || g.anim || !g.st) return "";
-	return duelButton(g, "replay", t("game.cq_replay")) + (g.bots ? duelButton(g, "again", t("game.cq_again")) : "");
-};
+const againHtml = (g) => (isOver(g) && !g.tape && !g.anim && g.st && g.bots ? duelButton(g, "again", t("game.cq_again")) : "");
 const html = (g) => `${headHtml(g)}\n${cardHtml(g)}`;
 
 function takeDown(g) {
@@ -1174,7 +1195,8 @@ function infoHtml(g, inks) {
 		if (sel === null) return tip(st.flags[st.seat] ? "pick" : "first") + continentsHtml(g, inks);
 		if (st.flags[st.seat]) return landHtml(g, sel, inks);
 		const flags = FLAGS[sel].map((cc) => `<button class="cqPick${cc === ui.cc ? " on" : ""}" type="button" data-game="${TYPE}" data-game-id="${g.g}" data-game-at="flag-${cc}" aria-label="${cc}">${flagOf(cc)}</button>`);
-		return `<b>${LANDS[sel]}</b><span class="cqFlags">${flags.join("")}</span>`;
+		const country = countryName(ui.cc);
+		return `<b>${LANDS[sel]}${country && country !== LANDS[sel] ? `<small>${country}</small>` : ""}</b><span class="cqFlags">${flags.join("")}</span>`;
 	}
 	if (st.phase === "place") {
 		// the armies themselves, to be used up
