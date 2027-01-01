@@ -44,7 +44,7 @@ export function rememberImageSize(url, w, h) {
 	setTimeout(() => {
 		imageSizesDirty = false;
 		try {
-			localStorage.setItem(IMG_SIZE_KEY, JSON.stringify(Object.fromEntries(imageSizes)));
+			localStorage.setItem(IMG_SIZE_KEY, JSON.stringify(Object.fromEntries([...imageSizes].filter(([u]) => !u.startsWith("blob:")))));
 		} catch {} // quota: the in-memory map still does the job this session
 	}, 1000);
 }

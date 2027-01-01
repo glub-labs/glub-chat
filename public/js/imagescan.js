@@ -83,7 +83,7 @@ export function saveVerdicts() {
 	clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => {
 		// only the two real answers are kept: "unknown" may change (a host adds CORS)
-		const keep = [...verdicts].filter(([u, v]) => (v === "safe" || v === "flagged") && !isOffDisk(u)).slice(-STORE_MAX);
+		const keep = [...verdicts].filter(([u, v]) => (v === "safe" || v === "flagged") && !isOffDisk(u) && !u.startsWith("blob:")).slice(-STORE_MAX);
 		try {
 			localStorage.setItem(STORE_KEY, JSON.stringify(keep));
 		} catch {}

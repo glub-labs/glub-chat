@@ -159,6 +159,7 @@ import {
 	youtubeId,
 } from "./core/media-links.js";
 import { isCoded } from "./core/coded.js";
+import { createPieces, isBitchatFile, isFilePiece, readFile } from "./nostr/bitchatFile.js";
 import { MENTION_BOMB_MAX, WALL_CLIP_LEN, WALL_MAX_LINKS, countMentions, isMention, looksLikeArt, looksLikeWall } from "./core/message-shape.js";
 import { formatTime, timeTag } from "./core/time.js";
 import { gallery, galleryAddImage, galleryAddText, galleryKey, galleryRemove, isEphemeralMedia } from "./core/gallery-store.js";
@@ -2960,6 +2961,7 @@ function entryVisible(entry) {
 	// name no place - typed, they open like any channel, but the feed does not carry them
 	if (!isListableChannel(entry.geo)) return false;
 	if (entry.coded) return false; // nobody can read it: its own channel folds it up instead
+	if (entry.file) return false; // a stranger's picture with no link behind it: only for whoever is in the room
 	if (isGlobalSpam(entry)) return false; // global feed: omit broadcast-spam clusters (still visible in-channel)
 	// this message's channel was over its share of the feed when it arrived, so it
 	// wasn't given one of the channel's seats (see globalSeat). Read off the entry
@@ -3016,7 +3018,7 @@ function messageInnerHtml(entry) {
 	// those urls come out of the text.
 	const imagesShown = !entry.wall || expanded;
 	const { audio, video } = splitPlayableUrls(entry.text);
-	const shownMedia = audio.concat(imagesShown ? extractImageUrls(entry.text).concat(video) : []);
+	const shownMedia = (entry.file?.url ? [entry.file.url] : []).concat(audio, imagesShown ? extractImageUrls(entry.text).concat(video) : []);
 	// clipping measures what's actually READ, so it runs after the urls are gone -
 	// otherwise a bare "[image] {long url}" would collapse behind a more/less toggle
 	// for text nobody is being shown.
@@ -4503,7 +4505,7 @@ function pubkeyTint(pubkey) {
 // `live` is threaded through only so a ping can tell news from a backlog replay (see
 // notePing): reconnecting must not re-announce every mention of the last hour.
 // `source` is the relay that handed us THIS copy - see the `relay` field below.
-function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
+function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "", file = null) {
 	// bitchat 2.0's reactions are chat messages of their own - "[react:<id8>:<emoji>]"
 	// - which are a fact about another line, never a line themselves
 	if (ev.kind === CHAT_KIND && !guildFreq) {
@@ -4514,7 +4516,8 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	const geo = channelKeyOf(ev) || "?";
 	const who = getName(ev) || "anon";
 	const tag = ev.pubkey.slice(-4);
-	const text = String(ev.content || "").slice(0, HARD_MAX_MSG_LEN);
+	// a file sent as text reads as what it is: bitchat's own word for it
+	const text = file ? `[${file.kind}]` : String(ev.content || "").slice(0, HARD_MAX_MSG_LEN);
 	const color = pubkeyColor(ev.pubkey);
 
 	// Does this line get one of its channel's seats in the global feed? Asked here,
@@ -4574,7 +4577,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	const flooding = !guildFreq && ev.kind === CHAT_KIND && freshChannelFlood();
 	// a channel that is no geohash and no %name never reaches the global feed (see
 	// entryVisible), so it takes no seat there and is no part of its noise either
-	const offFeed = !guildFreq && (coded || !isListableChannel(geo));
+	const offFeed = !guildFreq && (coded || file || !isListableChannel(geo));
 	const quiet = !mine && !guildFreq && !offFeed && !staleMsg && !isEstablishedChannel(geo) && flooding;
 	const seat = guildFreq || mine || quiet || offFeed ? 0 : globalSeat(geo, ev.created_at);
 	const hushed = quiet || seat < 0;
@@ -4694,6 +4697,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 		powCommitted: committedDifficulty(ev), // difficulty its nonce tag claims (0 = no nonce)
 		client: getClient(ev), // ["client",...] tag if the sender stamped one ("" if not)
 		coded,
+		file: null, // a picture or voice note that came inside the message (see holdFile)
 		wall: looksLikeWall(text), // screen-eating content starts hard-collapsed
 		images: extractImageUrls(text),
 		audio: extractAudioUrls(text), // voice-note urls -> inline <audio> players
@@ -4709,12 +4713,13 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 		expanded: false,
 		el: null,
 	};
+	if (file) holdFile(entry, file);
 	insertEntry(entry);
 	// bitchat reactions that arrived before the message they are about
 	claimWireReactions(entry);
 	// a whitelisted line goes into its own kept history (see wlHistory) - not a guild's,
 	// which keeps its own
-	if (!guildFreq) keepWlHistory(ev);
+	if (!guildFreq && !file && !coded) keepWlHistory(ev); // never a file: that store is a few MB in all
 	// held rather than drawn: wake the digest so the count moves as it arrives, instead
 	// of on the next tick or the next view change
 	if (inGlobalFeed() && isMessageCensored(entry)) noteCensorHeld();
@@ -4722,6 +4727,42 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	// ...and if it named you somewhere you aren't looking, say so. After insertEntry,
 	// because the answer depends on whether the row ended up visible.
 	notePing(entry, live);
+}
+
+// --- photos and voice notes from native bitchat -----------------------------------
+//
+// They come inside the message (see nostr/bitchatFile.js), so there is no link and no
+// host: the bytes are here, in this tab, for as long as it holds them. Nothing is kept
+// on the device, and the newest FILES_KEPT are all that stay in memory.
+//
+// Our api neither stores nor passes them on - pictures do not go through our server - so
+// with assist on they are asked of the relays themselves, for the channel being read and
+// from now on. Relays do not keep them either: what was sent before you came is gone.
+
+const FILES_KEPT = 60;
+const FILES_SUB = "glub-files";
+const filePieces = createPieces();
+const filesHeld = []; // entries, oldest first
+
+function holdFile(entry, { kind, mime, bytes }) {
+	const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+	entry.file = { kind, url };
+	entry[kind === "image" ? "images" : "audio"] = [url];
+	filesHeld.push(entry);
+	if (filesHeld.length <= FILES_KEPT) return;
+	const old = filesHeld.shift();
+	URL.revokeObjectURL(old.file.url);
+	old.file.url = "";
+	old.images = old.audio = [];
+	rerenderEntryEl(old); // it says "[image]" from here on
+}
+
+function watchFiles() {
+	if (liveSource !== "assist" || !focusedGeo || !isGeohash(focusedGeo)) return void pool.closeSub(FILES_SUB);
+	const filter = { kinds: [CHAT_KIND], "#g": [focusedGeo], since: Math.floor(Date.now() / 1000) - 60 };
+	pool.openSub(FILES_SUB, filter, (ev, url) => {
+		if (isBitchatFile(ev.content) && !seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, true, url);
+	});
 }
 
 // pubkey -> their latest message entry in `geo`. Pass `withinMs` to keep only
@@ -11773,7 +11814,7 @@ function openActionPopup(pubkey, entry, section = "") {
 		// and copy / save keep a line from the feed that's gone past
 		actionContext.media = savableMediaUrls(content);
 		actionCopy.hidden = !content.trim();
-		actionSaveMedia.hidden = !actionContext.media.length && !content.trim();
+		actionSaveMedia.hidden = !!entry?.file || (!actionContext.media.length && !content.trim());
 		actionEdit.hidden = true;
 		actionDelete.hidden = true;
 		actionJoinGeo.hidden = true;
@@ -11818,7 +11859,7 @@ function openActionPopup(pubkey, entry, section = "") {
 	syncRebroadcastAction();
 	// reactions hang off a stored entry: without one there is nothing to hang them on
 	actionReact.hidden = !actionContext.entryId;
-	actionSaveMedia.hidden = !actionContext.media.length && !content.trim();
+	actionSaveMedia.hidden = !!entry?.file || (!actionContext.media.length && !content.trim());
 	// Offered on ANY message while the text censor is on - not just a flagged one.
 	// The profanity list is a guess at what you'd rather not see; this is you saying
 	// so directly. Pointless on a message already put away, which is why it checks.
@@ -14728,6 +14769,8 @@ function showViewerItem() {
 	viewerStage.innerHTML = video
 		? `<video src="${escapeHtml(url)}" controls autoplay playsinline></video>`
 		: `<img src="${escapeHtml(url)}" alt="" draggable="false">`; // a drag is a swipe here, not "drag the picture out"
+	// a picture that came inside a message has no address to copy or to keep
+	viewerCopy.hidden = viewerSave.hidden = url.startsWith("blob:");
 	viewerCount.textContent = viewer.urls.length > 1 ? `${viewer.i + 1} / ${viewer.urls.length}` : "";
 }
 
@@ -16513,6 +16556,7 @@ function syncSelfView() {
 // are in, falling back to the plain list when you are not in one (or it is a word
 // channel, which has no geography to aim at).
 function retargetBroadcast() {
+	watchFiles();
 	const geo = focusedGeo;
 	const near = geo && !isNamedChannel(geo) ? nearestRelayKeys(geo, PUBLISH_NEAREST * 2) : [];
 	if (!near.length) {
@@ -16994,9 +17038,19 @@ function ingestEvent(ev, live = true, source = "") {
 	// is the whole of what that client does with an inbound nonce. It never drops an
 	// unmined message (our hard filter above is ours, and off unless asked for); work
 	// only relaxes the throttle, and only the SENDER half of it.
-	if (live && !isOwnEvent(ev) && !chatLimiter.allow("nostr:" + ev.pubkey.toLowerCase(), ev.content, { powBits: validatedDifficulty(ev) })) return;
+	//
+	// Not the pieces of one file, which come in a burst by nature: those have bounds of
+	// their own (see createPieces), and only the piece that completes it becomes a line.
+	const piece = ev.kind === CHAT_KIND && isFilePiece(ev.content);
+	if (live && !piece && !isOwnEvent(ev) && !chatLimiter.allow("nostr:" + ev.pubkey.toLowerCase(), ev.content, { powBits: validatedDifficulty(ev) })) return;
+	let file = null;
+	if (ev.kind === CHAT_KIND && isBitchatFile(ev.content)) {
+		if (isBlocked(ev.pubkey)) return;
+		file = piece ? filePieces.take(ev.pubkey, channelKeyOf(ev), ev.content) : readFile(ev.content);
+		if (piece && !file) return;
+	}
 
-	renderEvent(ev, "", 0, live, source);
+	renderEvent(ev, "", 0, live, source, file);
 
 	// ripple the globe wherever a live message just landed, and drift its text into
 	// the ambient chat ticker (map open only, with its live layer on). backlog replays (live=false) don't -
@@ -17528,6 +17582,7 @@ function enterRelayMode({ quiet = false } = {}) {
 	const say = quiet ? () => {} : appendSystem;
 	const limit = getRelayLimit();
 	setLiveSource("relays");
+	pool.closeSub(FILES_SUB); // everything is read from the relays now
 	syncAssistStatus();
 	closeAssistStream();
 	if (!allRelays.length) {
