@@ -4325,6 +4325,10 @@ function trimBuffer(arrival) {
 		// door: a line the cap dropped could never come back, because every later
 		// fetch skipped it as a duplicate of something no longer on screen.
 		seen.delete(oldest.id);
+		if (oldest.file) {
+			for (const id of oldest.file.ids) seen.delete(id); // every message it came in
+			releaseFile(oldest);
+		}
 		if (oldest.el) {
 			unobserveLine(oldest.el);
 			oldest.el.remove();
@@ -4732,37 +4736,35 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "", file 
 // --- photos and voice notes from native bitchat -----------------------------------
 //
 // They come inside the message (see nostr/bitchatFile.js), so there is no link and no
-// host: the bytes are here, in this tab, for as long as it holds them. Nothing is kept
-// on the device, and the newest FILES_KEPT are all that stay in memory.
-//
-// Our api neither stores nor passes them on - pictures do not go through our server - so
-// with assist on they are asked of the relays themselves, for the channel being read and
-// from now on. Relays do not keep them either: what was sent before you came is gone.
+// host: history holds the message like any other, and the file is made from it here, in
+// this tab. Nothing is kept on the device. What stays in memory is bounded by size, and
+// goes with its line.
 
-const FILES_KEPT = 60;
-const FILES_SUB = "glub-files";
-const filePieces = createPieces();
-const filesHeld = []; // entries, oldest first
+const FILES_BYTES = 48 * 1024 * 1024;
+const filePieces = createPieces({ onDrop: (ids) => ids.forEach((id) => seen.delete(id)) });
+const filesHeld = new Set(); // entries
+let filesBytes = 0;
 
-function holdFile(entry, { kind, mime, bytes }) {
+function holdFile(entry, { kind, mime, bytes, ids = [] }) {
 	const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-	entry.file = { kind, url };
+	entry.file = { kind, url, size: bytes.length, ids };
 	entry[kind === "image" ? "images" : "audio"] = [url];
-	filesHeld.push(entry);
-	if (filesHeld.length <= FILES_KEPT) return;
-	const old = filesHeld.shift();
-	URL.revokeObjectURL(old.file.url);
-	old.file.url = "";
-	old.images = old.audio = [];
-	rerenderEntryEl(old); // it says "[image]" from here on
+	filesHeld.add(entry);
+	filesBytes += bytes.length;
+	while (filesBytes > FILES_BYTES && filesHeld.size > 1) {
+		const old = [...filesHeld].reduce((a, b) => (b.ts < a.ts ? b : a));
+		releaseFile(old);
+		rerenderEntryEl(old); // it says "[image]" from here on
+		if (old === entry) break;
+	}
 }
 
-function watchFiles() {
-	if (liveSource !== "assist" || !focusedGeo || !isGeohash(focusedGeo)) return void pool.closeSub(FILES_SUB);
-	const filter = { kinds: [CHAT_KIND], "#g": [focusedGeo], since: Math.floor(Date.now() / 1000) - 60 };
-	pool.openSub(FILES_SUB, filter, (ev, url) => {
-		if (isBitchatFile(ev.content) && !seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, true, url);
-	});
+function releaseFile(entry) {
+	if (!filesHeld.delete(entry)) return;
+	filesBytes -= entry.file.size;
+	URL.revokeObjectURL(entry.file.url);
+	entry.file.url = "";
+	entry.images = entry.audio = [];
 }
 
 // pubkey -> their latest message entry in `geo`. Pass `withinMs` to keep only
@@ -16556,7 +16558,6 @@ function syncSelfView() {
 // are in, falling back to the plain list when you are not in one (or it is a word
 // channel, which has no geography to aim at).
 function retargetBroadcast() {
-	watchFiles();
 	const geo = focusedGeo;
 	const near = geo && !isNamedChannel(geo) ? nearestRelayKeys(geo, PUBLISH_NEAREST * 2) : [];
 	if (!near.length) {
@@ -17046,7 +17047,7 @@ function ingestEvent(ev, live = true, source = "") {
 	let file = null;
 	if (ev.kind === CHAT_KIND && isBitchatFile(ev.content)) {
 		if (isBlocked(ev.pubkey)) return;
-		file = piece ? filePieces.take(ev.pubkey, channelKeyOf(ev), ev.content) : readFile(ev.content);
+		file = piece ? filePieces.take(ev.pubkey, channelKeyOf(ev), ev.content, ev.id) : readFile(ev.content);
 		if (piece && !file) return;
 	}
 
@@ -17582,7 +17583,6 @@ function enterRelayMode({ quiet = false } = {}) {
 	const say = quiet ? () => {} : appendSystem;
 	const limit = getRelayLimit();
 	setLiveSource("relays");
-	pool.closeSub(FILES_SUB); // everything is read from the relays now
 	syncAssistStatus();
 	closeAssistStream();
 	if (!allRelays.length) {

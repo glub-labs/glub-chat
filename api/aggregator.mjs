@@ -1,6 +1,6 @@
 import WebSocket from "ws";
 import { fetchRelayList } from "../public/js/nostr/relayList.js";
-import { isBitchatFile } from "../public/js/nostr/bitchatFile.js";
+import { createPieceLimiter, isFilePiece } from "../public/js/nostr/bitchatFile.js";
 import { isRelayBlocked, relayKey, withoutBlockedRelays } from "../public/js/nostr/relayblock.js";
 import { createMessageRateLimiter, createPresenceRateLimiter } from "../public/js/ratelimit.js";
 import {
@@ -229,6 +229,10 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 	// only live events are metered: each relay's stored backlog (pre-EOSE) is a
 	// compressed replay of hours, and store.insert dedups it anyway.
 	const chatLimiter = createMessageRateLimiter();
+	// one photo from native bitchat is a burst of messages, and is worth nothing with one
+	// of them missing (see bitchatFile.js)
+	const pieceLimiter = createPieceLimiter();
+	const allowChat = (ev) => (isFilePiece(ev.content) ? pieceLimiter.allow(ev.pubkey.toLowerCase()) : chatLimiter.allow("nostr:" + ev.pubkey.toLowerCase(), ev.content));
 	const presenceLimiter = createPresenceRateLimiter();
 	const noteLimiter = createMessageRateLimiter(); // notes are low-volume; reuse the chat bucket shape
 	// `blockedRelay` is counted apart from the rest on purpose: the others are what the
@@ -238,7 +242,7 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 	// `overloaded` is not a judgement about the events - it is this process admitting it
 	// ran out of second. Kept beside the others because an operator reading a feed with
 	// holes in it needs to be able to tell "we refused this" from "we never looked".
-	const spamDrops = { chat: 0, presence: 0, note: 0, blockedRelay: 0, overloaded: 0, flood: 0, gate: 0, file: 0 };
+	const spamDrops = { chat: 0, presence: 0, note: 0, blockedRelay: 0, overloaded: 0, flood: 0, gate: 0 };
 	// Counted apart from spamDrops on purpose. Both are the same limiter saying no,
 	// but one is a relay handing us somebody else's flood and the other is somebody
 	// pointing a script at THIS server - and telling those two apart in /api/health is
@@ -288,16 +292,9 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 			spamDrops.blockedRelay++;
 			return false;
 		}
-		// Native bitchat sends photos and voice notes INSIDE chat messages. Pictures do not
-		// go through this server: not stored, not streamed. The page reads them off the
-		// relays itself (see watchFiles in app.js).
-		if (isBitchatFile(ev?.content)) {
-			spamDrops.file++;
-			return false;
-		}
 		const geo = acceptableGeo(ev);
 		if (!geo) return false;
-		if (live && !chatLimiter.allow("nostr:" + ev.pubkey.toLowerCase(), ev.content)) {
+		if (live && !allowChat(ev)) {
 			spamDrops.chat++;
 			return false;
 		}
@@ -519,7 +516,6 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 		const who = "nostr:" + ev.pubkey.toLowerCase();
 
 		if (ev.kind === CHAT_KIND || ev.kind === NAMED_KIND || ev.kind === PRESENCE_KIND) {
-			if (isBitchatFile(ev.content)) return -1; // no pictures through here (see ingest)
 			const geo = channelKeyOf(ev);
 			if (!geo || geo.length > MAX_GEOHASH_LEN) return -1;
 			if (!verifyCounted(ev)) return -1;
@@ -537,7 +533,7 @@ export function createAggregator(store, { onStored, onChat, onLive, dropChannel 
 					publishDrops.pow++;
 					return -3;
 				}
-				if (!chatLimiter.allow(who, ev.content)) {
+				if (!allowChat(ev)) {
 					publishDrops.chat++;
 					return -2;
 				}

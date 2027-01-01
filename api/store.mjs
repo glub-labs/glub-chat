@@ -364,7 +364,7 @@ export function openStore(dbPath) {
 			const lim = Math.min(Math.max(1, limit | 0 || 200), 500);
 			const b = before > 0 ? before | 0 : 2 ** 31 - 1;
 			byAuthorStmt ||= db.prepare(
-				`SELECT json, relay, created_at FROM events WHERE pubkey = ? AND created_at < ? AND json NOT LIKE '%"content":"bitchat1%'
+				`SELECT json, relay, created_at FROM events WHERE pubkey = ? AND created_at < ?
 				 UNION ALL SELECT json, NULL, created_at FROM notes WHERE pubkey = ? AND created_at < ?
 				 UNION ALL SELECT json, NULL, created_at FROM side WHERE pubkey = ? AND created_at < ?
 				 ORDER BY created_at DESC LIMIT ?`,
@@ -380,9 +380,6 @@ export function openStore(dbPath) {
 				clauses.push("geohash = ?");
 				params.push(geo);
 			} else clauses.push("deep = 0"); // see `deep` above
-			// files sent as text (see ingest in aggregator.mjs): none come in any more, and
-			// those from before are not handed out while they age away
-			clauses.push(`json NOT LIKE '%"content":"bitchat1%'`);
 			if (before) {
 				clauses.push("created_at < ?");
 				params.push(before | 0);

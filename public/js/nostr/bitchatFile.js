@@ -74,48 +74,77 @@ export function readFile(text) {
 }
 
 // Pieces, put together as they come in. take() answers with the file once the last one
-// is there. Anybody can send the first piece of a thousand files and no more, so what is
-// waiting is bounded: in number, in size, per sender and in time.
-export function createPieces({ now = () => Date.now(), maxFiles = 16, perSender = 3, waitMs = 5 * 60_000, maxChars = 8 * 1024 * 1024 } = {}) {
-	const waiting = new Map(); // sender + room + id -> { from, at, total, parts, chars }, oldest first
+// is there, and the ids of the messages it came in. Anybody can send the first piece of a
+// thousand files and no more, so what is waiting is bounded: in number, in size and per
+// sender. Not in time: a page of history may hold half a file, and the other half comes
+// when its channel is opened. `onDrop` is told the ids of pieces let go, which may then
+// be taken again.
+export function createPieces({ maxFiles = 24, perSender = 6, maxChars = 12 * 1024 * 1024, onDrop = () => {} } = {}) {
+	const waiting = new Map(); // sender + room + id -> { from, total, parts, ids, chars }, oldest first
 	let chars = 0;
-	const drop = (key) => {
-		chars -= waiting.get(key)?.chars || 0;
+	const forget = (key) => {
+		const f = waiting.get(key);
+		chars -= f.chars;
 		waiting.delete(key);
+		return f;
 	};
+	const drop = (key) => onDrop(forget(key).ids);
 	return {
 		get size() {
 			return waiting.size;
 		},
-		take(from, room, text) {
+		take(from, room, text, id = "") {
 			const m = /^bitchat1c:([A-Za-z0-9]{1,32}):(\d{1,4}):(\d{1,4}):([A-Za-z0-9+/_=-]+)$/.exec(String(text || "").trim());
 			if (!m) return null;
 			const [piece, total, data] = [Number(m[2]), Number(m[3]), m[4]];
 			if (total < 1 || total > MAX_PIECES || piece >= total || data.length > PIECE_CHARS) return null;
-			for (const [key, f] of waiting) if (now() - f.at > waitMs) drop(key);
 			const key = `${from} ${room} ${m[1]} ${total}`;
 			let f = waiting.get(key);
 			if (!f) {
 				const theirs = [...waiting].filter(([, x]) => x.from === from);
 				if (theirs.length >= perSender) drop(theirs[0][0]);
-				waiting.set(key, (f = { from, at: now(), total, parts: new Map(), chars: 0 }));
+				waiting.set(key, (f = { from, total, parts: new Map(), ids: [], chars: 0 }));
 			}
 			if (f.parts.has(piece)) return null;
 			f.parts.set(piece, data);
+			f.ids.push(id);
 			f.chars += data.length;
 			chars += data.length;
-			if (f.chars > MAX_BYTES * 1.5) return void drop(key) || null;
+			if (f.chars > MAX_BYTES * 1.5) {
+				forget(key); // not a file bitchat would make: gone for good
+				return null;
+			}
 			if (f.parts.size === total) {
-				drop(key);
+				forget(key);
 				const bytes = Array.from({ length: total }, (_, i) => decode64(f.parts.get(i)));
 				if (bytes.some((b) => !b)) return null;
 				const whole = new Uint8Array(bytes.reduce((n, b) => n + b.length, 0));
 				let at = 0;
 				for (const b of bytes) whole.set(b, at), (at += b.length);
-				return parseFile(whole);
+				const file = parseFile(whole);
+				return file && { ...file, ids: f.ids };
 			}
 			while (waiting.size > maxFiles || chars > maxChars) drop(waiting.keys().next().value);
 			return null;
+		},
+	};
+}
+
+// How fast one key may send pieces: one whole file of the largest kind at once, then a
+// good-sized photo every ten seconds or so.
+export function createPieceLimiter({ burst = MAX_PIECES, perSec = 2, now = () => Date.now() } = {}) {
+	const keys = new Map(); // sender -> { left, at }
+	return {
+		allow(from) {
+			if (keys.size > 2000) keys.clear();
+			const t = now();
+			const k = keys.get(from) || { left: burst, at: t };
+			k.left = Math.min(burst, k.left + ((t - k.at) / 1000) * perSec);
+			k.at = t;
+			keys.set(from, k);
+			if (k.left < 1) return false;
+			k.left--;
+			return true;
 		},
 	};
 }
