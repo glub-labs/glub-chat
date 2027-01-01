@@ -6813,6 +6813,19 @@ html.fxOff .cqTumble .cqDie {
 	color: var(--danger);
 }
 
+.codedHid {
+	display: none;
+}
+.codedLine {
+	color: var(--muted);
+	font-size: 0.8em;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.codedLine > span:not(.codedMore) {
+	opacity: 0.7;
+}
+.codedMore,
 .toggleMore {
 	color: var(--muted);
 	font-size: 0.8em;
@@ -6822,6 +6835,10 @@ html.fxOff .cqTumble .cqDie {
 	user-select: none;
 	-webkit-tap-highlight-color: transparent;
 	transition: color 0.12s ease;
+}
+.codedLine .codedMore {
+	margin-left: 0;
+	font-size: 1em;
 }
 
 .toggleMore:hover {

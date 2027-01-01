@@ -1144,6 +1144,7 @@ export default {
 		theme_current: "الحالي",
 		edited: "(معدّلة)",
 		censored: "* رسالة محجوبة *",
+		coded: { one: "رسالة مشفّرة من {names}", two: "رسالتان مشفّرتان من {names}", few: "{count} رسائل مشفّرة من {names}", other: "{count} رسالة مشفّرة من {names}" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three

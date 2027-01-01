@@ -158,6 +158,7 @@ import {
 	splitPlayableUrls,
 	youtubeId,
 } from "./core/media-links.js";
+import { isCoded } from "./core/coded.js";
 import { MENTION_BOMB_MAX, WALL_CLIP_LEN, WALL_MAX_LINKS, countMentions, isMention, looksLikeArt, looksLikeWall } from "./core/message-shape.js";
 import { formatTime, timeTag } from "./core/time.js";
 import { gallery, galleryAddImage, galleryAddText, galleryKey, galleryRemove, isEphemeralMedia } from "./core/gallery-store.js";
@@ -2206,7 +2207,7 @@ function sweepDoorways() {
 	const swept = [];
 	const staleBefore = Math.floor(Date.now() / 1000) - STALE_MSG_SEC;
 	for (const e of entries) {
-		if (e.system || e.guild || e.mine || e.hushed) continue;
+		if (e.system || e.guild || e.mine || e.hushed || e.coded) continue;
 		// the same rule the arrival path applies, or this would re-hush the very rows it
 		// deliberately let through
 		if (e.ts < staleBefore) continue;
@@ -2411,7 +2412,7 @@ function whitelistedChannelActivity() {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const e = entries[i];
 		if (e.ts < floor) break; // ascending by time: nothing older from here down
-		if (!e.geo || e.geo === "?" || !isListableChannel(e.geo) || !entryInWlBucket(e)) continue;
+		if (!e.geo || e.geo === "?" || e.coded || !isListableChannel(e.geo) || !entryInWlBucket(e)) continue;
 		if (mutedChannels.has(e.geo) || isBlocked(e.pubkey) || isMessageCensored(e)) continue;
 		let rec = out.get(e.geo);
 		if (!rec) out.set(e.geo, (rec = { last: 0, people: new Set() }));
@@ -2958,6 +2959,7 @@ function entryVisible(entry) {
 	// global feed: geohashes and %named channels only. "#bitchat", "#hello" and the like
 	// name no place - typed, they open like any channel, but the feed does not carry them
 	if (!isListableChannel(entry.geo)) return false;
+	if (entry.coded) return false; // nobody can read it: its own channel folds it up instead
 	if (isGlobalSpam(entry)) return false; // global feed: omit broadcast-spam clusters (still visible in-channel)
 	// this message's channel was over its share of the feed when it arrived, so it
 	// wasn't given one of the channel's seats (see globalSeat). Read off the entry
@@ -3227,6 +3229,7 @@ function geoChipHtml(geo, skipped = 0) {
 // placeholder (tap to reveal) with no prefix and no name; system + normal lines
 // are unchanged. This is the single composition point for every render path.
 function messageHtml(entry) {
+	if (entry.coded && !entry.codedRun?.open) return entry.codedRun?.last === entry ? codedLineHtml(entry) : "";
 	if (isMessageCensored(entry)) {
 		return `<span class="ts censoredMsg" data-censor-reveal="${escapeHtml(entry.id)}">${escapeHtml(t("system.censored"))}</span>`;
 	}
@@ -3250,8 +3253,72 @@ function messageHtml(entry) {
 	// button does not - and it is the reason the marker is emitted here, beside the
 	// body, rather than being left to whoever renders the next line shape.
 	const edited = !entry.system && entry.edited ? ` <span class="editedMark">${escapeHtml(t("system.edited"))}</span>` : "";
-	return (focusedGeo ? "" : entry.geoPrefix || "") + body + edited + pills + fx + over;
+	const fold = entry.codedRun?.last === entry ? `<br>${codedLineHtml(entry)}` : "";
+	return (focusedGeo ? "" : entry.geoPrefix || "") + body + edited + pills + fx + over + fold;
 }
+
+// --- coded messages, folded -----------------------------------------------------
+//
+// A run of them (see core/coded.js), whoever sent them, is one dim line: two apps
+// talking through a channel answer each other line for line, so a line per sender would
+// fold up nothing. Every message keeps its own row, and the last row of a run speaks for
+// all of them. What is a run is read off the rows on screen, so it holds whatever
+// arrived, left or was filtered in between.
+
+const CODED_NAMES = 3;
+const codedRows = new WeakMap(); // row -> entry
+
+function codedLineHtml(entry) {
+	const { rows, open } = entry.codedRun;
+	const who = [...new Map(rows.map((e) => [e.pubkey, e])).values()];
+	const names = who.slice(0, CODED_NAMES).map((e) => `<span style="color:${e.color}">@${escapeHtml(clipWithEllipsis(e.who, MAX_NAME_LEN))}</span>`);
+	const more = who.length > CODED_NAMES ? ` +${who.length - CODED_NAMES}` : "";
+	return (
+		`<span class="codedLine" data-coded>* ${t("system.coded", { count: rows.length, names: names.join(", ") + more })} * ` +
+		`<span class="codedMore">${escapeHtml(t(open ? "message.less" : "message.more"))}</span></span>${open ? "" : timeTag(entry.ts)}`
+	);
+}
+
+function foldCoded() {
+	const rows = [...terminal.getElementsByClassName("coded")];
+	if (!rows.length) return;
+	let run = null;
+	const runs = [];
+	for (const el of rows) {
+		const entry = codedRows.get(el);
+		if (!entry) continue;
+		let above = el.previousElementSibling;
+		while (above?.classList.contains("system")) above = above.previousElementSibling; // a passing notice splits nothing
+		if (!run || run.last.el !== above) runs.push((run = { rows: [], open: false, last: null }));
+		run.rows.push(entry);
+		run.last = entry;
+		run.open ||= !!entry.codedRun?.open; // one that joins an open run opens too
+	}
+	for (const r of runs) drawCodedRun(r);
+	fillFoldedView();
+}
+
+function drawCodedRun(run) {
+	const key = `${run.open} ${run.rows.length} ${run.rows[0].id}`;
+	for (const entry of run.rows) {
+		entry.codedRun = run;
+		const mine = entry === run.last ? key : String(run.open);
+		if (entry.el.dataset.codedKey === mine) continue;
+		entry.el.dataset.codedKey = mine;
+		entry.el.classList.toggle("codedHid", !run.open && entry !== run.last);
+		rerenderEntryEl(entry);
+	}
+}
+
+// A screen of folded lines can be too short to scroll, and scrolling up is how older
+// messages are asked for. So they are fetched until there is something to scroll.
+function fillFoldedView() {
+	if (!focusedGeo || focusedGuild || terminal.scrollHeight > terminal.clientHeight + 1) return;
+	if (!terminal.querySelector(".codedHid")) return;
+	if (renderFloor) renderOlderRows();
+	else loadOlderChannel();
+}
+new MutationObserver(foldCoded).observe(terminal, { childList: true });
 
 // the translation block shown beneath a message once you've translated it (or
 // while it's in flight). rendered as its own legible line - accent-bordered, a
@@ -3863,6 +3930,10 @@ function renderEntryDom(entry, animate = false) {
 	// normal peer (bolding stays tied to the same signal as the orange color).
 	if (entry.mine && !profilesActive()) div.className += " mine";
 	if (entry.system) div.className += " system";
+	if (entry.coded) {
+		div.className += " coded";
+		codedRows.set(div, entry);
+	}
 	// the sender's flair themes the whole row (pure-CSS ambient effect, see flair.js)
 	applyFlairClass(div, entry);
 	if (entry.mentionTint && mentionShown(entry)) div.style.background = entry.mentionTint;
@@ -3893,7 +3964,7 @@ function renderEntryDom(entry, animate = false) {
 	// inline avatar: if profiles are on and we don't know this author yet, fetch their
 	// profile and repaint the line once it (maybe) has an avatar. Asked when a line is
 	// DRAWN, not when it arrives: a backlog holds hundreds of people nobody is looking at.
-	if (!entry.system && !entry.action && entry.pubkey && profilesActive() && !profileCache.has(entry.pubkey)) {
+	if (!entry.system && !entry.coded && !entry.action && entry.pubkey && profilesActive() && !profileCache.has(entry.pubkey)) {
 		fetchProfile(entry.pubkey).then((p) => {
 			if (p && p.hasAvatar && entry.el) rerenderEntryEl(entry);
 		});
@@ -3937,7 +4008,7 @@ function scheduleStick() {
 // is far off screen and nothing the reader can see moves; a reader scrolled up is left
 // alone, for the same reason the buffer cap waits for them (see insertEntry).
 function trimRenderedRows() {
-	let extra = terminal.children.length - RENDER_MAX;
+	let extra = terminal.children.length - terminal.getElementsByClassName("codedHid").length - RENDER_MAX;
 	if (extra < 40) return; // in batches, not a row per message
 	const cut = new Set();
 	for (let el = terminal.firstElementChild; el && extra > 0; el = el.nextElementSibling, extra--) cut.add(el);
@@ -4316,7 +4387,7 @@ function insertEntry(entry) {
 		renderEntryDom(entry, true);
 		if (autoScroll) {
 			scheduleStick();
-		} else if (!guildHistoryLoading) {
+		} else if (!guildHistoryLoading && !entry.coded) {
 			// a page of history lands ABOVE the reader, not below: counting it as
 			// unread would announce "150 new messages" for a backlog they asked for.
 			unreadCount += 1;
@@ -4453,6 +4524,9 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	// your own line fail to appear reads as the app being broken. A guild isn't part
 	// of the global feed at all, so it has no share to be over.
 	const mine = ev.pubkey.toLowerCase() === identity.pk.toLowerCase();
+	// machine text, not talk: folded in its channel, and no part of anything that counts
+	// or shows what people say. Your own stays a plain line.
+	const coded = !mine && !guildFreq && isCoded(text);
 	// a line arriving now (not history being replayed) - for a theme that reacts to
 	// the room's pace (fallout's rad meter)
 	if (live) themeEvent("message", { mine });
@@ -4469,9 +4543,9 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	// merely STANDING in look like a conversation; the side channel (20002) carries
 	// reactions and game moves, which are about a message rather than being one. Neither
 	// is somebody talking, and only somebody talking should move this.
-	if (!guildFreq && ev.kind === CHAT_KIND) noteChannelTraffic(geo, ev.created_at);
+	if (!guildFreq && !coded && ev.kind === CHAT_KIND) noteChannelTraffic(geo, ev.created_at);
 	// who is talking where, for channels mode's list (both transports: a %room is a room)
-	if (!guildFreq && (ev.kind === CHAT_KIND || ev.kind === NAMED_KIND)) channelActivity.note(geo, ev.pubkey, ev.created_at);
+	if (!guildFreq && !coded && (ev.kind === CHAT_KIND || ev.kind === NAMED_KIND)) channelActivity.note(geo, ev.pubkey, ev.created_at);
 
 	// Two independent reasons a line can be kept out of the aggregated view, and they
 	// answer different attacks: `quiet` is "this room is a doorway and doorways have
@@ -4500,7 +4574,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	const flooding = !guildFreq && ev.kind === CHAT_KIND && freshChannelFlood();
 	// a channel that is no geohash and no %name never reaches the global feed (see
 	// entryVisible), so it takes no seat there and is no part of its noise either
-	const offFeed = !guildFreq && !isListableChannel(geo);
+	const offFeed = !guildFreq && (coded || !isListableChannel(geo));
 	const quiet = !mine && !guildFreq && !offFeed && !staleMsg && !isEstablishedChannel(geo) && flooding;
 	const seat = guildFreq || mine || quiet || offFeed ? 0 : globalSeat(geo, ev.created_at);
 	const hushed = quiet || seat < 0;
@@ -4508,7 +4582,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 	// every line the global feed could not show, live and current, feeds the noise meter
 	// the churn meter learns every channel it is shown (history included, so the rooms
 	// that were already talking are not "new" later); only live lines can be noise
-	const spree = !guildFreq && noiseChurn.isNoise(geo) && live && !staleMsg;
+	const spree = !guildFreq && !coded && noiseChurn.isNoise(geo) && live && !staleMsg;
 	if (spree) noteNoise(geo, { spread: false });
 	else if (hushed && live && !staleMsg) noteNoise(geo);
 
@@ -4619,6 +4693,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 		pow: idDifficulty(ev.id), // NIP-13 leading-zero bits actually delivered
 		powCommitted: committedDifficulty(ev), // difficulty its nonce tag claims (0 = no nonce)
 		client: getClient(ev), // ["client",...] tag if the sender stamped one ("" if not)
+		coded,
 		wall: looksLikeWall(text), // screen-eating content starts hard-collapsed
 		images: extractImageUrls(text),
 		audio: extractAudioUrls(text), // voice-note urls -> inline <audio> players
@@ -4626,10 +4701,10 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "") {
 		// flagged once; the text-censor setting gates display live. Through textIsCensored
 		// rather than isProfane directly, so the reader's own list reaches a line the
 		// moment it arrives and not only when something forces a repaint.
-		profane: textIsCensored(text),
+		profane: !coded && textIsCensored(text),
 		// "" unless long enough to judge as broadcast spam - and always "" in a guild,
 		// which never touches the global feed the spam sweep exists to protect.
-		sig: guildFreq ? "" : messageSignature(text),
+		sig: guildFreq || coded ? "" : messageSignature(text),
 
 		expanded: false,
 		el: null,
@@ -4693,7 +4768,7 @@ function activeChannels(limit = 12) {
 	};
 
 	for (const e of entries) {
-		if (!e.system && !e.guild && e.geo && e.ts >= cutoffSec) bump(e.geo, e.pubkey, e.ts);
+		if (!e.system && !e.guild && !e.coded && e.geo && e.ts >= cutoffSec) bump(e.geo, e.pubkey, e.ts);
 	}
 
 	return [...byGeo]
@@ -4708,7 +4783,7 @@ function peopleTalking() {
 	const cutoff = (Date.now() - PRESENCE_FRESH_MS) / 1000;
 	const people = new Set();
 	for (const e of entries) {
-		if (e.system || e.guild || !e.geo || e.ts < cutoff || e.pubkey === identity.pk) continue;
+		if (e.system || e.guild || e.coded || !e.geo || e.ts < cutoff || e.pubkey === identity.pk) continue;
 		if (!mutedChannels.has(e.geo) && !isBlocked(e.pubkey)) people.add(e.pubkey);
 	}
 	return people.size;
@@ -7008,7 +7083,7 @@ function buildActivityMap() {
 	const now = Date.now();
 	const out = new Map();
 	for (const e of entries) {
-		if (e.system || !e.geo || e.geo === "?") continue;
+		if (e.system || e.coded || !e.geo || e.geo === "?") continue;
 		if (!/^[0-9a-z]{1,12}$/.test(e.geo)) continue; // geohash channels only
 		// only count messages you could actually see on join: a cell shouldn't glow
 		// off /clear'd, blocked, or below-pow traffic and then open empty.
@@ -7031,7 +7106,7 @@ function buildCountMap() {
 	const cutoffSec = Math.floor((Date.now() - PRESENCE_FRESH_MS) / 1000);
 	const byGeo = new Map(); // geo -> Set<pubkey>
 	for (const e of entries) {
-		if (e.system || !e.geo || e.geo === "?") continue;
+		if (e.system || e.coded || !e.geo || e.geo === "?") continue;
 		if (!/^[0-9a-z]{1,12}$/.test(e.geo)) continue;
 		if (e.ts < clearedBefore || e.ts < cutoffSec) continue;
 		if (isBlocked(e.pubkey)) continue;
@@ -7161,7 +7236,7 @@ function clockAt(lat, lon) {
 // for as far back as the page remembers
 const tourable = () =>
 	entries.filter(
-		(e) => !e.system && !e.guild && /^[0-9b-hjkmnp-z]{1,12}$/.test(e.geo || "") && e.ts >= clearedBefore && !mutedChannels.has(e.geo) && !isBlocked(e.pubkey) && entryPassesPow(e),
+		(e) => !e.system && !e.guild && !e.coded && /^[0-9b-hjkmnp-z]{1,12}$/.test(e.geo || "") && e.ts >= clearedBefore && !mutedChannels.has(e.geo) && !isBlocked(e.pubkey) && entryPassesPow(e),
 	);
 
 function startMapClock() {
@@ -12773,7 +12848,8 @@ function rewriteEntry(entry, body, when) {
 	// is not a cosmetic bug: `profane` decides whether the censor covers the line, and
 	// an edit that could change the text but not that flag would be a way to slip a
 	// filtered word past the filter.
-	entry.profane = textIsCensored(body);
+	entry.coded = !entry.mine && !entry.guild && isCoded(body);
+	entry.profane = !entry.coded && textIsCensored(body);
 	entry.images = extractImageUrls(body);
 	entry.audio = extractAudioUrls(body);
 	entry.video = extractVideoUrls(body);
@@ -13995,7 +14071,7 @@ terminal.addEventListener("click", (e) => {
 		return;
 	}
 	// a player's controls are the player's: play/pause/seek, not the actions popup
-	if (e.target.closest(".inlineLink, .inlineGeo, .geo, .toggleMore, [data-img-toggle], video, audio, .videoPreview, .voicePreview")) return;
+	if (e.target.closest(".inlineLink, .inlineGeo, .geo, .toggleMore, [data-coded], [data-img-toggle], video, audio, .videoPreview, .voicePreview")) return;
 	if (window.getSelection && String(window.getSelection())) return; // don't hijack a text selection
 	// A picture under a line opens that line's actions, the way a picture on a note
 	// does. It sits outside the name+text tap target, so it used to do nothing at all.
@@ -16285,6 +16361,17 @@ terminal.addEventListener("click", (e) => {
 	entry.el.innerHTML = messageHtml(entry);
 });
 
+// a folded run of coded messages: open it, or fold it up again
+terminal.addEventListener("click", (e) => {
+	const row = e.target.closest("[data-coded]")?.closest(".line");
+	const run = row && codedRows.get(row)?.codedRun;
+	if (!run) return;
+	const fromBottom = terminal.scrollHeight - terminal.scrollTop;
+	run.open = !run.open;
+	drawCodedRun(run);
+	terminal.scrollTop = terminal.scrollHeight - fromBottom; // the line tapped stays under the finger
+});
+
 // tap a censored message to reveal it (one-way for the session; the whole
 // message, name and all, comes back and taps normally after that)
 terminal.addEventListener("click", (e) => {
@@ -17155,6 +17242,7 @@ async function mirrorChannel(geo) {
 		if (focusedGeo === geo && !channelPager?.loading) {
 			channelPager = { geo, before: pageEnd(data.events), done: data.events.length < CHANNEL_FETCH, loading: false };
 		}
+		if (focusedGeo === geo) fillFoldedView();
 		// the reactions belonging to those messages, once the messages are on screen
 		mirrorSideChannel(geo);
 	} catch {} // no api reachable: the live stream and relay fallback already cover it

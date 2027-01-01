@@ -1110,6 +1110,7 @@ export default {
 		theme_current: "текущая",
 		edited: "(изменено)",
 		censored: "* сообщение скрыто *",
+		coded: { one: "{count} закодированное сообщение от {names}", few: "{count} закодированных сообщения от {names}", many: "{count} закодированных сообщений от {names}", other: "{count} закодированных сообщений от {names}" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three

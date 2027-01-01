@@ -17,6 +17,7 @@
 // An admin can pin it: "on" (the channels page, whatever the meter says), "off" (the
 // feed, whatever the meter says) or "auto". The pin survives a restart.
 import { readFileSync, writeFileSync } from "node:fs";
+import { isCoded } from "../public/js/core/coded.js";
 import { createNoiseMeter, createShareCounter, createChannelActivity, createSpreadFilter, createChurnMeter, FLOOD_DROP_USERS, isListableChannel } from "../public/js/feedmode.js";
 
 const OVERRIDES = new Set(["auto", "on", "off"]);
@@ -65,7 +66,7 @@ export function createFeedMode({ statePath, onChange = () => {}, now = () => Dat
 		noteLive(ev, geo) {
 			const t = now();
 			const nowSec = Math.floor(t / 1000);
-			if (!geo || !ev || nowSec - Number(ev.created_at) > STALE_SEC) return;
+			if (!geo || !ev || isCoded(ev.content) || nowSec - Number(ev.created_at) > STALE_SEC) return;
 			activity.note(geo, ev.pubkey, ev.created_at, nowSec);
 			// noise: a brand-new channel in a creation spree, or a line over its channel's
 			// share from outside the noisiest few - either way, spread across the network

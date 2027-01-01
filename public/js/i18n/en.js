@@ -1745,6 +1745,7 @@ export default {
 		theme_current: "current",
 		edited: "(edited)",
 		censored: "* redacted message *",
+		coded: { one: "{count} coded message from {names}", other: "{count} coded messages from {names}" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three

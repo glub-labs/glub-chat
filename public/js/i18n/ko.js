@@ -1100,6 +1100,7 @@ export default {
 		theme_current: "현재",
 		edited: "(수정됨)",
 		censored: "* 가려진 메시지 *",
+		coded: { other: "{names}의 코드 메시지 {count}개" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three

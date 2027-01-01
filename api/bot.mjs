@@ -32,6 +32,7 @@ import * as echo from "./echo.mjs";
 // the same list the web client filters with, and the same instance /api/censor adds
 // to - so a term added at runtime applies here without a restart
 import { isProfane } from "../public/js/censor.js";
+import { isCoded } from "../public/js/core/coded.js";
 import { RECORD_KINDS } from "./tally.mjs";
 import { createGreeter } from "./greeter.mjs";
 // The other half of that non-sequitur: the /8ball answers. Imported from the client's
@@ -1823,6 +1824,7 @@ export function createBot({
 			.filter((e) => e && e.kind === CHAT_KIND && String(e.content || "").trim())
 			.filter((e) => !botPubkeys.has(e.pubkey) && !burnerPubkeys.has(e.pubkey)) // our own replies (and !react's burners) are not the room talking
 			.filter((e) => !String(e.content).trim().startsWith("!")) // commands are not conversation
+			.filter((e) => !isCoded(e.content)) // nor is machine text
 			.filter((e) => !held.has(e.id)) // already watched it go past
 			// strictly older than the live transcript, or the two would interleave and
 			// the conversation would read out of order
@@ -3065,6 +3067,14 @@ export function createBot({
 						`pow ${idDifficulty(ev.id)}/${committedDifficulty(ev)} — ${JSON.stringify(ev)}`,
 				);
 			}
+			return;
+		}
+
+		// Apps using the channel as a pipe (see coded.js): somebody is there, and that is
+		// all there is to know. Not counted, not listened to, and never read by the model.
+		if (isCoded(content)) {
+			noteSeen(nameOf(ev), geo, ev.created_at);
+			noteNameKey(nameOf(ev), ev.pubkey, ev.created_at);
 			return;
 		}
 

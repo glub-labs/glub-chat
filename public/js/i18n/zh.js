@@ -1096,6 +1096,7 @@ export default {
 		theme_current: "当前",
 		edited: "(已编辑)",
 		censored: "* 消息已屏蔽 *",
+		coded: { other: "{names} 的 {count} 条编码消息" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three

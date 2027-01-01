@@ -1095,6 +1095,7 @@ export default {
 		theme_current: "वर्तमान",
 		edited: "(संपादित)",
 		censored: "* संदेश छिपाया गया *",
+		coded: { one: "{names} का {count} कोड वाला संदेश", other: "{names} के {count} कोड वाले संदेश" },
 		// The folded bar standing in for messages the sampler is holding back.
 		// Deliberately says only "channels" - not "quiet", not "new", not "spam".
 		// The rule behind it is a ratio between two pools and naming it in three
