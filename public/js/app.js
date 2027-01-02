@@ -63,12 +63,12 @@ import {
 	LOG_KIND,
 } from "./nostr/geocache.js";
 import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_RELAYS, fitsLong } from "./nostr/dm.js";
-import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
-import { backToContacts, closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
+import { FRIEND_LINK_RE, isFavoriteNotice } from "./nostr/bcProtocol.js";
+import { backToContacts, clipWhole, closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, drawnLength, friendChipHtml, isBitchatContact, lookUpNames, openContacts, openFriendLink, peopleHtml, renderContactsSoon, syncFriendChips, takeLink, wireContacts } from "./features/contacts.js";
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
 import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
-import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
+import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
@@ -151,7 +151,7 @@ import {
 	RENDER_PAGE,
 } from "./core/limits.js";
 import { mapGate, terminal } from "./ui/dom.js";
-import { clipForCollapse, clipText, clipWithEllipsis, emojiScaleClass, escapeHtml, isActionMessage, parseReplyMessage, unescapeHtml } from "./core/text.js";
+import { clipText, clipWithEllipsis, emojiScaleClass, escapeHtml, isActionMessage, parseReplyMessage, unescapeHtml } from "./core/text.js";
 import {
 	MAX_LINK_PREVIEWS,
 	extractAudioUrls,
@@ -1887,16 +1887,16 @@ function linkify(safe, cardFor, quoteFor) {
 }
 
 function linkifyPlain(safe, cardFor) {
-	let html = safe.replace(/\bhttps?:\/\/[^\s<]+/gi, (url) => {
+	let html = safe.replace(/\b(?:https?:\/\/|bitchat:\/\/invite)[^\s<]+/gi, (url) => {
 		// `safe` is escaped, so "?a=1&b=2" arrives as "&amp;". Everything downstream -
 		// the preview cache, the api lookup - is keyed by the url the message really
 		// carried, so hand THAT to the resolver.
 		const raw = unescapeHtml(url);
+		// before the card: a contact link is not a page to be looked up
+		if (FRIEND_LINK_RE.test(raw)) return friendChipHtml(raw);
+		if (/^bitchat:/i.test(raw)) return url;
 		const card = cardFor ? cardFor(raw) : "";
 		if (card) return card;
-		// a bitchat contact link is 400 characters of keys: shown short, and a tap adds the
-		// person here instead of going to bitchat's site (see the click handler below)
-		if (FRIEND_LINK_RE.test(raw)) return `<a class="inlineLink" data-friend href="${url}" target="_blank" rel="noopener noreferrer">bitchat.free/invite</a>`;
 		return `<a class="inlineLink" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
 	});
 	// "#9q5" or "#bitcoin": a channel's name (a geohash or a named channel, up to 12
@@ -3059,8 +3059,8 @@ function messageInnerHtml(entry) {
 	// A wall collapses because of its SHAPE, so its length gets no vote beyond "is
 	// there actually anything to hide" - which is asked by clipping it and seeing
 	// whether anything came off. Everything else has to be genuinely long first.
-	const clipped = clipForCollapse(source, clipLen);
-	const overLong = !hasPayment && !isRich && (entry.wall ? clipped !== source : source.length > MAX_MSG_LEN);
+	const clipped = clipWhole(source, clipLen);
+	const overLong = !hasPayment && !isRich && (entry.wall ? clipped !== source : drawnLength(source) > MAX_MSG_LEN);
 	const text = expanded || !overLong ? source : clipped;
 	// your own color depends on the live profiles state (orange vs. real per-key
 	// color), so recompute it each render; peers' colors never change (baked).
@@ -3088,9 +3088,9 @@ function messageInnerHtml(entry) {
 			const replyBody = stripShownMedia(reply.body, shownMedia);
 			// same split as a plain line: over MAX_MSG_LEN to collapse, down to
 			// MSG_CLIP_LEN once it does
-			const replyOver = !hasPayment && replyBody.length > MAX_MSG_LEN;
+			const replyOver = !hasPayment && drawnLength(replyBody) > MAX_MSG_LEN;
 			lineSource = replyBody;
-			lineText = expanded || !replyOver ? replyBody : clipForCollapse(replyBody, MSG_CLIP_LEN);
+			lineText = expanded || !replyOver ? replyBody : clipWhole(replyBody, MSG_CLIP_LEN);
 			needsToggle = replyOver;
 			// the sender's "&" codes for the reply body: their rich tag carries the whole
 			// message, quote line included, so the reply is read out of it the same way -
@@ -8655,6 +8655,7 @@ wireGroups({
 		updateDmPill();
 		if (dmListGate.classList.contains("show")) renderDmList();
 		renderPeopleSoon();
+		syncFriendChips();
 		updateAddedButtons();
 		if (focusedGuild?.group) renderTopbar();
 	},
@@ -9048,6 +9049,7 @@ wireContacts({
 	lookUp: (pk) => (profilesActive() ? fetchProfile(pk) : Promise.resolve()),
 	nameOf: (pk) => profileCache.get(pk)?.name || chatNameFor(pk) || "",
 	openCard: (pk) => (navReset(), openProfileCard(pk)),
+	openMention: openMentionedProfile,
 	openDm: openDmConversation,
 	seenNow,
 });
@@ -22719,17 +22721,13 @@ addEventListener("pagehide", () => {
 	flushClaims();
 	groups.flush();
 });
-// Asks first: it is a link anybody can post, and adding somebody tells them so.
-document.addEventListener("click", async (e) => {
+// a contact link's chip, wherever it was drawn (features/contacts.js)
+document.addEventListener("click", (e) => {
 	const a = e.target.closest?.("a[data-friend]");
-	const who = a && parseFriendLink(a.href);
-	if (!who) return;
+	if (!a) return;
 	e.preventDefault();
 	e.stopPropagation();
-	if (who.pk === identity.pk) return appendSystem(t("groups.link_own"));
-	const label = `${clipText(who.name || "anon", 24)}#${who.pk.slice(-4)}`;
-	const yes = await askConfirm({ title: t("groups.add_confirm"), preview: label, ok: t("groups.add") });
-	if (yes) appendSystem(useFriendLink(a.href) ? t("groups.link_added", { name: label }) : t("groups.link_bad"));
+	openFriendLink(a.getAttribute("href"));
 }, true);
 // THE BOT ROSTER, on the same footing as the registry above and for the same reason -
 // it answers the impersonation question for the one account the registry cannot cover,

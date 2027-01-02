@@ -6897,6 +6897,24 @@ html.fxOff .cqTumble .cqDie {
 	font-size: 0.95em;
 }
 
+/* somebody's contact link (features/contacts.js) */
+.friendChip {
+	max-width: 100%;
+	text-decoration: none;
+	white-space: nowrap;
+}
+.friendChip .rowIcon {
+	stroke: currentColor;
+	stroke-width: 2;
+	width: 1.1em;
+	height: 1.1em;
+}
+.friendChip .payChipLabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .payChip.copied {
 	color: var(--fg);
 	border-color: var(--accent);

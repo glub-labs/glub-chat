@@ -6,7 +6,8 @@
 // npub and there they are, paste a contact link and they are added.
 
 import { identity } from "../core/session.js";
-import { clipText, escapeHtml } from "../core/text.js";
+import { clipForCollapse, clipText, escapeHtml } from "../core/text.js";
+import { FRIEND_LINK_RE, parseFriendLink } from "../nostr/bcProtocol.js";
 import { t } from "../i18n/index.js";
 import { askConfirm } from "../ui/confirm.js";
 import { wirePaste } from "../ui/paste.js";
@@ -147,11 +148,11 @@ function showMine(on) {
 }
 
 let timer = 0;
-export function openContacts() {
+export function openContacts({ link = false } = {}) {
 	find.value = "";
 	room = ROWS_MAX;
 	tell();
-	showMine(false);
+	showMine(link);
 	contactsGate.classList.add("show");
 	list.scrollTop = 0;
 	delete list.dataset.html;
@@ -216,6 +217,78 @@ list.addEventListener("click", (e) => {
 	room += ROWS_MAX;
 	renderContacts();
 });
+// --- a contact link in a message ------------------------------------------------------------
+//
+// 400 characters of keys, drawn as a chip with the person's name on it. A tap opens this
+// page with them ready to be added. The name is whatever they put in their link, so the end
+// of their key goes beside it.
+
+const read = new Map(); // link -> who, or null. Checking one is two signatures, and a repaint asks again
+function friendOf(raw) {
+	if (!read.has(raw)) {
+		if (read.size >= 200) read.delete(read.keys().next().value);
+		read.set(raw, parseFriendLink(raw));
+	}
+	return read.get(raw);
+}
+const nameOnLink = (who) => `${clipText(who.name || "anon", 20)}#${who.pk.slice(-4)}`;
+
+export function friendChipHtml(raw) {
+	const after = /[.,;!?)\]]*$/.exec(raw)[0]; // the sentence's, not the link's
+	const link = raw.slice(0, raw.length - after.length);
+	const who = friendOf(link);
+	const attrs = `href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer"`;
+	if (!who || app.isBlocked(who.pk)) return (/^https:/i.test(link) ? `<a class="inlineLink" ${attrs}>bitchat.free/invite</a>` : "bitchat://invite") + escapeHtml(after);
+	const own = who.pk === identity.pk;
+	const have = !own && groups.contacts().some((c) => c.pk === who.pk && c.added);
+	const label = own ? t("contacts.chip_own") : have ? nameOnLink(who) : t("contacts.chip_add", { name: nameOnLink(who) });
+	return `<a class="uiChip friendChip" data-friend ${attrs}>${icon("person")}<span class="payChipLabel">${escapeHtml(label)}</span>${have ? "<span>✓</span>" : ""}</a>${escapeHtml(after)}`;
+}
+
+// A long message folds by length, and a link is 400 characters that draw as about 24: it is
+// measured as what is seen, and the fold never lands inside one.
+const LINKS = new RegExp(FRIEND_LINK_RE.source, "gi");
+const CHIP = "\u0001".repeat(24);
+export const drawnLength = (s) => s.replace(LINKS, CHIP).length;
+export function clipWhole(s, max) {
+	const links = s.match(LINKS);
+	if (!links) return clipForCollapse(s, max);
+	let i = 0;
+	return clipForCollapse(s.replace(LINKS, CHIP), max).replace(/\u0001+/g, (c) => (c.length % 24 ? "" : links.slice(i, (i += c.length / 24)).join("")));
+}
+
+// somebody was added or removed: the chips already on screen say so
+export function syncFriendChips() {
+	for (const a of document.querySelectorAll("a[data-friend]")) {
+		const html = friendChipHtml(a.getAttribute("href"));
+		if (a.outerHTML !== html) a.outerHTML = html;
+	}
+}
+
+// Asks first: it is a link anybody can post, and adding somebody tells them so.
+export async function openFriendLink(raw) {
+	const who = friendOf(raw);
+	if (!who) return;
+	// notes, a stream or a card lie over this page on a phone. There the question is asked
+	// where you are, and the chip itself shows the answer.
+	const over = !document.documentElement.classList.contains("desk") &&
+		[...document.querySelectorAll("#contactsGate ~ .gate.show")].some((g) => !/^dm(List)?Gate$/.test(g.id));
+	if (who.pk === identity.pk) return over ? app.openMention(who.pk) : openContacts({ link: true });
+	if (groups.contacts().some((c) => c.pk === who.pk && c.added)) return app.cards() ? app.openMention(who.pk) : app.openDm(who.pk);
+	const before = shown();
+	if (!over && !before) openContacts();
+	const yes = await askConfirm({ title: t("groups.add_confirm"), preview: `${nameOnLink(who)}\n${t("contacts.add_note")}`, ok: t("groups.add") });
+	if (!yes) {
+		if (!over && !before) closeContacts(); // back to the message
+		return;
+	}
+	const got = takeLink(raw);
+	if (over) return;
+	tell(got?.text, got?.bad);
+	renderContacts();
+	list.scrollTop = 0;
+}
+
 document.getElementById("contactsClose").addEventListener("click", closeContacts);
 share.addEventListener("click", () => showMine(mine.hidden));
 copy.addEventListener("click", () => copyMyLink(copy));
