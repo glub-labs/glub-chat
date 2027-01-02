@@ -27,12 +27,12 @@ export default {
 	},
 
 	contacts: {
-		find_ph: "이름, npub 또는 bitchat 링크",
+		find_ph: "이름, npub 또는 링크",
 		added: "bitchat에서 추가함",
 		added_you: "나를 추가함",
 		seen: "#{geo}, {ago}",
 		no_match: "그런 이름이 없습니다",
-		empty: "아직 아무도 없습니다. 프로필에서 팔로우하거나 위에 npub 또는 bitchat 링크를 붙여넣으세요.",
+		empty: "아직 아무도 없습니다. 프로필에서 팔로우하거나 위에 npub 또는 링크를 붙여넣으세요.",
 		more: "{count}명 더 있습니다. 검색해 보세요",
 		share: "[내 링크]",
 		share_hide: "[링크 숨기기]",

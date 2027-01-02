@@ -24,12 +24,12 @@ export default {
 	},
 
 	contacts: {
-		find_ph: "名字、npub 或 bitchat 链接",
+		find_ph: "名字、npub 或链接",
 		added: "通过 bitchat 添加",
 		added_you: "添加了你",
 		seen: "#{geo}，{ago}",
 		no_match: "没有叫这个名字的人",
-		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或 bitchat 链接。",
+		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或链接。",
 		more: "还有 {count} 人，搜索即可找到",
 		share: "[我的链接]",
 		share_hide: "[隐藏链接]",

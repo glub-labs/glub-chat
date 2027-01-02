@@ -29,12 +29,12 @@ export default {
 	},
 
 	contacts: {
-		find_ph: "اسم أو npub أو رابط bitchat",
+		find_ph: "اسم أو npub أو رابط",
 		added: "أُضيفوا عبر bitchat",
 		added_you: "أضافوك",
 		seen: "#{geo}، {ago}",
 		no_match: "لا أحد بهذا الاسم",
-		empty: "لا أحد هنا بعد. تابع شخصًا من ملفه، أو الصق npub أو رابط bitchat أعلاه.",
+		empty: "لا أحد هنا بعد. تابع شخصًا من ملفه، أو الصق npub أو رابط أعلاه.",
 		more: "{count} آخرون. ابحث للعثور عليهم",
 		share: "[رابطي]",
 		share_hide: "[إخفاء]",

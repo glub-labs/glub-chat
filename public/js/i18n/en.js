@@ -14,12 +14,12 @@ export default {
 	// and "live" mean nothing to somebody who has not already found the commands behind
 	// them, and a menu of six bare verbs is a quiz.
 	contacts: {
-		find_ph: "name, npub or bitchat link",
+		find_ph: "name, npub or link",
 		added: "added on bitchat",
 		added_you: "added you",
 		seen: "#{geo}, {ago}",
 		no_match: "nobody by that name",
-		empty: "nobody here yet. follow somebody from their profile, or paste their npub or bitchat link above.",
+		empty: "nobody here yet. follow somebody from their profile, or paste their npub or link above.",
 		more: "{count} more. search to find them",
 		share: "[MY LINK]",
 		share_hide: "[HIDE LINK]",
