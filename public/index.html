@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=202" />
+		<link rel="stylesheet" href="/css/style.css?v=203" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -846,8 +846,24 @@
 					<!-- One line, not two, and in the hint voice the menu rows use. It still has
 					     to be said - "guild" names nothing a reader can guess - but it is an
 					     explanation, not a headline. -->
-					<div class="guildIntro" data-i18n="guild.subtitle_1">a name and a password tune you to a private frequency. anyone with the same pair is in the same channel.</div>
+					<!-- Two kinds of private room, one list. People: everybody in it was added by
+					     somebody, and bitchat users can be too (features/groups.js). Password:
+					     anybody who knows the pair. -->
+					<div class="guildKinds" role="tablist">
+						<button id="guildKindPeople" type="button" role="tab" aria-selected="false" data-i18n="groups.kind_people">invite people</button>
+						<button id="guildKindPass" type="button" role="tab" aria-selected="true" data-i18n="groups.kind_pass">password room</button>
+					</div>
+					<div id="guildIntro" class="guildIntro" data-i18n="guild.subtitle_1">a name and a password tune you to a private frequency. anyone with the same pair is in the same channel.</div>
 
+					<form id="groupForm" autocomplete="off" hidden>
+						<div class="profileEditFieldWrap">
+						<input id="groupName" class="profileEditField" type="text" maxlength="40" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="group name" data-i18n-placeholder="groups.name_ph" />
+						</div>
+						<div class="guildActions">
+							<button type="submit" class="idBtn" data-i18n="groups.create">create</button>
+							<button id="groupContacts" type="button" class="idBtn" data-i18n="groups.contacts">bitchat contacts</button>
+						</div>
+					</form>
 					<form id="guildForm" autocomplete="off">
 						<!-- The same field and button as settings (the profile editor's text boxes,
 						     the identity buttons): one look for "type something here" and "do it"
@@ -895,6 +911,31 @@
 						without a password anyone who guesses the name can read this guild.
 					</div>
 					<div id="guildList" class="guildList usersList"></div>
+				</div>
+			</div>
+
+			<!-- one group: who is in it, who could be, and the way out. With no group, just the
+			     people it could be made of. -->
+			<div id="groupGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="groupTitle"></span>
+						<strong id="groupClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="groupBody" class="groupBody"></div>
+					<div id="groupPeople" class="groupPeople">
+						<div class="guildIntro" data-i18n="groups.link_hint">to add somebody, paste their bitchat link here, or send them yours.</div>
+						<div class="profileEditFieldWrap">
+						<input id="groupPaste" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="paste a bitchat link" data-i18n-placeholder="groups.link_ph" />
+						</div>
+						<div id="groupPasteState" class="groupPasteState" hidden></div>
+						<div class="guildActions">
+							<button id="groupLinkCopy" type="button" class="idBtn" data-i18n="groups.link_copy">copy my link</button>
+							<button id="groupLinkQr" type="button" class="idBtn" data-i18n="groups.link_qr">show my code</button>
+						</div>
+						<div id="groupQr" class="walletQr" hidden></div>
+					</div>
+					<button id="groupLeave" type="button" class="guildForget groupLeave" data-i18n="groups.leave" hidden>leave group</button>
 				</div>
 			</div>
 
@@ -1979,6 +2020,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=347"></script>
+		<script type="module" src="/js/app.js?v=348"></script>
 	</body>
 </html>

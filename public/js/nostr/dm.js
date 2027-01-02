@@ -29,9 +29,17 @@ import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers@2.1.1/chacha";
 // (relays known to accept kind 1059) - not the per-geohash relays. Mirror it.
 // Overridable via a `glub_dm_relays` localStorage JSON array, so someone running
 // their own gift-wrap relay (or a private group) can point DMs at it.
-const DEFAULT_DM_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub"];
+//
+// Two sets, because bitchat changed its own in late 2026: the first four are where
+// current versions send and listen, the rest are where everybody older does (they share
+// primal). Reading and writing both is what keeps one inbox.
+const BITCHAT_RELAYS = ["wss://relay.primal.net", "wss://relay.ditto.pub", "wss://nostr.bitcoiner.social", "wss://nostr.data.haus"];
+const OLDER_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://offchain.pub"];
+// where encrypted files go (nostr/sealedFile.js): only glub reads those, and a file is
+// many events, so they stay on the four they have always been on
+const DEFAULT_FILE_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub"];
 
-function resolveDmRelays() {
+function resolveDmRelays(defaults) {
 	try {
 		const override = JSON.parse(localStorage.getItem("glub_dm_relays") || "null");
 		if (Array.isArray(override) && override.length && override.every((u) => typeof u === "string" && /^wss?:\/\//.test(u))) {
@@ -40,10 +48,13 @@ function resolveDmRelays() {
 	} catch {
 		/* malformed override - fall back to the defaults */
 	}
-	return DEFAULT_DM_RELAYS;
+	return defaults;
 }
 
-export const DM_RELAYS = resolveDmRelays();
+export const DM_RELAYS = resolveDmRelays([...BITCHAT_RELAYS, ...OLDER_RELAYS]);
+export const FILE_RELAYS = resolveDmRelays(DEFAULT_FILE_RELAYS);
+// group packets: only current bitchat has groups, so they are confirmed where it listens
+export const GROUP_RELAYS = resolveDmRelays(BITCHAT_RELAYS);
 
 // TLV fields are single-byte-length, so content tops out at 255 utf-8 bytes.
 export const DM_MAX_CONTENT_BYTES = 255;
@@ -55,8 +66,12 @@ const MSG_TYPE_NOISE_ENCRYPTED = 0x11;
 const PAYLOAD_PRIVATE_MESSAGE = 0x01;
 const PAYLOAD_READ_RECEIPT = 0x02;
 const PAYLOAD_DELIVERED = 0x03;
+const PAYLOAD_GROUP_INVITE = 0x06;
+const PAYLOAD_GROUP_UPDATE = 0x07;
+const MSG_TYPE_GROUP = 0x25;
 const TLV_MESSAGE_ID = 0x00;
 const TLV_CONTENT = 0x01;
+const TLV_LONG_CONTENT = 0x02; // two-byte length: bitchat uses it for its contact messages
 const FLAG_HAS_RECIPIENT = 0x01;
 const FLAG_HAS_SIGNATURE = 0x02;
 const FLAG_IS_COMPRESSED = 0x04;
@@ -175,20 +190,29 @@ export function decryptGiftWrap(giftWrap, recipientSkBytes) {
 
 // --- BitchatPacket binary codec (BinaryProtocol.swift, v1) --------------------
 
+const LONG_MAX_BYTES = 1000;
+export function fitsLong(content) {
+	return utf8.encode(content).length <= LONG_MAX_BYTES && (/^\[FAVORITED\]:/.test(content) || /^https:\/\/bitchat\.free\/invite#\S+$/.test(content));
+}
+
 // [type byte][TLV messageID][TLV content]
 function encodePmPayload(messageID, content) {
 	const idBytes = utf8.encode(messageID);
 	const contentBytes = utf8.encode(content);
-	if (idBytes.length > 255 || contentBytes.length > 255) return null;
-	const out = new Uint8Array(1 + 2 + idBytes.length + 2 + contentBytes.length);
+	// older apps cannot read the long form, so it is only for what does not fit otherwise
+	// and is worth it: a bitchat contact message, or a pasted bitchat link
+	const long = contentBytes.length > DM_MAX_CONTENT_BYTES;
+	if (idBytes.length > 255 || (long && !fitsLong(content))) return null;
+	const out = new Uint8Array(1 + 2 + idBytes.length + (long ? 3 : 2) + contentBytes.length);
 	let o = 0;
 	out[o++] = PAYLOAD_PRIVATE_MESSAGE;
 	out[o++] = TLV_MESSAGE_ID;
 	out[o++] = idBytes.length;
 	out.set(idBytes, o);
 	o += idBytes.length;
-	out[o++] = TLV_CONTENT;
-	out[o++] = contentBytes.length;
+	out[o++] = long ? TLV_LONG_CONTENT : TLV_CONTENT;
+	if (long) out[o++] = contentBytes.length >> 8;
+	out[o++] = contentBytes.length & 0xff;
 	out.set(contentBytes, o);
 	return out;
 }
@@ -205,21 +229,27 @@ function encodeAckPayload(type, messageID) {
 // v1 header: ver(1) type(1) ttl(1) ts-ms(8 BE) flags(1) len(2 BE), then
 // sender(8) [recipient(8)] payload [sig(64)], PKCS#7-padded to a block size.
 // We never compress on send (the flag is optional; native decodes either way).
-function encodePacket(payload, senderPeerId8) {
-	const header = 14 + 8;
+// `recipient`: 8 bytes, as native puts on everything between two known people.
+function encodePacket(payload, senderPeerId8, { type = MSG_TYPE_NOISE_ENCRYPTED, recipient = null } = {}) {
+	if (payload.length > 0xffff) return null;
+	const header = 14 + 8 + (recipient ? 8 : 0);
 	const raw = new Uint8Array(header + payload.length);
 	const dv = new DataView(raw.buffer);
 	let o = 0;
 	raw[o++] = 1; // version
-	raw[o++] = MSG_TYPE_NOISE_ENCRYPTED;
+	raw[o++] = type;
 	raw[o++] = PACKET_TTL;
 	dv.setBigUint64(o, BigInt(Date.now()));
 	o += 8;
-	raw[o++] = 0; // flags: no recipient, no signature, no compression
+	raw[o++] = recipient ? FLAG_HAS_RECIPIENT : 0; // no signature, no compression
 	dv.setUint16(o, payload.length);
 	o += 2;
 	raw.set(senderPeerId8, o);
 	o += 8;
+	if (recipient) {
+		raw.set(recipient, o);
+		o += 8;
+	}
 	raw.set(payload, o);
 	return pkcs7Pad(raw);
 }
@@ -304,12 +334,16 @@ function decodeTlvPm(data) {
 	let content = null;
 	while (o + 2 <= data.length) {
 		const type = data[o++];
-		const len = data[o++];
+		let len = data[o++];
+		if (type === TLV_LONG_CONTENT) {
+			if (o >= data.length) return null;
+			len = (len << 8) | data[o++];
+		}
 		if (o + len > data.length) return null;
 		const value = data.slice(o, o + len);
 		o += len;
 		if (type === TLV_MESSAGE_ID) messageID = utf8d.decode(value);
-		else if (type === TLV_CONTENT) content = utf8d.decode(value);
+		else if (type === TLV_CONTENT || type === TLV_LONG_CONTENT) content = utf8d.decode(value);
 		else return null; // unknown TLV type - native rejects too
 	}
 	if (messageID == null || content == null) return null;
@@ -325,7 +359,16 @@ export function encodeDmContent(kind, messageID, content, senderPubHex) {
 	return "bitchat1:" + b64urlEncode(encodePacket(payload, senderPeerId8));
 }
 
-// -> { kind: "pm"|"delivered"|"read", messageID, content? } or null
+// a group packet (see nostr/bcGroups.js): an invitation, an update, or a message
+export function encodeGroupContent(kind, payload, senderPeerIdHex, recipientPubHex) {
+	const isMessage = kind === MSG_TYPE_GROUP;
+	const body = isMessage ? payload : Uint8Array.from([kind, ...payload]);
+	const packet = encodePacket(body, hexToBytes(senderPeerIdHex), { type: isMessage ? MSG_TYPE_GROUP : MSG_TYPE_NOISE_ENCRYPTED, recipient: hexToBytes(recipientPubHex.slice(0, 16)) });
+	return packet && "bitchat1:" + b64urlEncode(packet);
+}
+
+// -> { kind: "pm"|"delivered"|"read", messageID, content? }, { kind: "group", type,
+// payload }, or null
 export async function decodeDmContent(content) {
 	if (!content.startsWith("bitchat1:")) return null;
 	let packet;
@@ -334,9 +377,11 @@ export async function decodeDmContent(content) {
 	} catch {
 		return null;
 	}
+	if (packet?.type === MSG_TYPE_GROUP) return { kind: "group", type: MSG_TYPE_GROUP, payload: packet.payload };
 	if (!packet || packet.type !== MSG_TYPE_NOISE_ENCRYPTED || !packet.payload.length) return null;
 	const payloadType = packet.payload[0];
 	const body = packet.payload.slice(1);
+	if (payloadType === PAYLOAD_GROUP_INVITE || payloadType === PAYLOAD_GROUP_UPDATE) return { kind: "group", type: payloadType, payload: body };
 	if (payloadType === PAYLOAD_PRIVATE_MESSAGE) {
 		const pm = decodeTlvPm(body);
 		return pm ? { kind: "pm", messageID: pm.messageID, content: pm.content } : null;
@@ -352,7 +397,7 @@ export async function decodeDmContent(content) {
 // A small always-on socket set to the DM relays, independent of the geo pool
 // and of assist mode: DMs are end-to-end encrypted with the local key, so they
 // always ride direct client sockets (the api never sees them, encrypted or not).
-export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }) {
+export function createDmClient({ getIdentity, onMessage, onAck, onGroup, onStatusChange }) {
 	const sockets = new Map(); // url -> WebSocket
 	const seenWraps = new Set(); // gift wrap event ids
 	const seenMessageIDs = new Set(); // pm message ids (dedup across relays)
@@ -404,7 +449,7 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 			kinds: [GIFT_WRAP_KIND],
 			"#p": [getIdentity().pk],
 			since: Math.floor(Date.now() / 1000) - SUB_LOOKBACK_SECS,
-			limit: 100,
+			limit: 500, // a talkative group is one wrap per message
 		};
 	}
 
@@ -474,7 +519,7 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 	// the socket's phase may flip while a wrap waits in the queue.
 	const UNWRAP_PER_TICK = 8;
 	const UNWRAP_TICK_MS = 200; // 40/s sustained - a few % of cpu, worst case
-	const UNWRAP_QUEUE_MAX = 300;
+	const UNWRAP_QUEUE_MAX = 1000;
 	const unwrapQueue = [];
 	let unwrapTimer = null;
 
@@ -522,9 +567,15 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 			dlog("x decrypt failed", ev.id.slice(0, 10), e && e.message);
 			return; // not for this key / corrupt - usually just noise, drop
 		}
-		if (opened.senderPubkey === pk) return; // our own reflected wrap
-
 		const dm = await decodeDmContent(opened.content);
+		if (dm?.kind === "group") {
+			// Our own count too: that is how a group reaches our other devices. Never from
+			// a sender who is only claimed - a group is decided on who sent what.
+			stats.surfaced += 1;
+			if (opened.authenticated) onGroup?.({ type: dm.type, payload: dm.payload, senderPubkey: opened.senderPubkey, historical });
+			return;
+		}
+		if (opened.senderPubkey === pk) return; // our own reflected wrap
 		if (!dm) {
 			stats.decodeFailed += 1;
 			dlog("x decode failed; content head:", (opened.content || "").slice(0, 48));
@@ -627,6 +678,15 @@ export function createDmClient({ getIdentity, onMessage, onAck, onStatusChange }
 			const sent = publish(wrap);
 			onWrap?.(wrap, sent);
 			return sent > 0 || queue ? messageID : null;
+		},
+		// one group packet to one person; the wrap is handed back to be kept until confirmed
+		sendGroup(kind, payload, senderPeerIdHex, recipientPubHex, onWrap) {
+			const { sk, pk } = getIdentity();
+			const embedded = encodeGroupContent(kind, payload, senderPeerIdHex, recipientPubHex);
+			if (!embedded) return;
+			const wrap = createGiftWrap(embedded, recipientPubHex, sk, pk);
+			remember(seenWraps, wrap.id);
+			onWrap?.(wrap, publish(wrap));
 		},
 		// tell the sender we've read their message (native shows this as a read
 		// receipt); best-effort, mirrors what native does when a thread is viewed

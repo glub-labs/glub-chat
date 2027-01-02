@@ -10589,6 +10589,101 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	white-space: nowrap;
 }
 
+/* the two kinds of room, over whichever form is up */
+.guildKinds {
+	display: flex;
+	gap: 18px;
+}
+.guildKinds button {
+	border: 0;
+	border-bottom: 1px solid transparent;
+	background: transparent;
+	color: var(--muted);
+	font: inherit;
+	font-size: calc(13px * var(--font-scale, 1));
+	padding: 2px 0 4px;
+	cursor: pointer;
+}
+.guildKinds button[aria-selected="true"] {
+	color: var(--fg);
+	border-bottom-color: var(--accent);
+}
+#groupForm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+#groupForm[hidden],
+#guildForm[hidden],
+.groupPeople[hidden],
+.groupLeave[hidden],
+.groupPasteState[hidden] {
+	display: none;
+}
+.guildIntro.groupNone,
+.groupPeople .guildIntro {
+	margin: 0;
+}
+
+/* one group, or your contacts */
+.groupBody,
+.groupPeople {
+	display: flex;
+	flex-direction: column;
+}
+.groupPeople {
+	gap: 8px;
+	border-top: 1px solid var(--edge);
+	padding-top: 10px;
+}
+.groupHead {
+	color: var(--muted);
+	font-size: calc(12px * var(--font-scale, 1));
+	padding: 10px 0 2px;
+}
+.groupHead:first-child {
+	padding-top: 0;
+}
+.groupRow {
+	display: flex;
+	align-items: baseline;
+	padding: 5px 0;
+	font-size: calc(14px * var(--font-scale, 1));
+}
+.groupWho {
+	color: var(--fg);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.groupTag {
+	flex: 1 1 auto;
+	margin-inline-start: 8px;
+	color: var(--muted);
+	font-size: calc(11px * var(--font-scale, 1));
+}
+.groupPasteState {
+	color: var(--accent);
+	font-size: calc(12px * var(--font-scale, 1));
+}
+.groupPasteState[data-bad="1"] {
+	color: var(--danger);
+}
+.guildForget.groupLeave {
+	align-self: flex-start;
+	margin-inline-start: -4px; /* its padding, so the word lines up with the rest */
+}
+/* three keys and two signatures: a dense code, so it gets the room to be scanned */
+#groupQr {
+	width: min(300px, 82vw);
+}
+.groupName {
+	color: var(--accent);
+}
+.groupInvite {
+	cursor: default;
+}
+
 /* the frequency's first 8 chars - two guilds can share a name, and this is the
    only thing that tells them apart. */
 .guildFreq {

@@ -61,7 +61,9 @@ import {
 	FOUND_KIND,
 	LOG_KIND,
 } from "./nostr/geocache.js";
-import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS } from "./nostr/dm.js";
+import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_RELAYS, fitsLong } from "./nostr/dm.js";
+import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
+import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowsHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
@@ -1870,6 +1872,9 @@ function linkifyPlain(safe, cardFor) {
 		const raw = unescapeHtml(url);
 		const card = cardFor ? cardFor(raw) : "";
 		if (card) return card;
+		// a bitchat contact link is 400 characters of keys: shown short, and a tap adds the
+		// person here instead of going to bitchat's site (see the click handler below)
+		if (FRIEND_LINK_RE.test(raw)) return `<a class="inlineLink" data-friend href="${url}" target="_blank" rel="noopener noreferrer">bitchat.free/invite</a>`;
 		return `<a class="inlineLink" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
 	});
 	// "#9q5" or "#bitcoin": a channel's name (a geohash or a named channel, up to 12
@@ -4779,7 +4784,7 @@ function releaseFile(entry) {
 const sealedFiles = new Map(); // ref text -> { ref, state: "loading" | "gone" | "ready", kind, url, size }, oldest first
 const sealedQueue = [];
 let sealedBusy = 0;
-const fileRelays = () => DM_RELAYS.filter((u) => !isRelayBlocked(u));
+const fileRelays = () => FILE_RELAYS.filter((u) => !isRelayBlocked(u));
 
 function sealedHtml(ref, id, pubkey) {
 	const f = sealedFiles.get(ref.text);
@@ -4961,7 +4966,9 @@ function renderTopbar() {
 		// either in or not, and a socket tally next to a room name is one more number to
 		// parse for something you can't act on from inside. The global view still carries
 		// the readout, which is where it means something.
-		statusEl.innerHTML = `<strong>${escapeHtml(t("topbar.exit"))}</strong>`;
+		// a group's members are a list you can open, so it gets the count a channel has
+		const members = focusedGuild.group && groups.get(focusedGuild.group)?.members.length;
+		statusEl.innerHTML = (members ? `<span class="tapUsers">${escapeHtml(t("topbar.users", { count: members }))}</span>\u00a0` : "") + `<strong>${escapeHtml(t("topbar.exit"))}</strong>`;
 		statusEl.classList.add("tapExit");
 		return;
 	}
@@ -8450,6 +8457,7 @@ function guildDeleteMessage(entryId) {
 // payload is sealed rather than broadcast in the clear, and nothing is mined: PoW
 // is a spam bar for open channels, and a guild is gated by its password instead.
 function guildSend(content) {
+	if (focusedGuild?.group) return groupSend(content);
 	if (!focusedGuild || !guildClient) return;
 	if (NSEC_RE.test(content)) {
 		appendSystem(t("system.nsec_blocked"));
@@ -8480,6 +8488,84 @@ function guildSend(content) {
 	jumpToBottom();
 }
 
+// --- bitchat-compatible groups, in the guild's place on screen ------------------------
+// (features/groups.js). A group is tuned to exactly as a guild is - `focusedGuild` with a
+// `group` id on it - so everything that draws, translates or saves a guild's messages
+// draws these. What differs is where they come from: a group's talk is kept on this
+// device and arrives with the DMs, whether or not it is on screen.
+const groupRoom = (g) => ({ name: g.name, freq: `bc:${g.gid}`, group: g.gid });
+const showingGroup = (gid) => !!focusedGuild && focusedGuild.group === gid;
+
+function focusGroup(g) {
+	closeDm(); // which steps back to the list, so the list goes second
+	closeDmList();
+	focusGuild(groupRoom(g));
+}
+
+function drawGroupMessage(g, msg) {
+	const wire = parseWireReaction(msg.body);
+	const createdAt = Math.floor(msg.ts / 1000);
+	const scope = `bc:${g.gid}`;
+	if (wire) {
+		applyWireReactionIn(scope, g.msgs.map((m) => m.id), wire, { id: msg.id, pubkey: msg.pk, created_at: createdAt });
+		return;
+	}
+	if (!entries.some((e) => e.id === msg.id)) seen.delete(msg.id); // scrolled out of the buffer: it may come back
+	const x = msg.x || {};
+	rememberName(msg.pk, msg.nick);
+	renderGuildMessage({ id: msg.id, pubkey: msg.pk, createdAt, freq: scope, payload: { n: msg.nick, m: msg.body, t: msg.ts, r: x.r, f: x.f, l: x.l } });
+	claimWireReactions({ geo: scope, id: msg.id });
+}
+
+function groupSend(content) {
+	if (NSEC_RE.test(content)) {
+		appendSystem(t("system.nsec_blocked"));
+		return false;
+	}
+	const rich = hasFormat(content) ? content : undefined;
+	const fmt = getFormatTemplate();
+	const flair = outgoingFlair();
+	const extra = rich || fmt || flair ? { r: rich, f: fmt || undefined, l: flair || undefined } : null;
+	const msg = groups.say(focusedGuild.group, rich ? stripFormat(content) : content, extra);
+	if (!msg) {
+		appendSystem(t("groups.send_failed"));
+		return false;
+	}
+	if (!dmClient.connectedCount) appendSystem(t("system.queued_offline"));
+	jumpToBottom();
+	return msg;
+}
+
+wireGroups({
+	isBlocked,
+	say: (text) => appendSystem(text, SYSTEM_TTL_LONG_MS),
+	focusGroup,
+	leftGroup: (gid) => showingGroup(gid) && leaveGuild(),
+	sendGroupPacket: (kind, payload, to, peerId) =>
+		dmClient.sendGroup(kind, payload, peerId, to, (wrap, sent) => outbox.enqueue(wrap, GROUP_RELAYS, { sentNow: sent > 0, ttlMs: 24 * 3600 * 1000 })),
+	sendContact(pk, text) {
+		dmClient.sendDm(text, pk, { queue: true, onWrap: (wrap, sent) => outbox.enqueue(wrap, DM_RELAYS, { sentNow: sent > 0 }) });
+	},
+	onGroupsChanged: () => {
+		updateDmPill();
+		if (dmListGate.classList.contains("show")) renderDmList();
+		if (guildGate.classList.contains("show")) renderGuildList();
+		if (focusedGuild?.group) renderTopbar();
+	},
+	onGroupInvite(i) {
+		// somebody who has your link is not a stranger: theirs is always announced, and counts
+		if (groups.isContact(i.pk) || allowRequestNotify()) appendSystem(t("groups.invited", { who: `${clipText(i.by, 24)}#${i.pk.slice(-4)}`, name: clipText(i.name, 24) }), SYSTEM_TTL_LONG_MS);
+	},
+	onGroupMessage(g, msg) {
+		const mine = msg.pk === identity.pk;
+		if (showingGroup(g.gid)) return drawGroupMessage(g, msg);
+		if (mine || parseWireReaction(msg.body) || Date.now() - msg.ts > PING_MAX_AGE_SEC * 1000) return;
+		themeEvent("message", { mine: false, dm: true });
+		if (allowDmNotify()) appendSystem(t("groups.new_message", { name: clipText(g.name, 24) }), SYSTEM_TTL_LONG_MS);
+	},
+	onRoomKind: () => syncGuildWarn(),
+});
+
 // tune in. Leaves any focused geohash channel first - the two are mutually
 // exclusive, and dropping focusedGeo is also what silences presence announcements
 // (broadcastPresence early-returns without one), so tuning in never leaks that
@@ -8497,7 +8583,12 @@ function focusGuild(g) {
 	closeGuildGate();
 	closeNameGate(); // the gate you most likely came in through
 	suggest.hide();
-	ensureGuildClient().open(g);
+	guildClient?.close();
+	if (g.group) {
+		guildHistoryDone = true; // all of it is here already
+		groups.open(g.group);
+		for (const msg of [...(groups.get(g.group)?.msgs || [])]) drawGroupMessage(groups.get(g.group), msg);
+	} else ensureGuildClient().open(g);
 	updatePlaceholder();
 	updateFocusedUserCount();
 	updateNotesButton();
@@ -8510,6 +8601,7 @@ function focusGuild(g) {
 function leaveGuild() {
 	if (!focusedGuild) return;
 	dropRoomComposerMode();
+	groups.open("");
 	setFocusedGuild(null);
 	resetGuildHistory();
 	guildClient?.close();
@@ -8693,11 +8785,16 @@ function guildPassLabel(g) {
 }
 
 function renderGuildList() {
+	const rooms = groupRowsHtml();
+	if (!joinedGuilds.length && rooms) {
+		guildListEl.innerHTML = rooms;
+		return;
+	}
 	if (!joinedGuilds.length) {
 		guildListEl.innerHTML = `<div class="notesStatus">${escapeHtml(t("guild.none"))}</div>`;
 		return;
 	}
-	guildListEl.innerHTML = joinedGuilds
+	guildListEl.innerHTML = rooms + joinedGuilds
 		.map((g) => {
 			// Three states, genuinely different, and only one of them has anything to
 			// copy: a password, a guild that deliberately has none (which this app
@@ -8748,6 +8845,7 @@ function openGuildGate({ name = "" } = {}) {
 	guildWarn.hidden = true;
 	revealedGuilds.clear(); // every open starts with the passwords down
 	renderGuildList();
+	showRoomKind(name ? "pass" : undefined);
 	guildGate.classList.add("show");
 	setTimeout(() => (name ? guildPassInput : guildNameInput).focus(), 0);
 }
@@ -11024,6 +11122,7 @@ const dmClient = createDmClient({
 	getIdentity: () => identity,
 	onMessage: onDmMessage,
 	onAck: onDmAck,
+	onGroup: ({ type, payload, senderPubkey }) => groups.receive(type, payload, senderPubkey),
 	onStatusChange: () => {},
 });
 // console helper for interop debugging: call glubDmStats() to see how many gift
@@ -11184,7 +11283,7 @@ function dismissConversations(convs) {
 // requestUnread() is still the whole truth for the requests bar, which is a list
 // you go and look at rather than something that comes and finds you.
 function totalUnread() {
-	let n = 0;
+	let n = groups.unread() + groups.invites().filter((i) => groups.isContact(i.pk)).length;
 	for (const conv of conversations.values()) {
 		if (isHiddenConv(conv)) continue;
 		n += isRequest(conv) ? Math.min(conv.unread, conv.announced || 0) : conv.unread;
@@ -11560,6 +11659,14 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical, 
 	// gesture rather than an action. Dropped before the conversation is even touched,
 	// so a blocked sender cannot grow a thread you are not reading.
 	if (isBlocked(senderPubkey)) return;
+	// bitchat telling us somebody used our link, or favorited us: its own paperwork, which
+	// bitchat never draws either. Worth a word when it is somebody new and recent.
+	if (isFavoriteNotice(content)) {
+		const who = displayNameForPubkey(senderPubkey);
+		const added = takeFavorite(content, senderPubkey, who === "anon" ? "" : who);
+		if (added && !historical && allowRequestNotify()) appendSystem(t("groups.favorited", { who: `${clipText(who, 24)}#${senderPubkey.slice(-4)}` }), SYSTEM_TTL_LONG_MS);
+		return;
+	}
 	// bitchat 2.0 reacts inside a DM the way it does in a channel: a message reading
 	// "[react:<id8>:<emoji>]". A reaction, never a bubble.
 	const wire = parseWireReaction(content);
@@ -11935,12 +12042,15 @@ function openActionPopup(pubkey, entry, section = "") {
 	// kind - the message is sitting on relays to be deleted, where public chat is
 	// ephemeral and already gone. Self-only because a withdrawal is signed: a kind 5
 	// naming someone else's event is one every honest client, and every relay, ignores.
-	actionDelete.hidden = !(inGuild && isSelf && actionContext.entryId);
+	// Nor in a group: there is no such thing in bitchat, and a button that only works on
+	// your own screen would be a lie.
+	const inGroup = inGuild && entry.guild.startsWith("bc:");
+	actionDelete.hidden = !(inGuild && !inGroup && isSelf && actionContext.entryId);
 	// Your own chat messages only, and that is not merely a ui courtesy - a reader
 	// refuses an edit that is not signed by the message's author (see applyEdit), so
 	// offering the button on somebody else's row would offer an action that every
 	// client on the network, including this one, throws away.
-	actionEdit.hidden = !(isSelf && actionContext.entryId && entry && !entry.system && !entry.sealed);
+	actionEdit.hidden = !(isSelf && actionContext.entryId && entry && !entry.system && !entry.sealed && !inGroup);
 	// Offered for any message with something in it - yours or anyone else's. A
 	// message carrying pictures saves the pictures (just their urls, so there's
 	// nothing to own); one that's only text saves the text.
@@ -12560,6 +12670,7 @@ function sendSide(type, data, to = null) {
 			return sendDmText(target.dm, encodeSide(type, data), { side: true, outboxTag: sideTagFor(type, data) });
 		}
 		if (target.guild) {
+			if (focusedGuild?.group) return false; // bitchat would print it as a line of text
 			if (!focusedGuild || focusedGuild.freq !== target.guild || !guildClient) return false;
 			// `s` marks the payload as side channel rather than speech. `t` is kept
 			// because the guild ordering logic reads it on every payload.
@@ -12780,13 +12891,16 @@ function claimWireReactions(entry) {
 // when it would actually change what we show - and if the toggle it undoes never
 // reached us (a reaction restored from the local cache, say), the parity is nudged so
 // our own view still lands where the tap meant.
-function sendWireReaction(messageId, emoji, on, geo, dm = "") {
-	if (!messageId || (!geo && !dm)) return false;
+function sendWireReaction(messageId, emoji, on, geo, dm = "", group = "") {
+	if (!messageId || (!geo && !dm && !group)) return false;
 	const pk = String(identity.pk).toLowerCase();
 	const key = `${messageId}|${emoji}|${pk}`;
 	const payload = `[react:${messageId.slice(0, 8)}:${emoji}]`;
 	let sent;
-	if (dm) {
+	if (group) {
+		if (!groups.say(group, payload)) return false; // counted as it is drawn, like anybody's
+		sent = Promise.resolve();
+	} else if (dm) {
 		// a DM has no echo to count, so ours is counted here, as the message it is
 		const id = sendDmText(dm, payload, { reaction: true, outboxTag: reactTag(messageId, emoji), toggle: true });
 		if (!id) return false;
@@ -12823,10 +12937,12 @@ function sendReaction(messageId, emoji, on, to = null, at = 0) {
 	// a hello. A no-op for anybody who is not a request.
 	if (on && to && to.dm) acceptDmRequest(to.dm);
 	// a geohash channel or a DM is a room bitchat is in too: react the way it does
-	const wireable = to && !to.guild && !to.live && ((to.geo && !isNamedChannel(to.geo)) || to.dm);
+	const group = to?.guild?.startsWith("bc:") ? to.guild.slice(3) : "";
+	if (group && graphemes(emoji).length > 4) return false;
+	const wireable = group || (to && !to.guild && !to.live && ((to.geo && !isNamedChannel(to.geo)) || to.dm));
 	if (wireable && graphemes(emoji).length <= 4) {
 		if (reactions.mine(messageId, emoji, identity.pk) === !!on) return true; // already so
-		return sendWireReaction(messageId, emoji, on, to.dm ? "" : to.geo, to.dm || "");
+		return sendWireReaction(messageId, emoji, on, to.dm || group ? "" : to.geo, to.dm || "", group);
 	}
 	const ts = at || Date.now();
 	const ok = sendSide(REACTION_TYPE, { e: messageId, k: emoji, on: !!on, ts }, to);
@@ -13810,7 +13926,7 @@ function closeDm() {
 // it wrote to is the one on screen, and never touches the composer's input.
 function sendDmText(pubkey, text, { side = false, reaction = false, outboxTag = "", toggle = false } = {}) {
 	if (!pubkey || !text) return false;
-	if (new TextEncoder().encode(text).length > DM_MAX_CONTENT_BYTES) {
+	if (new TextEncoder().encode(text).length > DM_MAX_CONTENT_BYTES && !fitsLong(text)) {
 		if (!side) appendSystem(t("dm.too_long", { max: DM_MAX_CONTENT_BYTES }));
 		return false;
 	}
@@ -13887,7 +14003,9 @@ function renderDmList() {
 	const known = convos.filter((c) => !isRequest(c));
 	const requests = convos.filter(isRequest);
 
-	let html = known.map(dmRowHtml).join("");
+	// groups sit among the people, by when somebody last spoke
+	const rows = [...known.map((c) => ({ ts: lastTs(c), html: dmRowHtml(c) })), ...groupInboxRows(formatAgo)].sort((a, b) => b.ts - a.ts);
+	let html = groupInvitesHtml() + rows.map((r) => r.html).join("");
 	if (requests.length) {
 		// One row for all of them, however many there are. Eleven strangers become a
 		// line rather than a screen, and the count is the honest thing to show: it
@@ -14068,6 +14186,7 @@ function panic() {
 	stopKeeping(); // nothing kept for the next visit may be written back
 	const anon = randomAnonName();
 	wipeGeoNotes(); // the posts and pictures the map kept
+	groups.wipe();
 	outbox.wipe(); // first: nothing queued may be sent, or written back, after this
 	walletModLoaded?.wipeWallet(); // ...and the wallet: gone, and a claim in flight cannot save it back
 	try {
@@ -15199,6 +15318,7 @@ dmList.addEventListener("click", (e) => {
 		deleteConversation(del.getAttribute("data-dm-del"));
 		return;
 	}
+	if (groupRowTap(e)) return;
 	if (e.target.closest("[data-dm-clear]")) {
 		clearRequests();
 		return;
@@ -15319,6 +15439,7 @@ statusEl.addEventListener("click", (e) => {
 	// Only this gesture. leaveGuild() is also called when a guild is forgotten, and
 	// that one should not reopen a list the guild has just been removed from.
 	if (focusedGuild) {
+		if (focusedGuild.group && e.target.closest(".tapUsers")) return openGroupGate(focusedGuild.group);
 		leaveGuild();
 		openGuildGate();
 		return;
@@ -15866,12 +15987,12 @@ if (!MAP_ONLY) {
 		monitor: { gate: monitor.el, open: monitor.open, close: monitor.close },
 		// everything that is a page. What is left (the message popup, confirmations, the
 		// reaction picker) asks one question and still opens over the whole window.
-		panes: [nameGate, settingsGate, guildGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
+		panes: [nameGate, settingsGate, guildGate, groupGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
 		tasks: [
 			mapTask,
 			feedTask,
 			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread, low: true }),
-			deskTask("guilds", [guildGate], closeGuildGate),
+			deskTask("guilds", [guildGate, groupGate], () => (closeGroupGate(), closeGuildGate())),
 			deskTask("live", [liveGate], closeLive, { low: true }),
 			deskTask("wallet", [walletGate], closeWallet),
 			deskTask("settings", [settingsGate], closeSettings),
@@ -15963,7 +16084,7 @@ guildClose.addEventListener("click", closeGuildGate);
 // a password field with nothing in it is the one case worth warning about, so the
 // notice appears as soon as there's a name but no secret.
 const syncGuildWarn = () => {
-	guildWarn.hidden = !guildNameInput.value.trim() || !!guildPassInput.value;
+	guildWarn.hidden = guildForm.hidden || !guildNameInput.value.trim() || !!guildPassInput.value;
 };
 guildNameInput.addEventListener("input", syncGuildWarn);
 guildPassInput.addEventListener("input", syncGuildWarn);
@@ -15977,6 +16098,7 @@ guildAdd.addEventListener("click", () => {
 	joinGuild(guildNameInput.value, guildPassInput.value, { enter: false });
 });
 guildListEl.addEventListener("click", (e) => {
+	if (groupRowTap(e)) return;
 	const forget = e.target.closest("[data-guild-forget]");
 	if (forget) {
 		confirmForgetGuild(forget.dataset.guildForget);
@@ -17794,7 +17916,7 @@ async function resyncAfterWake() {
 		dmClient.resubscribe();
 		// A guild's messages are deduped by id on the way in (renderGuildMessage),
 		// so re-opening replays its window without doubling anything on screen.
-		if (focusedGuild && guildClient) guildClient.open(focusedGuild);
+		if (focusedGuild && !focusedGuild.group && guildClient) guildClient.open(focusedGuild);
 	} finally {
 		resyncing = false;
 	}
@@ -18398,7 +18520,8 @@ function dmHasTheFloor() {
 // upload exactly as well as one on assist. The gate outlived the reason for it.
 function syncMediaBtn() {
 	const dm = inDmThread();
-	mediaBtn.hidden = (dm && !desk?.on) || !(focusedGeo || focusedGuild);
+	// (a bitchat-compatible group carries words and reactions, as bitchat's own do)
+	mediaBtn.hidden = (dm && !desk?.on) || !(focusedGeo || (focusedGuild && !focusedGuild.group));
 	dmMediaBtn.hidden = !dm;
 	// don't leave the "+" menu orphaned when the button it belongs to goes away
 	if (mediaBtn.hidden && dmMediaBtn.hidden) toggleMediaMenu(false);
@@ -20132,6 +20255,7 @@ function applyIdentity(next) {
 	setIdentity(next);
 	ownSuffix = identity.pk.slice(-4);
 	renderTopbar();
+	if (focusedGuild?.group) leaveGuild(); // groups belong to the key that was in them
 	dmClient.resubscribe(); // our pubkey changed - re-REQ gift wraps under the new key
 
 	// The added-users list belongs to the KEY, so a new key gets that key's list -
@@ -22260,7 +22384,22 @@ setInterval(() => {
 // trip per chat row is not a thing to do on a phone. Also on the way out, so a short
 // visit still records what it saw.
 setInterval(() => flushClaims(), 60_000);
-addEventListener("pagehide", () => flushClaims());
+addEventListener("pagehide", () => {
+	flushClaims();
+	groups.flush();
+});
+// Asks first: it is a link anybody can post, and adding somebody tells them so.
+document.addEventListener("click", async (e) => {
+	const a = e.target.closest?.("a[data-friend]");
+	const who = a && parseFriendLink(a.href);
+	if (!who) return;
+	e.preventDefault();
+	e.stopPropagation();
+	if (who.pk === identity.pk) return appendSystem(t("groups.link_own"));
+	const label = `${clipText(who.name || "anon", 24)}#${who.pk.slice(-4)}`;
+	const yes = await askConfirm({ title: t("groups.add_confirm"), preview: label, ok: t("groups.add") });
+	if (yes) appendSystem(useFriendLink(a.href) ? t("groups.link_added", { name: label }) : t("groups.link_bad"));
+}, true);
 // THE BOT ROSTER, on the same footing as the registry above and for the same reason -
 // it answers the impersonation question for the one account the registry cannot cover,
 // because that account rotates its key by design.
