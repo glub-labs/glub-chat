@@ -200,7 +200,7 @@ function encodePmPayload(messageID, content) {
 	const idBytes = utf8.encode(messageID);
 	const contentBytes = utf8.encode(content);
 	// older apps cannot read the long form, so it is only for what does not fit otherwise
-	// and is worth it: a photo, a bitchat contact message, or a pasted bitchat link
+	// and is worth it: a photo, a bitchat contact message, or a pasted contact link
 	const long = contentBytes.length > DM_MAX_CONTENT_BYTES;
 	if (idBytes.length > 255 || (long && !fitsLong(content))) return null;
 	const out = new Uint8Array(1 + 2 + idBytes.length + (long ? 3 : 2) + contentBytes.length);

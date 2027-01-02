@@ -3,7 +3,7 @@
 // now come first in each.
 //
 // One field does everything that gets somebody onto it: type and it searches, paste an
-// npub and there they are, paste a bitchat link and they are added.
+// npub and there they are, paste a contact link and they are added.
 
 import { identity } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
@@ -112,7 +112,7 @@ function tell(text = "", bad = false) {
 	state.dataset.bad = bad ? "1" : "0";
 }
 
-// A bitchat link, wherever it was pasted: -> { text, bad } to say, or null for anything else
+// A contact link (bitchat's invite link), wherever it was pasted: -> { text, bad } to say, or null for anything else
 export function takeLink(raw) {
 	if (!/bitchat/i.test(raw)) return null;
 	const got = useFriendLink(raw);

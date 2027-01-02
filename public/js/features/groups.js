@@ -133,7 +133,7 @@ paste.addEventListener("input", () => {
 	tell(t("groups.link_added", { name: clipText(got.name, 24) }));
 });
 
-// your own bitchat link, from here or the contacts page
+// your own contact link, from here or the contacts page
 export async function copyMyLink(btn) {
 	let ok = true;
 	try {
