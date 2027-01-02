@@ -36,7 +36,7 @@ export default {
 		no_match: "그런 이름이 없습니다",
 		empty: "아직 아무도 없습니다. 프로필에서 팔로우하거나 위에 npub 또는 링크를 붙여넣으세요.",
 		more: "{count}명 더 있습니다. 검색해 보세요",
-		share: "[내 링크]",
+		share: "[링크 보기]",
 		share_hide: "[링크 숨기기]",
 		share_hint: "내 bitchat 링크입니다. 이 링크를 연 사람은 나에게 메시지를 보내고 그룹에 추가할 수 있습니다.",
 		unreachable: "릴레이에 연결하지 못해 일부가 빠졌을 수 있습니다",

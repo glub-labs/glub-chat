@@ -23,7 +23,7 @@ export default {
 		no_match: "nobody by that name",
 		empty: "nobody here yet. follow somebody from their profile, or paste their npub or link above.",
 		more: "{count} more. search to find them",
-		share: "[MY LINK]",
+		share: "[SHOW LINK]",
 		share_hide: "[HIDE LINK]",
 		share_hint: "your bitchat link. whoever opens it can message you and add you to groups.",
 		unreachable: "couldn't reach the relays, so some people may be missing",

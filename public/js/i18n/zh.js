@@ -33,7 +33,7 @@ export default {
 		no_match: "没有叫这个名字的人",
 		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或链接。",
 		more: "还有 {count} 人，搜索即可找到",
-		share: "[我的链接]",
+		share: "[显示链接]",
 		share_hide: "[隐藏链接]",
 		share_hint: "你的 bitchat 链接。打开它的人可以给你发消息，并把你加入群组。",
 		unreachable: "无法连接中继，可能缺少部分联系人",
