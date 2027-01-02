@@ -1,4 +1,4 @@
-// Photos and voice notes in DMs and guilds: no upload host, the file itself on relays.
+// Photos and voice notes in guilds: no upload host, the file itself on relays.
 //
 // The file is written the way native bitchat writes one into a channel - a list of
 // fields, cut into "bitchat1c:" pieces (see bitchatFile.js) - and every piece is
@@ -6,6 +6,9 @@
 // only where they are and the key to them:
 //
 //   [image] bitchat1s:<key>:<author>:<pieces>
+//
+// (DMs sent theirs this way too, until they took up bitchat's: see bcMedia.js. The ones
+// already sent still open.)
 //
 // That message is itself sealed, to one person or to a guild, so the file is exactly as
 // private as the words around it. Kept apart from the messages so that a photo does not
@@ -21,6 +24,7 @@ import { hkdf } from "https://esm.sh/@noble/hashes@2.0.1/hkdf";
 import { sha256 } from "https://esm.sh/@noble/hashes@2.0.1/sha2";
 import { xchacha20poly1305 } from "https://esm.sh/@noble/ciphers@2.1.1/chacha";
 import { MAX_FILE_BYTES, createPieces, decode64, encode64, writePieces } from "./bitchatFile.js";
+import { fetchMedia, mediaRef } from "./bcMedia.js";
 import { openPool } from "./sockets.js";
 
 const KIND = 1059; // what these relays are there to keep
@@ -38,18 +42,23 @@ const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0"))
 
 const REF = /\bbitchat1s:([A-Za-z0-9_-]{43}):([A-Za-z0-9_-]{43}):(\d{1,3})(?![A-Za-z0-9_-])/;
 
-// the file a message carries: { text, key, author, pieces, kind }, or null
+// the file a message carries: { text, key, author, pieces, kind }, or null. Or one of
+// bitchat's: { text, kind, media }
 export function fileRef(text) {
 	const s = String(text || "");
 	const m = REF.exec(s);
-	if (!m) return null;
+	if (!m) return mediaRef(s);
 	const [key, author, pieces] = [decode64(m[1]), decode64(m[2]), Number(m[3])];
 	if (!key || !author || pieces < 1 || pieces > MAX_PIECES) return null;
 	return { text: m[0], key, author: hex(author), pieces, kind: /\[voice\]/i.test(s) ? "voice" : "image" };
 }
 
 // the same message for places that show words only: "[image]"
-export const withoutRef = (text) => (fileRef(text) ? String(text).replace(REF, "").trim() : String(text || ""));
+export function withoutRef(text) {
+	const ref = fileRef(text);
+	if (!ref) return String(text || "");
+	return ref.media ? `[${ref.kind}]` : String(text).replace(REF, "").trim();
+}
 
 const signer = (sk, key) => hkdf(sha256, sk, key, utf8.encode("glub-file-v1"), 32);
 
@@ -140,6 +149,7 @@ export async function sendFile({ bytes, mime, kind }, sk, relays) {
 
 // The file behind a ref: { kind, mime, bytes }, or null when no relay has all of it.
 export function fetchFile(ref, relays) {
+	if (ref.media) return fetchMedia(ref);
 	if (!relays.length) return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const sub = "glub-file-" + Math.random().toString(36).slice(2, 10);
@@ -182,6 +192,7 @@ export function fetchFile(ref, relays) {
 // Take our own file off the relays. Asked for by id, which relays honour, so they are
 // looked up first. Best-effort, like every withdrawal.
 export function withdrawFile(ref, sk, relays) {
+	if (ref.media) return false;
 	const fileSk = signer(sk, ref.key);
 	if (getPublicKey(fileSk) !== ref.author) return false;
 	const sub = "glub-file-" + Math.random().toString(36).slice(2, 10);

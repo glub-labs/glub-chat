@@ -75,7 +75,7 @@ function blossomError(message, status = 0, reason = "") {
 // Upload a Blob. Resolves { url, sha256, size, type } or throws. The hash is ours,
 // computed over the exact bytes sent, and a server that reports a different one is
 // refused - a mismatch here is a picture bitchat would refuse to show later.
-export async function uploadToBlossom(blob, { sk }, server = BLOSSOM_SERVER) {
+export async function uploadToBlossom(blob, { sk }, server = BLOSSOM_SERVER, { timeoutMs = 0 } = {}) {
 	const buf = await blob.arrayBuffer();
 	const hash = await sha256Hex(buf);
 	const now = Math.floor(Date.now() / 1000);
@@ -103,6 +103,7 @@ export async function uploadToBlossom(blob, { sk }, server = BLOSSOM_SERVER) {
 				"X-SHA-256": hash,
 			},
 			body: buf,
+			...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
 		});
 	} catch (e) {
 		throw blossomError("upload failed", 0, e?.message || "network error");

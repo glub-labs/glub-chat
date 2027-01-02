@@ -924,6 +924,8 @@ export default {
 
 	message: {
 		file_loading: "loading…",
+		file_ask: "on {host} — tap to load",
+		file_failed: "couldn't load it — tap to try again",
 		file_gone: "not on the relays any more — tap to try again",
 		more: "more",
 		less: "less",

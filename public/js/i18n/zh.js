@@ -706,6 +706,8 @@ export default {
 
 	message: {
 		file_loading: "加载中…",
+		file_ask: "位于 {host} —— 点按加载",
+		file_failed: "加载失败 —— 点按重试",
 		file_gone: "中继上已没有此文件 —— 点按重试",
 		more: "展开",
 		less: "收起",

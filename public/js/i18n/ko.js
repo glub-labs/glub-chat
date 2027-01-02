@@ -710,6 +710,8 @@ export default {
 
 	message: {
 		file_loading: "불러오는 중…",
+		file_ask: "{host}에 있음 — 탭하여 불러오기",
+		file_failed: "불러오지 못했습니다 — 탭하여 다시 시도",
 		file_gone: "릴레이에 더 이상 없습니다 — 탭하여 다시 시도",
 		more: "더 보기",
 		less: "접기",

@@ -71,7 +71,7 @@ const PAYLOAD_GROUP_UPDATE = 0x07;
 const MSG_TYPE_GROUP = 0x25;
 const TLV_MESSAGE_ID = 0x00;
 const TLV_CONTENT = 0x01;
-const TLV_LONG_CONTENT = 0x02; // two-byte length: bitchat uses it for its contact messages
+const TLV_LONG_CONTENT = 0x02; // two-byte length: bitchat uses it for photos and its contact messages
 const FLAG_HAS_RECIPIENT = 0x01;
 const FLAG_HAS_SIGNATURE = 0x02;
 const FLAG_IS_COMPRESSED = 0x04;
@@ -192,7 +192,7 @@ export function decryptGiftWrap(giftWrap, recipientSkBytes) {
 
 const LONG_MAX_BYTES = 1000;
 export function fitsLong(content) {
-	return utf8.encode(content).length <= LONG_MAX_BYTES && (/^\[FAVORITED\]:/.test(content) || /^https:\/\/bitchat\.free\/invite#\S+$/.test(content));
+	return utf8.encode(content).length <= LONG_MAX_BYTES && (/^\[(?:FAVORITED\]:|bitchat-media:v1:)/.test(content) || /^https:\/\/bitchat\.free\/invite#\S+$/.test(content));
 }
 
 // [type byte][TLV messageID][TLV content]
@@ -200,7 +200,7 @@ function encodePmPayload(messageID, content) {
 	const idBytes = utf8.encode(messageID);
 	const contentBytes = utf8.encode(content);
 	// older apps cannot read the long form, so it is only for what does not fit otherwise
-	// and is worth it: a bitchat contact message, or a pasted bitchat link
+	// and is worth it: a photo, a bitchat contact message, or a pasted bitchat link
 	const long = contentBytes.length > DM_MAX_CONTENT_BYTES;
 	if (idBytes.length > 255 || (long && !fitsLong(content))) return null;
 	const out = new Uint8Array(1 + 2 + idBytes.length + (long ? 3 : 2) + contentBytes.length);

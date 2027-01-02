@@ -145,12 +145,43 @@ export function asAudioFile(file) {
 // fallback. null = MediaRecorder missing entirely; "" = supported, use its default.
 export function pickRecordMime() {
 	if (typeof MediaRecorder === "undefined") return null;
-	for (const m of ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]) {
+	for (const m of ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]) {
 		try {
 			if (MediaRecorder.isTypeSupported(m)) return m;
 		} catch {}
 	}
 	return "";
+}
+
+// A recording as a plain wav, for bitchat on an iphone, which cannot play what Firefox
+// records. Speech quality, and small enough to send: null when it is too long even so.
+export async function toWav(bytes, maxBytes) {
+	const probe = new OfflineAudioContext(1, 1, 16000);
+	const heard = await probe.decodeAudioData(bytes.slice().buffer);
+	const rate = [16000, 8000].find((r) => 44 + Math.ceil(heard.duration * r) * 2 <= maxBytes);
+	if (!rate || !heard.length) return null;
+	const ctx = new OfflineAudioContext(1, Math.ceil(heard.duration * rate), rate);
+	const src = ctx.createBufferSource();
+	src.buffer = heard;
+	src.connect(ctx.destination);
+	src.start();
+	const pcm = (await ctx.startRendering()).getChannelData(0);
+	const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+	const word = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+	word(0, "RIFF");
+	out.setUint32(4, 36 + pcm.length * 2, true);
+	word(8, "WAVEfmt ");
+	out.setUint32(16, 16, true);
+	out.setUint16(20, 1, true); // pcm
+	out.setUint16(22, 1, true); // mono
+	out.setUint32(24, rate, true);
+	out.setUint32(28, rate * 2, true);
+	out.setUint16(32, 2, true);
+	out.setUint16(34, 16, true);
+	word(36, "data");
+	out.setUint32(40, pcm.length * 2, true);
+	pcm.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
+	return new Uint8Array(out.buffer);
 }
 
 export function fmtRecTime(ms) {

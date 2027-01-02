@@ -162,6 +162,7 @@ import {
 } from "./core/media-links.js";
 import { isCoded } from "./core/coded.js";
 import { createPieces, isBitchatFile, isFilePiece, kindOf, readFile } from "./nostr/bitchatFile.js";
+import { sendMedia, MEDIA_MAX_BYTES } from "./nostr/bcMedia.js";
 import { fetchFile, fileRef, sendFile, withdrawFile, withoutRef } from "./nostr/sealedFile.js";
 import { MENTION_BOMB_MAX, WALL_CLIP_LEN, WALL_MAX_LINKS, countMentions, isMention, looksLikeArt, looksLikeWall } from "./core/message-shape.js";
 import { formatTime, timeTag } from "./core/time.js";
@@ -294,7 +295,7 @@ import { goneNotes, markNoteGone } from "./core/gone-notes.js";
 import { isTagSpam } from "./nostr/spam.js";
 import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes, onGeoNotes, wantsGeoNote, wipeGeoNotes } from "./core/geo-notes.js";
 import { createMapPhotos, noteLabel, noteShows } from "./features/map-photos.js";
-import { asAudioFile, cleanEncodeImage, namedUploadFile, shrinkImage } from "./core/upload-files.js";
+import { asAudioFile, cleanEncodeImage, namedUploadFile, shrinkImage, toWav } from "./core/upload-files.js";
 import { channelFromUrl, guildInvite, guildInviteUrl } from "./core/guild-link.js";
 import { loadCuratedAuthors } from "./core/curated-authors.js";
 import { loveHash, lovePercent, lovePool } from "./core/love.js";
@@ -4778,8 +4779,9 @@ function releaseFile(entry) {
 
 // --- ...and the ones in dms and guilds ---------------------------------------------
 //
-// Those leave only a key in the message; the file is on the dm relays (see
-// nostr/sealedFile.js). Fetched once its line is near the screen, and held in this tab.
+// Those leave only a key in the message; the file is encrypted somewhere else: on the dm
+// relays for a guild (nostr/sealedFile.js), on a media host for a dm, which is where
+// bitchat looks for it (nostr/bcMedia.js). Fetched once its line is near the screen, and held in this tab.
 
 const sealedFiles = new Map(); // ref text -> { ref, state: "loading" | "gone" | "ready", kind, url, size }, oldest first
 const sealedQueue = [];
@@ -4789,7 +4791,11 @@ const fileRelays = () => FILE_RELAYS.filter((u) => !isRelayBlocked(u));
 function sealedHtml(ref, id, pubkey) {
 	const f = sealedFiles.get(ref.text);
 	if (f?.state === "ready") return f.kind === "image" ? renderImagePreviews({ id, pubkey, images: [f.url] }) : renderAudioPreviews({ audio: [f.url] });
-	const gone = f?.state === "gone";
+	const media = ref.media;
+	// on a host its sender picked: opening it tells that host where you are, so you choose
+	const ask = media && !f && !media.known;
+	const gone = f?.state === "gone" || ask;
+	if (media && gone) return `<span class="sealedFile gone" data-sealed="${escapeHtml(ref.text)}">${escapeHtml(ask ? t("message.file_ask", { host: clipText(media.host, 40) }) : t("message.file_failed"))}</span>`;
 	return `<span class="sealedFile${gone ? " gone" : ""}" data-sealed="${escapeHtml(ref.text)}">${escapeHtml(t(gone ? "message.file_gone" : "message.file_loading"))}</span>`;
 }
 
@@ -4814,7 +4820,7 @@ function holdSealed(ref, { kind, mime, bytes }) {
 
 function wantSealed(text, again = false) {
 	const ref = fileRef(text);
-	if (!ref || (sealedFiles.has(ref.text) && !again)) return;
+	if (!ref || (!again && (sealedFiles.has(ref.text) || ref.media?.known === false))) return;
 	sealedFiles.set(ref.text, { ref, state: "loading" });
 	if (again) repaintSealed(ref.text);
 	sealedQueue.push(ref);
@@ -18615,19 +18621,24 @@ function uploadFailText(key, err) {
 // the upload is authorized by a signature from the user's own key, so it is
 // attributable to them at the host rather than anonymous at ours.
 // A DM or a guild is encrypted, and a file on an upload host is not, so those two send
-// theirs another way: encrypted, over the relays (see nostr/sealedFile.js). It has to be
-// small for that.
+// theirs another way: encrypted first. A guild's goes over the relays and has to be small
+// for that (nostr/sealedFile.js); a dm's goes where bitchat keeps them, so that somebody
+// reading in the bitchat app sees it too (nostr/bcMedia.js).
 const isSealedTarget = (target) => !!(target && (target.dm || target.guildFreq));
 function maxUploadMb(target, max = MEDIA_MAX_MB) {
-	return isSealedTarget(target) ? 1 : max;
+	return target?.dm ? MEDIA_MAX_BYTES / 1024 / 1024 : isSealedTarget(target) ? 1 : max;
 }
 
 async function uploadAndQueue(blob, marker, target, original) {
 	if (isSealedTarget(target)) {
-		const bytes = new Uint8Array(await blob.arrayBuffer());
-		const [kind, mime] = kindOf(bytes) || [];
+		let bytes = new Uint8Array(await blob.arrayBuffer());
+		let [kind, mime] = kindOf(bytes) || [];
 		if (!kind) return void appendSystem(t("composer.media_unsupported"));
-		const text = await sendFile({ bytes, mime, kind }, identity.sk, fileRelays());
+		if (target.dm && /webm|ogg/.test(mime)) {
+			const wav = await toWav(bytes, MEDIA_MAX_BYTES).catch(() => null);
+			if (wav) [bytes, mime] = [wav, "audio/wav"]; // else as it is: glub can play it
+		}
+		const text = await (target.dm ? sendMedia({ bytes, mime, kind }) : sendFile({ bytes, mime, kind }, identity.sk, fileRelays()));
 		holdSealed(fileRef(text), { kind, mime, bytes });
 		return void deliverToTarget(target, text);
 	}
