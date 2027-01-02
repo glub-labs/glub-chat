@@ -271,6 +271,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* نبذة محجوبة *",
 		edit: "تعديل الملف",
 		code: "إظهار رمز npub",
 		code_hide: "إخفاء رمز npub",

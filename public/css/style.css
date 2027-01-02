@@ -10553,6 +10553,13 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	display: none;
 }
 
+/* held back by the text censor; a tap opens it */
+.profileAbout.bioHidden {
+	color: var(--muted);
+	font-style: italic;
+	cursor: pointer;
+}
+
 /* the website, on the line directly under the bio */
 .profileSite {
 	margin-top: 4px;

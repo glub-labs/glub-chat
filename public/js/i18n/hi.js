@@ -263,6 +263,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* छिपाया गया परिचय *",
 		edit: "प्रोफ़ाइल संपादित करें",
 		code: "npub QR दिखाएँ",
 		code_hide: "npub QR छिपाएँ",

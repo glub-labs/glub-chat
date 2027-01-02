@@ -6214,6 +6214,7 @@ async function openProfileCard(pubkey) {
 	resetAuthorNotes();
 	resetFollowFeed();
 	profileAbout.textContent = t("profile.loading");
+	profileAbout.classList.remove("bioHidden");
 	renderSite(null);
 	profileAvatar.hidden = true;
 	profileBanner.hidden = true;
@@ -6267,7 +6268,7 @@ async function openProfileCard(pubkey) {
 	// the normal case as if it were a fault. A card with no bio, no nip-05 and no
 	// zap address already looks like a card with nothing on it.
 	// (.profileAbout:empty collapses, taking its divider rule with it.)
-	profileAbout.textContent = (profile && profile.about) || "";
+	drawBio(pubkey);
 	renderSite(profile);
 	// both claims point at someone else's server, so they resolve after the card is
 	// already up rather than holding it hostage to a slow domain
@@ -6544,6 +6545,30 @@ async function openSearchFeed(q, { replace = false } = {}) {
 	fetchFeedProfiles(view, notes);
 	if (view.reached) loadOlderAuthorNotes(); // too few to scroll by, and more behind the spam
 }
+
+// --- bios ---------------------------------------------------------------------------
+//
+// The one piece of a profile somebody writes freely, so it answers to the text censor as
+// a message does. Your own is yours to see.
+const bioOf = (pubkey) => String((profilesActive() && profileCache.get(pubkey)?.about) || "").trim();
+const bioCensored = (pubkey) => !isSelfPubkey(pubkey) && textIsCensored(bioOf(pubkey));
+const revealedBios = new Set(); // pubkeys, for as long as the page is open
+
+// on their card: a censored one is the placeholder a message gets, and a tap opens it
+function drawBio(pubkey) {
+	const hide = bioCensored(pubkey) && !revealedBios.has(pubkey);
+	profileAbout.textContent = hide ? t("profile.bio_censored") : bioOf(pubkey);
+	profileAbout.classList.toggle("bioHidden", hide);
+}
+profileAbout.addEventListener("click", () => {
+	if (!profileAbout.classList.contains("bioHidden")) return;
+	revealedBios.add(openProfilePubkey);
+	drawBio(openProfilePubkey);
+});
+
+// in the actions popup: a line or two about who it is, and nothing at all for a censored one
+const BIO_MAX = 160;
+const shortBio = (pubkey) => (bioCensored(pubkey) ? "" : clipText(bioOf(pubkey).replace(/\s+/g, " "), BIO_MAX));
 
 // tapping a #tag in a feed
 function openHashtagFeed(tag) {
@@ -11977,15 +12002,19 @@ function startActionParts(section, entry, content) {
 	actionParts = { order, at: Math.max(0, order.indexOf(section)), offered, entry, content };
 	actionRail.hidden = order.length < 2;
 	showActionPart();
+	// their bio, if it was not here yet
+	const parts = actionParts;
+	const { pubkey } = actionContext;
+	if (profilesActive() && !profileCache.has(pubkey)) fetchProfile(pubkey).then(() => actionParts === parts && shortBio(pubkey) && showActionPart(), () => {});
 }
 
 function showActionPart() {
 	const { order, at, offered, entry, content } = actionParts;
 	const part = order[at];
 	for (const [k, list] of Object.entries(ACTION_SECTIONS)) for (const b of list()) b.hidden = k !== part || !offered.has(b);
-	// the name is about a person, not this line: no preview of it. The timestamp is the
+	// the name is about a person, not this line: their bio, if they have one. The timestamp is the
 	// moment itself, in full, where the preview would go.
-	const text = part === "msg" ? content : part === "time" ? new Date(entry.ts * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) : "";
+	const text = part === "msg" ? content : part === "time" ? new Date(entry.ts * 1000).toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) : shortBio(actionContext.pubkey);
 	actionPreview.textContent = text;
 	actionPreview.hidden = !text;
 	actionPips.innerHTML = order.map((_, i) => `<i${i === at ? ' class="on"' : ""}></i>`).join("");

@@ -269,6 +269,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* 가려진 소개 *",
 		edit: "프로필 편집",
 		code: "npub QR 보기",
 		code_hide: "npub QR 숨기기",

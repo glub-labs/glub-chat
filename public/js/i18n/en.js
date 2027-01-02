@@ -269,6 +269,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* redacted bio *",
 		edit: "edit profile",
 		code: "show npub QR",
 		code_hide: "hide npub QR",

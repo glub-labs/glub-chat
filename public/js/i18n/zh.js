@@ -264,6 +264,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* 已隐藏的简介 *",
 		edit: "编辑资料",
 		code: "显示 npub 二维码",
 		code_hide: "隐藏 npub 二维码",

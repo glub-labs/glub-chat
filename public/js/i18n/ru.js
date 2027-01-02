@@ -263,6 +263,7 @@ export default {
 	},
 
 	profile: {
+		bio_censored: "* скрытое описание *",
 		edit: "изменить профиль",
 		code: "показать QR npub",
 		code_hide: "скрыть QR npub",
