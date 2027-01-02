@@ -6306,9 +6306,15 @@ let followFeedFor = { pubkey: "", who: "", follows: [] };
 //
 // The cost of the rule is that an unreachable relay now reads the same as an empty
 // list - both leave the buttons off.
+// Reading somebody else's feed is a developer's tool: it goes wherever the list does, in
+// developer mode only.
+function syncFeedButton() {
+	profileFeed.hidden = profileAdded.hidden || !getDevMode();
+}
+
 function syncFollowControls(show) {
-	profileFeed.hidden = !show;
 	profileAdded.hidden = !show;
+	syncFeedButton();
 }
 
 function resetFollowFeed() {
@@ -15972,9 +15978,10 @@ presenceToggle.addEventListener("change", () => {
 });
 
 devToggle.addEventListener("change", () => {
-	// Nothing to repaint: the only thing this changes is one row of a popup that is
-	// not open (settings is), and that row is decided when the popup opens.
 	setDevMode(devToggle.checked);
+	// On the desktop a card can be open beside settings. The message popup cannot, and
+	// decides its own rows when it opens.
+	syncFeedButton();
 });
 
 wlPillToggle.addEventListener("change", () => {
