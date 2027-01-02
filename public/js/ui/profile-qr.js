@@ -24,7 +24,7 @@ const ICON = 40; // of the card's corner, while it is only the icon
 function place() {
 	for (const el of BESIDE) el.style.paddingInlineEnd = "";
 	room.style.height = "";
-	for (const el of ROWS) el.style.paddingInlineEnd = "";
+	for (const el of ROWS) el.style.paddingInlineEnd = el.style.marginTop = el.style.marginBottom = "";
 	shorten(...NPUB[0]);
 	// a long name wraps beside what is in the corner rather than run under it
 	const clear = (bottom, width) => {
@@ -36,9 +36,10 @@ function place() {
 	const size = Math.max(MIN, Math.min(MAX, next ? fits() : MAX));
 	clear(INSET + size + 4, size - 4 + GAP); // which can only make more room
 	if (ROWS.includes(next) && fits() < MIN && tuck(size)) {
-		// level with the foot of the code
+		// straight under the name; what is left beside the code goes below them
+		next.style.marginTop = "4px";
 		const foot = ROWS[1].offsetTop + ROWS[1].offsetHeight;
-		room.style.height = `${Math.max(0, INSET + size - foot)}px`;
+		ROWS[1].style.marginBottom = `${Math.max(0, INSET + size - foot)}px`;
 	} else if (next) room.style.height = `${Math.max(0, size - fits())}px`;
 	box.style.width = box.style.height = `${size}px`;
 }
