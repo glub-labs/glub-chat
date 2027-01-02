@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=217" />
+		<link rel="stylesheet" href="/css/style.css?v=218" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1829,6 +1829,13 @@
 					<!-- curated (default) or every stream. Text set in js. -->
 					<button id="liveMode" class="liveModeBtn" type="button" aria-pressed="false">curated</button>
 
+					<!-- search (features/live-search.js): the feed's box, over this list -->
+					<div id="liveSearch" class="notesSearch">
+						<input id="liveSearchInput" class="notesSearchInput" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="notes.search_placeholder" placeholder="search... #tag @name" />
+						<button id="liveSearchClear" class="notesSearchClear" type="button" data-i18n-aria="notes.search_clear" aria-label="clear" hidden>
+							<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2 10 10M10 2 2 10"/></svg>
+						</button>
+					</div>
 					<!-- the list -->
 					<div id="liveList" class="liveList usersBody"></div>
 
@@ -2111,6 +2118,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=375"></script>
+		<script type="module" src="/js/app.js?v=376"></script>
 	</body>
 </html>

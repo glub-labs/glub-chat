@@ -8596,6 +8596,14 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 .liveModeBtn[hidden] {
 	display: none;
 }
+.liveModeBtn.aside {
+	visibility: hidden; /* keeps its place, so nothing moves */
+}
+.liveList .liveSearchAll {
+	flex: none;
+	align-self: center;
+	margin-top: 6px;
+}
 
 /* --- the saved-media gallery ---------------------------------------------------
    A grid rather than a list, because the picture is the label - there are no urls in
@@ -9537,7 +9545,8 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
    so it slides away as you scroll down and back as you scroll up. */
 /* It floats over the top of the list, which leaves room for it: tucking it away used to
    resize the list in the middle of a scroll and shove everything being read with it. */
-#notesPanel {
+#notesPanel,
+#liveGate .usersPanel {
 	--notes-search-h: calc(22px * var(--font-scale, 1) + 16px);
 	-webkit-tap-highlight-color: transparent; /* its bare space takes taps (the search box) */
 }
@@ -9563,7 +9572,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 .notesSearch[hidden] {
 	display: none;
 }
-.notesSearch:not([hidden]) ~ .notesList {
+.notesSearch:not([hidden]) ~ :is(.notesList, .liveList) {
 	padding-top: calc(var(--notes-search-h) + 10px);
 }
 .notesSearch:not([hidden]):not(.tucked) + .feedNew .feedNewBar {

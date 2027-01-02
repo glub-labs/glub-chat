@@ -68,6 +68,8 @@ import { backToContacts, clipWhole, closeContacts, contactsAbout, contactsGate, 
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
 import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
+import { liveMatches, liveSearchBusy, liveSearchFootHtml, liveSearching, liveSearchWide, resetLiveSearch, syncLiveSearch, wireLiveSearch } from "./features/live-search.js";
+import { tuckOnScroll } from "./ui/search-tuck.js";
 import { catchUpSaved, savedHeard, savedRowsHtml, savedSeen, savedTap, sortSaved, syncSaveButton, wireSavedChannels } from "./features/savedChannels.js";
 import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
@@ -9222,7 +9224,7 @@ function restoreNotesScroll(place, leavingRootId) {
 		const row = leavingRootId ? notesList.querySelector(`.noteItem[data-note-id="${CSS.escape(leavingRootId)}"]`) : null;
 		if (row) row.scrollIntoView({ block: "center" });
 		else notesList.scrollTop = place.scroll || 0;
-		notesListMoved();
+		notesTuck.moved();
 	});
 }
 
@@ -10022,47 +10024,8 @@ notesSearchClear.addEventListener("click", () => {
 	notesSearchClear.hidden = true;
 });
 
-// tuck on the way down, back on the way up. Only a scroll the reader made counts:
-// the list also moves itself (new notes arriving, the anchor being restored), and
-// that must not make the box blink in and out.
-//
-// Judged by how far it has gone since it last turned, not by one event's step: a slow
-// drag moves a pixel or two at a time and still means what it says. And a scroll goes on
-// being the reader's for as long as it coasts, however long ago the finger left.
-const SEARCH_SHOW_PX = 6;
-const SEARCH_TUCK_PX = 12;
-const USER_SCROLL_MS = 500;
-let notesSearchLastTop = 0;
-let notesSearchRun = 0; // px since the last change of direction, down is positive
-let notesUserScrollAt = 0;
-for (const ev of ["wheel", "touchmove", "keydown", "mousedown"]) notesList.addEventListener(ev, () => (notesUserScrollAt = Date.now()), { passive: true });
-// the list moved itself: start measuring from where it is now
-function notesListMoved() {
-	notesSearchLastTop = notesList.scrollTop;
-}
-notesList.addEventListener(
-	"scroll",
-	() => {
-		// inside the real range: iOS reports the bounce past either end, and springing back
-		// from the bottom is not scrolling up
-		const top = Math.max(0, Math.min(notesList.scrollTop, notesList.scrollHeight - notesList.clientHeight));
-		const d = top - notesSearchLastTop;
-		notesSearchLastTop = top;
-		if (notesSearch.hidden) return;
-		if (top <= 8) {
-			notesSearchRun = 0;
-			return void notesSearch.classList.remove("tucked");
-		}
-		const now = Date.now();
-		if (now - notesUserScrollAt > USER_SCROLL_MS) return void (notesSearchRun = 0);
-		notesUserScrollAt = now;
-		if (!d) return;
-		notesSearchRun = Math.sign(d) === Math.sign(notesSearchRun) ? notesSearchRun + d : d;
-		if (notesSearchRun <= -SEARCH_SHOW_PX) notesSearch.classList.remove("tucked");
-		else if (notesSearchRun >= SEARCH_TUCK_PX && document.activeElement !== notesSearchInput) notesSearch.classList.add("tucked");
-	},
-	{ passive: true },
-);
+// tuck on the way down, back on the way up (ui/search-tuck.js)
+const notesTuck = tuckOnScroll({ list: notesList, box: notesSearch, input: notesSearchInput });
 
 // Tapping the bare space above the list brings a tucked search box back, so you don't
 // have to scroll up to reach it: the header, and the row the following / explore switch
@@ -10074,8 +10037,7 @@ document.getElementById("notesPanel").addEventListener("click", (e) => {
 	const inHeader = e.target.closest(".usersHeader") && !e.target.closest("#notesTitle, .usersExit");
 	const onRow = e.target === e.currentTarget && e.clientY < notesList.getBoundingClientRect().top;
 	if (!inHeader && !onRow) return;
-	notesUserScrollAt = 0;
-	notesSearch.classList.remove("tucked");
+	notesTuck.show();
 });
 
 // Something arrived - a name, a quote, a reaction, a page of older posts. Forty of these
@@ -10605,7 +10567,7 @@ function restoreNotesAnchor() {
 	// sub-pixel churn is not worth a write, for the reason above
 	if (Math.abs(drift) < 1) return;
 	notesList.scrollTop += drift;
-	notesListMoved();
+	notesTuck.moved();
 }
 
 function authorNotesFootHtml() {
@@ -19216,9 +19178,9 @@ function fetchLive(filters, { subId = `${LIVE_SUB}-q`, onGot } = {}) {
 // The same question to the few big relays most streams are announced on, over connections
 // of their own (shared with the feeds). The sockets above are chosen for a place, and with
 // none of them working this page found nothing at all beside a feed that was fine.
-async function fetchLiveWide(filters) {
+async function fetchLiveWide(filters, from = STREAM_RELAYS) {
 	let got = 0;
-	const relays = STREAM_RELAYS.filter((u) => !isRelayBlocked(u));
+	const relays = from.filter((u) => !isRelayBlocked(u));
 	const { answered } = await collect(relays, filters, {
 		prefix: LIVE_SUB,
 		patient: true,
@@ -19321,7 +19283,7 @@ async function refreshLive({ quiet = false } = {}) {
 
 let liveAskedOf = 0; // relays the last finished ask went to
 function setLiveCount() {
-	const n = liveShown().filter((s) => s.state === "live").length;
+	const n = liveFound().filter((s) => s.state === "live").length;
 	setLiveStatus(liveAskedOf ? t("live.found", { n, count: liveAskedOf }) : t("live.no_relays"));
 }
 
@@ -19398,13 +19360,30 @@ function liveCurated(s) {
 	return s.participants.some((pp) => /host|speaker/i.test(pp.role) && liveCuratedSet.has(pp.pubkey));
 }
 
-// what the list shows under the current mode
-function liveShown() {
+// what the list shows under the current mode, or all of it
+function liveShown(raw = liveRaw()) {
 	// never anything that says it is adult, in either mode - see isNsfwStream. The
 	// host's and presenter's profile names count too, once they are known.
-	const all = liveStore.list().filter((s) => !isNsfwStream(s, [profileCache.get(s.host)?.name, profileCache.get(s.presenter)?.name]));
-	return liveRaw() ? all : all.filter(liveCurated);
+	// Nor anybody you have blocked.
+	const all = liveStore.list().filter((s) => !isBlocked(s.host) && !isBlocked(s.presenter) && !isNsfwStream(s, [profileCache.get(s.host)?.name, profileCache.get(s.presenter)?.name]));
+	return raw ? all : all.filter(liveCurated);
 }
+
+// ...and what is left of that by the search
+const liveFound = () => (liveSearching() ? liveShown(liveRaw() || liveSearchWide()).filter(liveMatches) : liveShown());
+
+wireLiveSearch({
+	// words only where search is spoken; tags of the relays streams are announced on, too
+	ask: (filters, words) => fetchLiveWide(filters, words ? SEARCH_RELAYS : [...STREAM_RELAYS, ...SEARCH_RELAYS]),
+	nameOf: (pk) => String(displayNameForPubkey(pk) || ""),
+	parse: parseSearch,
+	render() {
+		if (!liveOpen || liveOpened) return;
+		renderLive();
+		if (liveSearchBusy()) setLiveStatus(t("live.looking"));
+		else if (liveSearched && !liveBusy && !liveRetry.pending) setLiveCount();
+	},
+});
 
 function syncLiveMode() {
 	const raw = liveRaw();
@@ -19423,10 +19402,16 @@ liveMode.addEventListener("click", () => {
 
 function renderLive() {
 	liveMode.hidden = !!liveOpened;
+	liveMode.classList.toggle("aside", liveSearchWide()); // every stream is being searched, whatever it says
+	syncLiveSearch(!liveOpened);
 	if (liveOpened) return renderLiveDetail();
 	liveDetail.hidden = true;
 	liveList.hidden = false;
-	const all = liveShown();
+	const all = liveFound();
+	const foot = liveSearchFootHtml(all.length);
+	// names for all that could match, or a search for one would miss whoever has none yet
+	if (liveSearching()) fetchLiveNames(liveShown(liveRaw() || liveSearchWide()));
+	if (!all.length && foot) return void (liveList.innerHTML = foot);
 	if (!all.length) {
 		const key = liveSearched !== liveModeKey() ? "live.empty_pending" : liveRaw() ? "live.empty" : "live.empty_curated";
 		liveList.innerHTML = `<div class="liveEmpty">${escapeHtml(t(key))}</div>`;
@@ -19439,7 +19424,7 @@ function renderLive() {
 			console.error("[live] could not draw", s.address, err);
 			return "";
 		}
-	}).join("");
+	}).join("") + foot;
 	fetchLiveNames(all);
 }
 
@@ -20196,6 +20181,7 @@ function openLive(address = null) {
 	liveOpened = null;
 	liveSearched = null; // a fresh visit: nothing heard back yet
 	liveNamed = false;
+	resetLiveSearch();
 	liveGate.classList.add("show");
 	syncLiveBanner();
 	setLiveBackground(false);

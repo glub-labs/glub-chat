@@ -1187,6 +1187,8 @@ export default {
 		// shown in the list while the first search is still out, instead of an empty verdict
 		empty_pending: "looking for streams...",
 		empty_curated: "nobody you follow is streaming - switch to explore to see every stream",
+		search_none: "no stream matches “{q}”",
+		search_all: "search every stream",
 		untitled: "untitled stream",
 		// the same switch as your own feed's, over the same list
 		mode_curated: "feed: following",

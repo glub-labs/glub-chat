@@ -433,6 +433,8 @@ export default {
 		banner_ended_terse: "종료",
 		upload_left: "업로드가 끝났을 때 그 방송을 떠난 뒤라 보내지 않았어요",
 		empty_curated: "팔로우하는 사람 중 지금 방송 중인 사람이 없습니다 - 탐색으로 바꾸면 모든 방송을 볼 수 있습니다",
+		search_none: "“{q}”와 일치하는 방송이 없습니다",
+		search_all: "모든 방송에서 검색",
 		empty_pending: "방송을 찾는 중...",
 		mode_curated: "피드: 팔로잉",
 		mode_raw: "피드: 탐색",

@@ -428,6 +428,8 @@ export default {
 		banner_ended_terse: "结束",
 		upload_left: "上传完成时你已离开该直播，因此未发送",
 		empty_curated: "你关注的人现在都没有直播 - 切换到探索查看全部直播",
+		search_none: "没有匹配“{q}”的直播",
+		search_all: "搜索全部直播",
 		empty_pending: "正在寻找直播...",
 		mode_curated: "信息流：关注",
 		mode_raw: "信息流：探索",
