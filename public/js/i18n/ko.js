@@ -43,7 +43,7 @@ export default {
 		share_hide: "[링크 숨기기]",
 		share_hint: "내 연락처 링크입니다. 이 링크를 연 사람은 나에게 메시지를 보내고 그룹에 추가할 수 있습니다.",
 		unreachable: "릴레이에 연결하지 못해 일부가 빠졌을 수 있습니다",
-		drop: "bitchat 연락처 삭제",
+		drop: "연락처 삭제",
 	},
 
 	menu: {

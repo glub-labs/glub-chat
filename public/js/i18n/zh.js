@@ -40,7 +40,7 @@ export default {
 		share_hide: "[隐藏链接]",
 		share_hint: "你的联系人链接。打开它的人可以给你发消息，并把你加入群组。",
 		unreachable: "无法连接中继，可能缺少部分联系人",
-		drop: "移除 bitchat 联系人",
+		drop: "移除联系人",
 	},
 
 	menu: {

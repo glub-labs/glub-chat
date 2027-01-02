@@ -30,7 +30,7 @@ export default {
 		share_hide: "[HIDE LINK]",
 		share_hint: "your contact link. whoever opens it can message you and add you to groups.",
 		unreachable: "couldn't reach the relays, so some people may be missing",
-		drop: "remove bitchat contact",
+		drop: "remove contact",
 	},
 
 	menu: {
