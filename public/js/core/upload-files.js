@@ -31,6 +31,32 @@ export async function cleanEncodeImage(file) {
 	return blob;
 }
 
+// A photo small enough to go inside encrypted messages (see nostr/sealedFile.js): sharp
+// enough for a phone held up to somebody, and a dozen pieces at most. A picture that is
+// already small goes as it is, a screenshot's png included.
+const SMALL_BYTES = 180 * 1024;
+export async function shrinkImage(file) {
+	const clean = await cleanEncodeImage(file);
+	if (clean.type === "image/gif" || clean.size <= SMALL_BYTES) return clean;
+	const bitmap = await createImageBitmap(clean);
+	const canvas = document.createElement("canvas");
+	const g = canvas.getContext("2d");
+	let blob = clean;
+	for (const [side, quality] of [[1600, 0.8], [1440, 0.7], [1280, 0.6], [1024, 0.55], [800, 0.5]]) {
+		const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+		canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+		canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+		g.fillStyle = "#fff"; // jpeg has no transparency
+		g.fillRect(0, 0, canvas.width, canvas.height);
+		g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+		const next = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+		if (next) blob = next;
+		if (blob.size <= SMALL_BYTES) break;
+	}
+	bitmap.close();
+	return blob;
+}
+
 // A canvas re-encode and a MediaRecorder both produce a nameless Blob, but the
 // upload form wants a filename with a plausible extension - the upload host infers
 // the stored type from it, so getting this wrong stores an m4a as a .bin.

@@ -11,13 +11,21 @@
 export const isBitchatFile = (text) => /^bitchat1c?:/.test(String(text || ""));
 export const isFilePiece = (text) => String(text || "").startsWith("bitchat1c:");
 
-const MAX_BYTES = 1024 * 1024; // bitchat's own ceiling
+export const MAX_FILE_BYTES = 1024 * 1024; // bitchat's own ceiling
 const MAX_PIECES = 200;
 const PIECE_CHARS = 64 * 1024;
+const NAME = 1;
 const FILE_SIZE = 2;
+const MIME = 3;
 const CONTENT = 4;
 
-function decode64(text) {
+export function encode64(bytes) {
+	let bin = "";
+	for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+	return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function decode64(text) {
 	try {
 		const bin = atob(text.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, ""));
 		return Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -28,13 +36,14 @@ function decode64(text) {
 
 // What it is, by its own first bytes and never by what the sender calls it. Anything
 // else - a document, an svg - is not shown at all.
-function kindOf(b) {
+export function kindOf(b) {
 	const at = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
 	if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ["image", "image/jpeg"];
 	if (b[0] === 0x89 && at(1, "PNG\r\n\x1a\n")) return ["image", "image/png"];
 	if (at(0, "GIF87a") || at(0, "GIF89a")) return ["image", "image/gif"];
 	if (at(0, "RIFF") && at(8, "WEBP")) return ["image", "image/webp"];
 	if (at(0, "RIFF") && at(8, "WAVE")) return ["voice", "audio/wav"];
+	if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return ["voice", "audio/webm"];
 	if (at(4, "ftyp")) return ["voice", "audio/mp4"];
 	if (at(0, "OggS")) return ["voice", "audio/ogg"];
 	if (at(0, "ID3")) return ["voice", "audio/mpeg"];
@@ -62,14 +71,35 @@ export function parseFile(b) {
 		}
 		i = from + len;
 	}
-	if (!content || !content.length || content.length > MAX_BYTES) return null;
+	if (!content || !content.length || content.length > MAX_FILE_BYTES) return null;
 	const kind = kindOf(content);
 	return kind && { kind: kind[0], mime: kind[1], bytes: content };
 }
 
+// ...and the other way: a file as the texts it is sent in. Its name is never the one it
+// has on the sender's device.
+export function writePieces({ bytes, mime }, id, pieceBytes) {
+	const text = new TextEncoder();
+	const size = new Uint8Array(4);
+	new DataView(size.buffer).setUint32(0, bytes.length);
+	const fields = [[NAME, text.encode(mime.startsWith("image/") ? "image" : "voice")], [FILE_SIZE, size], [MIME, text.encode(mime)], [CONTENT, bytes]];
+	const whole = new Uint8Array(fields.reduce((n, [type, v]) => n + 1 + (type === CONTENT ? 4 : 2) + v.length, 0));
+	const view = new DataView(whole.buffer);
+	let at = 0;
+	for (const [type, v] of fields) {
+		whole[at++] = type;
+		if (type === CONTENT) view.setUint32(at, v.length), (at += 4);
+		else view.setUint16(at, v.length), (at += 2);
+		whole.set(v, at);
+		at += v.length;
+	}
+	const total = Math.ceil(whole.length / pieceBytes);
+	return Array.from({ length: total }, (_, i) => `bitchat1c:${id}:${i}:${total}:${encode64(whole.subarray(i * pieceBytes, (i + 1) * pieceBytes))}`);
+}
+
 export function readFile(text) {
 	const s = String(text || "").trim();
-	if (!s.startsWith("bitchat1:") || s.length > MAX_BYTES * 1.5) return null;
+	if (!s.startsWith("bitchat1:") || s.length > MAX_FILE_BYTES * 1.5) return null;
 	return parseFile(decode64(s.slice(9)));
 }
 
@@ -110,7 +140,7 @@ export function createPieces({ maxFiles = 24, perSender = 6, maxChars = 12 * 102
 			f.ids.push(id);
 			f.chars += data.length;
 			chars += data.length;
-			if (f.chars > MAX_BYTES * 1.5) {
+			if (f.chars > MAX_FILE_BYTES * 1.5) {
 				forget(key); // not a file bitchat would make: gone for good
 				return null;
 			}

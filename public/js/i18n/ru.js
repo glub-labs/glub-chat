@@ -675,6 +675,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "загрузка…",
+		file_gone: "на релеях больше нет — нажмите, чтобы повторить",
 		more: "ещё",
 		less: "свернуть",
 		reveal: "[показать]",
@@ -940,6 +942,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "видео слишком большие для личных сообщений и гильдий",
 		history_usage: "использование: /history @имя (или npub)",
 		history_ambiguous: "несколько человек с именем {name} - добавьте #тег",
 		history_unknown: "здесь нет никого с именем {name} - попробуйте npub",

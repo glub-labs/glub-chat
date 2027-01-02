@@ -665,6 +665,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "लोड हो रहा है…",
+		file_gone: "अब रिले पर नहीं है — फिर कोशिश के लिए टैप करें",
 		more: "और",
 		less: "कम",
 		reveal: "[दिखाएँ]",
@@ -925,6 +927,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "वीडियो dm और गिल्ड में भेजने के लिए बहुत बड़े हैं",
 		history_usage: "उपयोग: /history @name (या npub)",
 		history_ambiguous: "{name} नाम के एक से ज़्यादा लोग हैं - उनका #टैग जोड़ें",
 		history_unknown: "यहाँ {name} नाम का कोई नहीं - उनका npub आज़माएँ",

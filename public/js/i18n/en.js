@@ -884,6 +884,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "loading…",
+		file_gone: "not on the relays any more — tap to try again",
 		more: "more",
 		less: "less",
 		reveal: "[reveal]",
@@ -1457,6 +1459,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "videos are too big to send in dms and guilds",
 		history_usage: "usage: /history @name (or an npub)",
 		history_ambiguous: "more than one person is called {name} - add their #tag",
 		history_unknown: "no one called {name} here - try their npub",
@@ -1698,7 +1701,7 @@ export default {
 		video_metadata: "video keeps its metadata - a browser can't strip it, and the host stores files exactly as sent",
 		// an audio FILE, unlike a recording: id3 tags and container atoms routinely hold
 		// a title, an artist, the software that wrote it, sometimes a date and place
-		audio_metadata: "an audio file keeps its tags - a browser can't strip them, and the host stores files exactly as sent. recorded audio carries none",
+		audio_metadata: "an audio file keeps its tags - a browser can't strip them. recorded audio carries none",
 		audio_not_audio: "that is not an audio file",
 		upload_failed: "upload failed",
 		upload_failed_reason: "upload failed — {reason}",

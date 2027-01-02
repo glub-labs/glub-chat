@@ -159,7 +159,8 @@ import {
 	youtubeId,
 } from "./core/media-links.js";
 import { isCoded } from "./core/coded.js";
-import { createPieces, isBitchatFile, isFilePiece, readFile } from "./nostr/bitchatFile.js";
+import { createPieces, isBitchatFile, isFilePiece, kindOf, readFile } from "./nostr/bitchatFile.js";
+import { fetchFile, fileRef, sendFile, withdrawFile, withoutRef } from "./nostr/sealedFile.js";
 import { MENTION_BOMB_MAX, WALL_CLIP_LEN, WALL_MAX_LINKS, countMentions, isMention, looksLikeArt, looksLikeWall } from "./core/message-shape.js";
 import { formatTime, timeTag } from "./core/time.js";
 import { gallery, galleryAddImage, galleryAddText, galleryKey, galleryRemove, isEphemeralMedia } from "./core/gallery-store.js";
@@ -291,7 +292,7 @@ import { goneNotes, markNoteGone } from "./core/gone-notes.js";
 import { isTagSpam } from "./nostr/spam.js";
 import { dropGeoNote, geoNotes, holdGeoNote, loadGeoNotes, onGeoNotes, wantsGeoNote, wipeGeoNotes } from "./core/geo-notes.js";
 import { createMapPhotos, noteLabel, noteShows } from "./features/map-photos.js";
-import { asAudioFile, cleanEncodeImage, namedUploadFile } from "./core/upload-files.js";
+import { asAudioFile, cleanEncodeImage, namedUploadFile, shrinkImage } from "./core/upload-files.js";
 import { channelFromUrl, guildInvite, guildInviteUrl } from "./core/guild-link.js";
 import { loadCuratedAuthors } from "./core/curated-authors.js";
 import { loveHash, lovePercent, lovePool } from "./core/love.js";
@@ -400,7 +401,7 @@ import { justArrived, syncFeedLive, wireFeedLive } from "./features/feed-live.js
 // Handing each feature the app functions it calls. First, so nothing runs without them.
 wireTranslate({ appendSystem, entryVisible, rerenderEntryEl, scheduleStick });
 wireCensorList({ entryVisible, renderPingList, rerenderTerminal, updatePingPill });
-wireVoiceNotes({ appendSystem, attachNoteMedia, currentSendTarget, uploadAndQueue, uploadFailText });
+wireVoiceNotes({ appendSystem, attachNoteMedia, currentSendTarget, maxUploadMb, uploadAndQueue, uploadFailText });
 wireProfileEdit({ bustSelfProfile, closeSettings, uploadFailText });
 wireReactionPicker({ dropHighlight, messageAuthorPubkey, noteById, noteReactions, pubkeyColor, pubkeyTint, renderNotes, sendReaction });
 wireGames({
@@ -3018,7 +3019,7 @@ function messageInnerHtml(entry) {
 	// those urls come out of the text.
 	const imagesShown = !entry.wall || expanded;
 	const { audio, video } = splitPlayableUrls(entry.text);
-	const shownMedia = (entry.file?.url ? [entry.file.url] : []).concat(audio, imagesShown ? extractImageUrls(entry.text).concat(video) : []);
+	const shownMedia = (entry.sealed ? [entry.sealed.text] : entry.file?.url ? [entry.file.url] : []).concat(audio, imagesShown ? extractImageUrls(entry.text).concat(video) : []);
 	// clipping measures what's actually READ, so it runs after the urls are gone -
 	// otherwise a bare "[image] {long url}" would collapse behind a more/less toggle
 	// for text nobody is being shown.
@@ -3136,6 +3137,7 @@ function messageInnerHtml(entry) {
 	// a collapsed wall stays collapsed: a link-dump's image previews rendering
 	// anyway would defeat the whole point
 	if (!entry.wall || expanded) body += renderImagePreviews(entry) + renderVideoPreviews(entry);
+	if (entry.sealed) body += sealedHtml(entry.sealed, entry.id, entry.pubkey);
 	body += renderAudioPreviews(entry); // a short "[voice]" line is never a wall, so always show the player
 	// link cards are no longer appended here - they render inline, in place of the
 	// url that produced them (see linkCardResolver)
@@ -4521,7 +4523,8 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "", file 
 	const who = getName(ev) || "anon";
 	const tag = ev.pubkey.slice(-4);
 	// a file sent as text reads as what it is: bitchat's own word for it
-	const text = file ? `[${file.kind}]` : String(ev.content || "").slice(0, HARD_MAX_MSG_LEN);
+	const sealed = guildFreq ? fileRef(ev.content) : null;
+	const text = file ? `[${file.kind}]` : sealed ? withoutRef(ev.content) : String(ev.content || "").slice(0, HARD_MAX_MSG_LEN);
 	const color = pubkeyColor(ev.pubkey);
 
 	// Does this line get one of its channel's seats in the global feed? Asked here,
@@ -4702,6 +4705,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "", file 
 		client: getClient(ev), // ["client",...] tag if the sender stamped one ("" if not)
 		coded,
 		file: null, // a picture or voice note that came inside the message (see holdFile)
+		sealed, // ...or one that a guild message holds the key to (see sealedHtml)
 		wall: looksLikeWall(text), // screen-eating content starts hard-collapsed
 		images: extractImageUrls(text),
 		audio: extractAudioUrls(text), // voice-note urls -> inline <audio> players
@@ -4765,6 +4769,91 @@ function releaseFile(entry) {
 	URL.revokeObjectURL(entry.file.url);
 	entry.file.url = "";
 	entry.images = entry.audio = [];
+}
+
+// --- ...and the ones in dms and guilds ---------------------------------------------
+//
+// Those leave only a key in the message; the file is on the dm relays (see
+// nostr/sealedFile.js). Fetched once its line is near the screen, and held in this tab.
+
+const sealedFiles = new Map(); // ref text -> { ref, state: "loading" | "gone" | "ready", kind, url, size }, oldest first
+const sealedQueue = [];
+let sealedBusy = 0;
+const fileRelays = () => DM_RELAYS.filter((u) => !isRelayBlocked(u));
+
+function sealedHtml(ref, id, pubkey) {
+	const f = sealedFiles.get(ref.text);
+	if (f?.state === "ready") return f.kind === "image" ? renderImagePreviews({ id, pubkey, images: [f.url] }) : renderAudioPreviews({ audio: [f.url] });
+	const gone = f?.state === "gone";
+	return `<span class="sealedFile${gone ? " gone" : ""}" data-sealed="${escapeHtml(ref.text)}">${escapeHtml(t(gone ? "message.file_gone" : "message.file_loading"))}</span>`;
+}
+
+function repaintSealed(text) {
+	for (const e of entries) if (e.sealed?.text === text) rerenderEntryEl(e);
+	if (inDmThread() && conversations.get(activeDmPubkey)?.messages.some((m) => m.content.includes(text))) renderDmThread();
+}
+
+function holdSealed(ref, { kind, mime, bytes }) {
+	sealedFiles.delete(ref.text);
+	sealedFiles.set(ref.text, { ref, state: "ready", kind, url: URL.createObjectURL(new Blob([bytes], { type: mime })), size: bytes.length });
+	let held = [...sealedFiles.values()].reduce((n, f) => n + (f.size || 0), 0);
+	for (const [text, f] of sealedFiles) {
+		if (held <= FILES_BYTES || text === ref.text) break;
+		if (!f.size) continue;
+		held -= f.size;
+		URL.revokeObjectURL(f.url);
+		sealedFiles.delete(text);
+		repaintSealed(text); // fetched again if anybody scrolls back to it
+	}
+}
+
+function wantSealed(text, again = false) {
+	const ref = fileRef(text);
+	if (!ref || (sealedFiles.has(ref.text) && !again)) return;
+	sealedFiles.set(ref.text, { ref, state: "loading" });
+	if (again) repaintSealed(ref.text);
+	sealedQueue.push(ref);
+	nextSealed();
+}
+
+async function nextSealed() {
+	if (sealedBusy >= 3 || !sealedQueue.length) return;
+	sealedBusy++;
+	const ref = sealedQueue.pop(); // the newest asked for is what is on the screen
+	const file = await fetchFile(ref, fileRelays()).catch(() => null);
+	sealedBusy--;
+	if (file) holdSealed(ref, file);
+	else sealedFiles.set(ref.text, { ref, state: "gone" });
+	repaintSealed(ref.text);
+	nextSealed();
+}
+
+const sealedNear = new IntersectionObserver(
+	(seenNow) => {
+		for (const { isIntersecting, target } of seenNow) {
+			if (!isIntersecting) continue;
+			sealedNear.unobserve(target);
+			wantSealed(target.dataset.sealed);
+		}
+	},
+	{ rootMargin: "400px" }
+);
+for (const list of [terminal, dmThread]) {
+	new MutationObserver((changes) => {
+		for (const { addedNodes } of changes) {
+			for (const el of addedNodes) {
+				if (el.nodeType !== 1) continue;
+				if (el.matches("[data-sealed]")) sealedNear.observe(el);
+				for (const s of el.querySelectorAll("[data-sealed]")) sealedNear.observe(s);
+			}
+		}
+	}).observe(list, { childList: true, subtree: true });
+	list.addEventListener("click", (e) => {
+		const el = e.target.closest?.(".sealedFile.gone");
+		if (!el) return;
+		e.stopPropagation();
+		wantSealed(el.dataset.sealed, true);
+	}, true);
 }
 
 // pubkey -> their latest message entry in `geo`. Pass `withinMs` to keep only
@@ -8352,6 +8441,7 @@ function guildDeleteMessage(entryId) {
 	if (!res) return false;
 	outbox.cancel(entryId); // never went out? then it never needs to
 	queueGuildEvent(res.event, res.relays > 0);
+	if (entry.sealed) withdrawFile(entry.sealed, identity.sk, fileRelays());
 	dismissEntry(entry);
 	return true;
 }
@@ -11536,7 +11626,7 @@ function onDmMessage({ senderPubkey, messageID, content, timestamp, historical, 
 		} else if (desk?.on) {
 			// a card in the corner instead of a line in the feed. Not rationed: it is one
 			// card per person, and only people you know get here
-			noticeDm(conv, content);
+			noticeDm(conv, withoutRef(content));
 		} else if (allowDmNotify()) {
 			// somebody you know also writes a line into the feed. That stays theirs:
 			// the pill is a count you can ignore, a line in the channel you are
@@ -11816,7 +11906,7 @@ function openActionPopup(pubkey, entry, section = "") {
 		// and copy / save keep a line from the feed that's gone past
 		actionContext.media = savableMediaUrls(content);
 		actionCopy.hidden = !content.trim();
-		actionSaveMedia.hidden = !!entry?.file || (!actionContext.media.length && !content.trim());
+		actionSaveMedia.hidden = !!(entry?.file || entry?.sealed) || (!actionContext.media.length && !content.trim());
 		actionEdit.hidden = true;
 		actionDelete.hidden = true;
 		actionJoinGeo.hidden = true;
@@ -11850,7 +11940,7 @@ function openActionPopup(pubkey, entry, section = "") {
 	// refuses an edit that is not signed by the message's author (see applyEdit), so
 	// offering the button on somebody else's row would offer an action that every
 	// client on the network, including this one, throws away.
-	actionEdit.hidden = !(isSelf && actionContext.entryId && entry && !entry.system);
+	actionEdit.hidden = !(isSelf && actionContext.entryId && entry && !entry.system && !entry.sealed);
 	// Offered for any message with something in it - yours or anyone else's. A
 	// message carrying pictures saves the pictures (just their urls, so there's
 	// nothing to own); one that's only text saves the text.
@@ -11861,7 +11951,7 @@ function openActionPopup(pubkey, entry, section = "") {
 	syncRebroadcastAction();
 	// reactions hang off a stored entry: without one there is nothing to hang them on
 	actionReact.hidden = !actionContext.entryId;
-	actionSaveMedia.hidden = !!entry?.file || (!actionContext.media.length && !content.trim());
+	actionSaveMedia.hidden = !!(entry?.file || entry?.sealed) || (!actionContext.media.length && !content.trim());
 	// Offered on ANY message while the text censor is on - not just a flagged one.
 	// The profanity list is a guess at what you'd rather not see; this is you saying
 	// so directly. Pointless on a message already put away, which is why it checks.
@@ -13351,10 +13441,11 @@ function dmMessageHtml(m, peer = "") {
 	const images = extractImageUrls(m.content);
 	const { audio, video } = splitPlayableUrls(m.content);
 	const author = m.mine ? identity.pk : peer;
+	const sealed = fileRef(m.content);
 	const media =
-		renderImagePreviews({ id: m.id, pubkey: author, images }) + renderVideoPreviews({ id: m.id, pubkey: author, video }) + renderAudioPreviews({ audio });
+		renderImagePreviews({ id: m.id, pubkey: author, images }) + renderVideoPreviews({ id: m.id, pubkey: author, video }) + renderAudioPreviews({ audio }) + (sealed ? sealedHtml(sealed, m.id, author) : "");
 	// whatever is drawn above comes out of the text below it
-	const said = stripShownMedia(m.content, images.concat(audio, video));
+	const said = stripShownMedia(m.content, images.concat(audio, video, sealed ? sealed.text : []));
 
 	// An emote reads the same here as in chat: the whole "* ... *" muted, with no
 	// handle in front of it - it is narration, not something either of you said.
@@ -13416,9 +13507,11 @@ function openDmActionPopup(id, section = "msg") {
 	// the same name the thread header and the inbox use, so an emote cannot end up
 	// calling somebody something the rest of the panel doesn't
 	const who = msg.mine ? name || "anon" : conv.name || displayNameForPubkey(conv.pubkey);
-	const images = extractImageUrls(msg.content);
-	const play = splitPlayableUrls(msg.content);
-	const said = stripShownMedia(msg.content, images.concat(play.audio, play.video));
+	const words = withoutRef(msg.content);
+	const sealed = words !== msg.content;
+	const images = extractImageUrls(words);
+	const play = splitPlayableUrls(words);
+	const said = stripShownMedia(words, images.concat(play.audio, play.video));
 	actionContext = {
 		pubkey,
 		name: who,
@@ -13450,7 +13543,7 @@ function openDmActionPopup(id, section = "msg") {
 	// hidden rather than dead with cards switched off: openProfileCard would simply
 	// return, and a button that does nothing is worse than no button
 	actionProfile.hidden = !profilesActive();
-	actionSaveMedia.hidden = !actionContext.media.length && !said.trim();
+	actionSaveMedia.hidden = sealed || (!actionContext.media.length && !said.trim());
 	actionBlock.hidden = isSelf;
 	// ...and the same explicit hide, for the same reason - see the notes popup above.
 	actionWhitelist.hidden = true;
@@ -13467,7 +13560,7 @@ function openDmActionPopup(id, section = "msg") {
 	actionDisconnectRelay.hidden = true;
 	// same gate as chat: translation has to be able to run here, and there has to be
 	// something to translate
-	actionTranslate.hidden = !translateAvailable() || !said.trim();
+	actionTranslate.hidden = !translateAvailable() || !said.trim() || sealed;
 	setTranslateAction(msg.translation && !msg.translationHidden);
 	syncZapAction(pubkey, isSelf);
 	startActionParts(section, { ts: msg.ts }, said);
@@ -13913,7 +14006,7 @@ function lastTs(conv) {
 
 function dmRowHtml(conv, opts) {
 	const last = conv.messages[conv.messages.length - 1];
-	const preview = last ? (last.mine ? "→ " : "") + clipText(last.content, 40) : "";
+	const preview = last ? (last.mine ? "→ " : "") + clipText(withoutRef(last.content), 40) : "";
 	const unread = conv.unread ? `<span class="dmRowUnread">${conv.unread}</span>` : "";
 	// Above the timestamp rather than below it: it is the thing you came to this row
 	// to decide, and the time is the thing you glance at while deciding.
@@ -14225,7 +14318,7 @@ const SWIPE_LISTS = [
 			// the words without the media links drawn above them, as the popup has it
 			const images = extractImageUrls(msg.content);
 			const play = splitPlayableUrls(msg.content);
-			const content = stripShownMedia(msg.content, images.concat(play.audio, play.video));
+			const content = fileRef(msg.content) ? "" : stripShownMedia(msg.content, images.concat(play.audio, play.video));
 			return translateAct(content, msg, () => translateTapped({ dmId: msg.id, dm: conv.pubkey, content }));
 		},
 		reply(row) {
@@ -18398,37 +18491,40 @@ function uploadFailText(key, err) {
 // rediscovering: a chat image is permanent now instead of expiring overnight, and
 // the upload is authorized by a signature from the user's own key, so it is
 // attributable to them at the host rather than anonymous at ours.
-async function uploadAndQueue(blob, marker, target, original) {
-	const { url } = await uploadToBlossom(namedUploadFile(blob, original), identity);
-	deliverToTarget(target, `${marker} ${url}`);
+// A DM or a guild is encrypted, and a file on an upload host is not, so those two send
+// theirs another way: encrypted, over the relays (see nostr/sealedFile.js). It has to be
+// small for that.
+const isSealedTarget = (target) => !!(target && (target.dm || target.guildFreq));
+function maxUploadMb(target, max = MEDIA_MAX_MB) {
+	return isSealedTarget(target) ? 1 : max;
 }
 
-// Guild images took this path before chat did, for a reason that still holds: a
-// guild keeps its history, so a photo that outlived the conversation by an
-// afternoon was no use. It is now what everything does.
-async function uploadImageForGuild(blob, original, target) {
+async function uploadAndQueue(blob, marker, target, original) {
+	if (isSealedTarget(target)) {
+		const bytes = new Uint8Array(await blob.arrayBuffer());
+		const [kind, mime] = kindOf(bytes) || [];
+		if (!kind) return void appendSystem(t("composer.media_unsupported"));
+		const text = await sendFile({ bytes, mime, kind }, identity.sk, fileRelays());
+		holdSealed(fileRef(text), { kind, mime, bytes });
+		return void deliverToTarget(target, text);
+	}
 	const { url } = await uploadToBlossom(namedUploadFile(blob, original), identity);
-	deliverToTarget(target, `[image] ${url}`);
+	deliverToTarget(target, `${marker} ${url}`);
 }
 
 async function uploadMedia(file) {
 	// bind the destination NOW (see uploadAndQueue). Uploads are fire-and-forget -
 	// several can run concurrently, the button never blocks.
 	const target = currentSendTarget();
-	// Everything lands on the upload host now, so this is no longer a question of which
-	// host will take it - both numbers are under the one ceiling that applies. It is
-	// kept as a policy split: a guild photo is a deliberate thing posted to a room
-	// that keeps its history, and a chat image is a casual one, so chat stays on the
-	// tighter cap it has always had rather than being quietly loosened by a change
-	// that was about where uploads go.
-	const toGuild = !!(target && target.guildFreq);
-	const maxMb = toGuild ? UPLOAD_MAX_MB : MEDIA_MAX_MB;
-	if (file.size > maxMb * 1024 * 1024) {
-		appendSystem(t("system.upload_too_large", { max: maxMb }));
+	const sealed = isSealedTarget(target);
+	const maxMb = maxUploadMb(target);
+	// a photo is made to fit (a gif cannot be), so only what comes out of that is measured
+	if (file.size > (sealed && file.type !== "image/gif" ? UPLOAD_MAX_MB : maxMb) * 1024 * 1024) {
+		appendSystem(t("system.upload_too_large", { max: sealed && file.type !== "image/gif" ? UPLOAD_MAX_MB : maxMb }));
 		return;
 	}
 	try {
-		const blob = await cleanEncodeImage(file);
+		const blob = await (sealed ? shrinkImage(file) : cleanEncodeImage(file));
 		// the re-encode can still exceed the host cap (a big lossless png that even the
 		// jpeg fallback couldn't shrink enough) - catch it here with a clear message
 		// instead of a mystery server rejection.
@@ -18437,10 +18533,7 @@ async function uploadMedia(file) {
 			appendSystem(t("system.upload_too_large", { max: maxMb }));
 			return;
 		}
-		// both are the same upload now; the guild one only differs in fixing the
-		// marker to "[image]" rather than taking it from the caller
-		if (toGuild) await uploadImageForGuild(blob, file, target);
-		else await uploadAndQueue(blob, "[image]", target, file); // native bitchat's image marker
+		await uploadAndQueue(blob, "[image]", target, file); // native bitchat's image marker
 	} catch (err) {
 		console.error("[media] image upload failed:", err);
 		// a payload-too-large reads clearer as the size message than as the host's
@@ -18476,6 +18569,7 @@ const VIDEO_MAX_MB = UPLOAD_MAX_MB;
 
 async function uploadVideo(file) {
 	const target = currentSendTarget();
+	if (isSealedTarget(target)) return void appendSystem(t("system.video_sealed"));
 	if (file.size > VIDEO_MAX_MB * 1024 * 1024) {
 		appendSystem(t("system.upload_too_large", { max: VIDEO_MAX_MB }));
 		return;
@@ -18491,6 +18585,7 @@ async function uploadVideo(file) {
 
 async function uploadAudio(file) {
 	const target = currentSendTarget();
+	const maxMb = maxUploadMb(target, UPLOAD_MAX_MB);
 	file = asAudioFile(file);
 	// the accept= attribute is a suggestion to the picker, not a guarantee - a file
 	// dragged in or chosen through "all files" arrives here whatever it is
@@ -18498,8 +18593,8 @@ async function uploadAudio(file) {
 		appendSystem(t("system.audio_not_audio"));
 		return;
 	}
-	if (file.size > UPLOAD_MAX_MB * 1024 * 1024) {
-		appendSystem(t("system.upload_too_large", { max: UPLOAD_MAX_MB }));
+	if (file.size > maxMb * 1024 * 1024) {
+		appendSystem(t("system.upload_too_large", { max: maxMb }));
 		return;
 	}
 	appendSystem(t("system.audio_metadata"), SYSTEM_TTL_LONG_MS);
@@ -18507,7 +18602,7 @@ async function uploadAudio(file) {
 		await uploadAndQueue(file, "[voice]", target, file);
 	} catch (err) {
 		console.error("[media] audio upload failed:", err);
-		appendSystem(err && err.status === 413 ? t("system.upload_too_large", { max: UPLOAD_MAX_MB }) : uploadFailText("system.upload_failed", err));
+		appendSystem(err && err.status === 413 ? t("system.upload_too_large", { max: maxMb }) : uploadFailText("system.upload_failed", err));
 	}
 }
 

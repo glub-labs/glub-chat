@@ -1,13 +1,12 @@
 // Recording a voice note and sending it.
 
 import { t } from "../i18n/index.js";
-import { MEDIA_MAX_MB } from "../core/config.js";
 import { fmtRecTime, pickRecordMime } from "../core/upload-files.js";
 
 // The app's own functions this calls. app.js hands them over before anything here runs.
-let appendSystem, attachNoteMedia, currentSendTarget, uploadAndQueue, uploadFailText;
+let appendSystem, attachNoteMedia, currentSendTarget, maxUploadMb, uploadAndQueue, uploadFailText;
 export function wireVoiceNotes(app) {
-	({ appendSystem, attachNoteMedia, currentSendTarget, uploadAndQueue, uploadFailText } = app);
+	({ appendSystem, attachNoteMedia, currentSendTarget, maxUploadMb, uploadAndQueue, uploadFailText } = app);
 }
 
 export const mediaMenu = document.getElementById("mediaMenu");
@@ -31,6 +30,11 @@ let recTarget = null;
 let recToNotes = false; // this recording belongs to the note composer, not to chat
 let recSend = false; // stopVoiceRecording() sets this so onstop knows upload vs discard
 const REC_MAX_MS = 5 * 60_000; // hard cap so a forgotten recording can't run forever
+// In a dm or a guild the recording travels inside the chat and has to fit there: speech
+// at this rate is clear, and five minutes of it fit. A browser that records at a rate of
+// its own gets as long as that rate allows.
+const SMALL_BITS = 24_000;
+let recMaxMs = REC_MAX_MS;
 
 // swap the compose row for the recording row (and back). Which row it replaces
 // follows wherever mountMediaUi() last put the bar, so stopping restores the same
@@ -78,7 +82,12 @@ export async function startVoiceRecording({ toNotes = false } = {}) {
 	recChunks = [];
 	recSend = false;
 	try {
-		mediaRecorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+		const maxMb = toNotes ? Infinity : maxUploadMb(recTarget);
+		const opts = mime ? { mimeType: mime } : {};
+		if (maxMb <= 1) opts.audioBitsPerSecond = SMALL_BITS;
+		mediaRecorder = new MediaRecorder(recStream, opts);
+		const bits = Math.max(SMALL_BITS, mediaRecorder.audioBitsPerSecond || 128_000);
+		recMaxMs = maxMb <= 1 ? Math.min(REC_MAX_MS, ((maxMb * 1024 * 1024 * 8) / bits) * 850) : REC_MAX_MS;
 	} catch {
 		stopRecStream();
 		appendSystem(t("system.voice_unsupported"));
@@ -95,7 +104,7 @@ export async function startVoiceRecording({ toNotes = false } = {}) {
 	recTimer = setInterval(() => {
 		const elapsed = Date.now() - recStartMs;
 		recTime.textContent = fmtRecTime(elapsed);
-		if (elapsed >= REC_MAX_MS) stopVoiceRecording(true); // auto-send at the cap
+		if (elapsed >= recMaxMs) stopVoiceRecording(true); // auto-send at the cap
 	}, 250);
 }
 
@@ -127,8 +136,9 @@ function onRecordingStop() {
 	recChunks = [];
 	if (!send || !chunks.length) return; // cancelled, or nothing captured
 	const blob = new Blob(chunks, { type });
-	if (blob.size > MEDIA_MAX_MB * 1024 * 1024) {
-		appendSystem(t("system.upload_too_large", { max: MEDIA_MAX_MB }));
+	const maxMb = maxUploadMb(toNotes ? null : target);
+	if (blob.size > maxMb * 1024 * 1024) {
+		appendSystem(t("system.upload_too_large", { max: maxMb }));
 		return;
 	}
 	if (toNotes) {
@@ -139,7 +149,7 @@ function onRecordingStop() {
 	}
 	uploadAndQueue(blob, "[voice]", target).catch((err) => {
 		console.error("[media] voice upload failed:", err);
-		appendSystem(err && err.status === 413 ? t("system.upload_too_large", { max: MEDIA_MAX_MB }) : uploadFailText("system.upload_failed", err));
+		appendSystem(err && err.status === 413 ? t("system.upload_too_large", { max: maxMb }) : uploadFailText("system.upload_failed", err));
 	});
 }
 

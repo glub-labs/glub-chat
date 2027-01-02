@@ -707,6 +707,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "جارٍ التحميل…",
+		file_gone: "لم يعد موجودًا على المرحّلات — اضغط للمحاولة مجددًا",
 		more: "المزيد",
 		less: "أقل",
 		reveal: "[كشف]",
@@ -974,6 +976,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "مقاطع الفيديو أكبر من أن تُرسل في الرسائل الخاصة والنقابات",
 		history_usage: "الاستخدام: /history @name (أو npub)",
 		history_ambiguous: "أكثر من شخص باسم {name} - أضف الوسم #",
 		history_unknown: "لا أحد باسم {name} هنا - جرّب npub",

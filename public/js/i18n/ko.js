@@ -670,6 +670,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "불러오는 중…",
+		file_gone: "릴레이에 더 이상 없습니다 — 탭하여 다시 시도",
 		more: "더 보기",
 		less: "접기",
 		reveal: "[보기]",
@@ -930,6 +932,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "동영상은 너무 커서 dm과 길드에서 보낼 수 없습니다",
 		history_usage: "사용법: /history @이름 (또는 npub)",
 		history_ambiguous: "{name}(이)라는 사람이 여럿입니다 - #태그를 붙이세요",
 		history_unknown: "여기 {name}(이)라는 사람이 없습니다 - npub로 시도하세요",

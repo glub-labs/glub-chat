@@ -666,6 +666,8 @@ export default {
 	},
 
 	message: {
+		file_loading: "加载中…",
+		file_gone: "中继上已没有此文件 —— 点按重试",
 		more: "展开",
 		less: "收起",
 		reveal: "[显示]",
@@ -926,6 +928,7 @@ export default {
 	},
 
 	system: {
+		video_sealed: "视频太大，无法在私信和公会中发送",
 		history_usage: "用法：/history @名字（或 npub）",
 		history_ambiguous: "不止一人叫 {name} - 请加上 #标签",
 		history_unknown: "这里没有叫 {name} 的人 - 试试 npub",

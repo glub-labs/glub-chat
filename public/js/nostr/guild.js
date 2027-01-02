@@ -55,18 +55,10 @@
 //     waiting. Persistence and deniability are genuinely opposed here, and this
 //     picks persistence - which is the right call for a room you return to, and the
 //     wrong one for anything you'd rather leave no trace of.
-//   * uploaded media is hosted UNENCRYPTED, exactly as it is for public channels.
-//     What the seal protects is the link, not the bytes: only members learn the url,
-//     but anyone who obtains it - or who runs the host - can fetch the file. That is
-//     a different guarantee from the one the rest of this module provides, and worth
-//     knowing before sending something sensitive. Two hosts are involved:
-//       - photos go to the upload host (Blossom), because a guild keeps its history and media that
-//         evaporates with it is no use. They are permanent and public, and the NIP-98
-//         upload is signed with your identity key, so the host learns which pubkey
-//         posted each one - the same trade the profile and notes uploads already make.
-//       - voice notes stay on glub's api, which prunes within a day. Deliberately
-//         ephemeral rather than unsupported: the api takes audio and the upload host (Blossom)'s
-//         free tier is an image host.
+//   * photos and voice notes are encrypted too, and travel over relays rather than an
+//     upload host (see sealedFile.js). A message holds the key to its file, so anyone who
+//     can read the message, now or later, can open the file. Links to media hosted
+//     elsewhere are still only links: the seal covers the address, not what is there.
 
 import { finalizeEvent, verifyEvent } from "https://esm.sh/nostr-tools@2";
 import { DELETE_KIND, makeDeleteEvent } from "./protocol.js";
