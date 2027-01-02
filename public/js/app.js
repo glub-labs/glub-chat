@@ -22108,6 +22108,30 @@ const appEl = document.getElementById("app");
 	measure();
 })();
 
+// --- a stream's chat, while typing ------------------------------------------------
+//
+// The keyboard takes half the screen, and the player with everything around it is taller
+// than the other half: the box being typed in ended up under the keyboard. So while it is
+// up the page is only the picture, made smaller, the lines and the box (see .liveTyping).
+const tallest = new Map(); // screen width -> the most height seen at it: no keyboard
+let livePageTop = 0;
+function fitLiveTyping(h, typing, below) {
+	const w = Math.round(window.innerWidth);
+	tallest.set(w, Math.max(h, tallest.get(w) || 0));
+	const on = typing && document.activeElement === liveChatInput && h < tallest.get(w) * 0.78;
+	const was = liveGate.classList.contains("liveTyping");
+	if (!on && !was) return;
+	if (on !== was) {
+		if (on) livePageTop = liveDetail.scrollTop;
+		liveGate.classList.toggle("liveTyping", on);
+		liveDetail.scrollTop = on ? 0 : livePageTop;
+	}
+	// the line at the foot of the list stays there, whichever one the reader is at
+	liveChatList.scrollTop = liveChatList.scrollHeight - liveChatList.clientHeight - below;
+}
+// sending is not the end of typing: the buttons do not take the keyboard away
+for (const b of [liveMediaBtn, liveChatForm.querySelector(".liveChatSend")]) b.addEventListener("mousedown", (e) => e.preventDefault());
+
 function fitViewport() {
 	const vv = window.visualViewport;
 	if (!vv) return;
@@ -22144,6 +22168,7 @@ function fitViewport() {
 		}
 	}
 	document.documentElement.style.setProperty("--standalone-inset-b", `${standaloneInsetB}px`);
+	const liveBelow = liveOpen ? liveChatList.scrollHeight - liveChatList.scrollTop - liveChatList.clientHeight : 0; // before anything changes size
 	appEl.style.height = `${h}px`;
 	// expose the same measured height to the fixed DM panels so their bottom-
 	// anchored composer rides above the keyboard too (see --vvh in the css).
@@ -22159,6 +22184,7 @@ function fitViewport() {
 	// ...and for a field that is NOT bottom-anchored, put back what the pan was for,
 	// this time by scrolling the list it lives in rather than the whole page. After
 	// the height above, so it measures the box the keyboard actually left behind.
+	fitLiveTyping(h, typing, liveBelow);
 	if (typing) keepFieldInView(ae);
 	if (autoScroll) scrollToBottom();
 	// ...and the same for the dm thread, but ONLY while it is pinned to the bottom.

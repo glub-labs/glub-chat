@@ -14590,6 +14590,39 @@ b {
 	filter: brightness(1.15);
 }
 
+/* WHILE THE KEYBOARD IS UP (see fitLiveTyping in app.js): the picture, smaller, then the
+   lines, then the box right on the keyboard. Nothing here scrolls but the lines. */
+#liveGate.liveTyping :is(.usersHeader, .liveStatus, .liveModeBtn, .liveBack, .liveLinks, .liveTabs) {
+	display: none;
+}
+#liveGate.liveTyping .usersPanel {
+	gap: 0;
+}
+#liveGate.liveTyping .liveDetail {
+	overflow: hidden;
+	gap: 6px;
+}
+#liveGate.liveTyping :is(.livePlayer, .liveposter) {
+	aspect-ratio: auto;
+	height: calc(var(--vvh, 100vh) * 0.36);
+}
+#liveGate.liveTyping .liveChatPane:not([hidden]) {
+	flex: 1 1 0;
+	min-height: 0;
+	gap: 4px;
+}
+/* the home indicator is behind the keyboard */
+#liveGate.liveTyping .liveChatForm {
+	padding-bottom: 8px;
+}
+/* on its side there is no room for a picture at all; it goes on playing */
+@media (orientation: landscape) and (max-width: 950px) {
+	#liveGate.liveTyping .liveStage {
+		height: 0;
+		overflow: hidden;
+	}
+}
+
 /* the stream that is playing, in the list */
 .liveCard.tuned {
 	border-color: var(--accent);
