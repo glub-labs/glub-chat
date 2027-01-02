@@ -159,7 +159,7 @@ export async function drawMyCode(box) {
 }
 // A button that shows a code says "hide" while it is up: `key`, and `key`_hide. The key goes on the element,
 // so a change of language re-reads the right one.
-export function codeLabel(btn, box, key) {
+function codeLabel(btn, box, key) {
 	btn.dataset.i18n = box.hidden ? key : `${key}_hide`;
 	btn.textContent = t(btn.dataset.i18n);
 	btn.setAttribute("aria-expanded", String(!box.hidden));

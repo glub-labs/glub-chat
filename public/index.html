@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=211" />
+		<link rel="stylesheet" href="/css/style.css?v=212" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1235,8 +1235,12 @@
 					     to the end of this line; it reads as one of the card's ROWS rather
 					     than as an appendix to the name, so it moved down to sit with the
 					     npub. -->
-					<!-- their npub, over the top right corner (ui/profile-qr.js) -->
-					<div id="profileQr" class="profileQr" hidden></div>
+					<!-- their npub, in the top right corner: the icon opens the code, a tap on
+					     the code puts it away (ui/profile-qr.js) -->
+					<button id="profileCode" class="profileCode" type="button" aria-label="show npub QR" data-i18n-aria="profile.code">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M7 7h.01M17 7h.01M7 17h.01M14 14h2v2M20 14v2h-2M14 20h2M18 20h2v-1"/></svg>
+					</button>
+					<button id="profileQr" class="profileQr" type="button" aria-label="hide npub QR" data-i18n-aria="profile.code_hide" hidden></button>
 					<div class="profileHead">
 						<div id="profileName" class="profileName"></div>
 					</div>
@@ -1269,7 +1273,6 @@
 					<!-- your own card only -->
 					<button id="profileEdit" class="actionBtn profileAction" type="button" data-i18n="profile.edit" hidden>edit profile</button>
 					<button id="profileDm" class="actionBtn profileAction" type="button" data-i18n="actions.dm">direct message</button>
-					<button id="profileCode" class="actionBtn profileAction" type="button" data-i18n="profile.code">show npub QR</button>
 					<!-- What the people this person follows are SAYING. Hidden unless their
 					     contact list turns out to have somebody on it - a feed of nobody is a
 					     button that can only disappoint - so it appears a moment after the
@@ -2104,6 +2107,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=364"></script>
+		<script type="module" src="/js/app.js?v=365"></script>
 	</body>
 </html>

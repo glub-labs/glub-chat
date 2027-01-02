@@ -10236,9 +10236,47 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	margin-top: -40px;
 }
 
-/* the card's npub, over the corner: ui/profile-qr.js says how big */
+/* the card's npub, in the corner (ui/profile-qr.js): the icon that opens it... */
+.profileCode {
+	position: absolute;
+	top: 4px;
+	inset-inline-end: 4px;
+	z-index: 2;
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.profileCode svg {
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: square;
+}
+/* over somebody's banner, which can be any colour */
+.profileCard.hasBanner .profileCode {
+	color: #fff;
+	filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+}
+.profileCode:hover {
+	opacity: 0.8;
+}
+/* ...and the code, which says how big itself */
 .profileQr {
 	position: absolute;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	top: 12px;
 	inset-inline-end: 12px;
 	z-index: 2;

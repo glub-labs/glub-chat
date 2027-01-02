@@ -68,7 +68,7 @@ import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, is
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
 import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
-import { closeGroupGate, codeLabel, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
+import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
@@ -1165,7 +1165,6 @@ const profileNotes = document.getElementById("profileNotes");
 const profileDm = document.getElementById("profileDm");
 const profileEditBtn = document.getElementById("profileEdit");
 const profileCode = document.getElementById("profileCode");
-const profileQr = document.getElementById("profileQr");
 const profileAdded = document.getElementById("profileAdded");
 const profileFollowers = document.getElementById("profileFollowers");
 const profileFeed = document.getElementById("profileFeed");
@@ -6203,7 +6202,6 @@ async function openProfileCard(pubkey) {
 	profileDm.hidden = isSelf || inTheirThread;
 	profileEditBtn.hidden = !isSelf;
 	hideNpubCode();
-	codeLabel(profileCode, profileQr, "profile.code");
 	syncProfileWhitelist();
 	updateAddedButtons();
 	// the list is the key's, so make sure we have read it before offering to edit it
@@ -16152,12 +16150,10 @@ profileEditBtn.addEventListener("click", () => {
 	document.getElementById("profileEditSection").scrollIntoView({ block: "start" });
 });
 
-profileCode.addEventListener("click", async () => {
+profileCode.addEventListener("click", () => {
 	const npub = profileNpub.dataset.npub;
-	if (!profileQr.hidden) hideNpubCode();
 	// if the library does not load, the npub is right there to copy
-	else await showNpubCode(npub, () => profileNpub.dataset.npub === npub).catch(() => {});
-	codeLabel(profileCode, profileQr, "profile.code");
+	showNpubCode(npub, () => profileNpub.dataset.npub === npub).catch(() => {});
 });
 
 // How many streams are on, for the menu: the big relays asked now and then, not the whole
