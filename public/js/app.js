@@ -6302,28 +6302,16 @@ const followsCache = new Map(); // pubkey -> string[] of pubkeys they follow
 let followFeedToken = 0;
 let followFeedFor = { pubkey: "", who: "", follows: [] };
 
-// Both controls that lead somewhere through this person's follow list - the feed,
-// and `favorites` which is the list itself. Neither is worth offering until there
-// is a list: "favorites" opening on "follows nobody" was a button whose only
-// possible outcome was to say there was nothing there.
-//
-// The cost of the rule is that an unreachable relay now reads the same as an empty
-// list - both leave the buttons off.
-// Reading somebody else's feed is a developer's tool: it goes wherever the list does, in
-// developer mode only.
+// Reading somebody else's feed is a developer's tool: developer mode only, and only where
+// they follow somebody for it to be made of. (The two lists are always offered.)
 function syncFeedButton() {
-	profileFeed.hidden = profileAdded.hidden || !getDevMode();
-}
-
-function syncFollowControls(show) {
-	profileAdded.hidden = !show;
-	syncFeedButton();
+	profileFeed.hidden = !followFeedFor.follows.length || !getDevMode();
 }
 
 function resetFollowFeed() {
 	followFeedToken++;
-	syncFollowControls(false);
 	followFeedFor = { pubkey: "", who: "", follows: [] };
+	syncFeedButton();
 }
 
 // Answers with what happened: "ok", "unreachable", "none" (follows nobody), "stale"
@@ -6371,7 +6359,7 @@ async function lookUpFollowFeed(pubkey) {
 	if (!follows.length) return "none"; // follows nobody: no buttons, nothing to explain
 
 	followFeedFor = { pubkey: pk, who: displayNameForPubkey(pk), follows };
-	syncFollowControls(true);
+	syncFeedButton();
 	return "ok";
 }
 
@@ -6681,13 +6669,7 @@ function updateAddedButtons() {
 	profileBlock.setAttribute("data-i18n", blocked ? "actions.unblock" : "actions.block");
 	profileBlock.textContent = t(blocked ? "actions.unblock" : "actions.block");
 	syncProfileFaces(); // following them is what clears their pictures
-	// `favorites` is NOT set here any more: whether this person has a follow list to
-	// show is a question for the follow lookup (see syncFollowControls), and this
-	// runs before it has an answer - and again after every add/remove, where
-	// un-hiding it would put the button back on a card that had none.
-	//
-	// Your own card is the one place where adding somebody can turn the list from
-	// empty into not-empty while you are looking at it, so it re-asks.
+	// adding somebody on your own card can be what gives you a feed, so it re-asks
 	if (isSelf) lookUpFollowFeed(pk);
 }
 
@@ -6787,9 +6769,10 @@ async function openAddedList(pubkey) {
 	addedFollowers = null;
 	const token = ++addedListToken;
 	const isSelf = pk === identity.pk.toLowerCase();
-	renderAddedTitle();
-	addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t("added.loading"))}</div>`;
+	addedListRows = null;
+	addedReading = true;
 	addedGate.classList.add("show");
+	renderAddedList();
 
 	// our own list is already here (or on its way); everyone else's is a fresh read
 	let follows;
@@ -6801,6 +6784,7 @@ async function openAddedList(pubkey) {
 		follows = res.reachedRelays ? FOLLOW.followsFrom(res.tags) : null;
 	}
 	if (token !== addedListToken) return; // a later open won the race
+	addedReading = false;
 	addedListRows = follows;
 	renderAddedList();
 	// names make the list readable, and most of these people have never said a word
@@ -6837,12 +6821,8 @@ function renderAddedTitle() {
 function renderAddedList() {
 	renderAddedTitle();
 	const by = addedFollowers;
-	if (by && (addedReading || !by.reached) && !addedListRows?.length) {
+	if (!addedListRows?.length && (addedReading || !addedListRows || (by && !by.reached))) {
 		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t(addedReading ? "added.loading" : "added.by_unreachable"))}</div>`;
-		return;
-	}
-	if (addedListRows === null) {
-		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t("added.unreachable"))}</div>`;
 		return;
 	}
 	if (!addedListRows.length) {
