@@ -10236,6 +10236,40 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	margin-top: -40px;
 }
 
+/* your npub, over the corner: ui/profile-qr.js says how big */
+.profileQr {
+	position: absolute;
+	top: 12px;
+	inset-inline-end: 12px;
+	z-index: 2;
+	filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 45%, transparent));
+	animation: profileQrIn 0.28s ease-out;
+}
+/* white and black in every theme, because a camera has to read it */
+.profileQr svg {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	padding: 9px;
+	background: #fff;
+	overflow: visible; /* rounded corners round the card, not the squares on it */
+}
+@keyframes profileQrIn {
+	from {
+		opacity: 0;
+		clip-path: inset(0 0 100% 0);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.profileQr {
+		animation: none;
+	}
+}
+.profileQrRoom {
+	flex: none;
+}
+
 /* the handle, and the notes control pinned to the far end of the same line.
    baseline-aligned rather than centred so the small label sits on the handle's
    line rather than floating in the middle of a wrapped one. */
@@ -15498,9 +15532,6 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) #wlPill { display: none !i
 	display: block;
 	width: 100%;
 	height: 100%;
-}
-#profileQr {
-	margin-top: 12px;
 }
 /* a zap's amounts: one tap each, the choice made is the one lit */
 .walletZapAmounts {

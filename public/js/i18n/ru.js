@@ -259,8 +259,8 @@ export default {
 
 	profile: {
 		edit: "изменить профиль",
-		code: "показать мой код",
-		code_hide: "скрыть мой код",
+		code: "показать QR npub",
+		code_hide: "скрыть QR npub",
 		zaps_one: "{amount} sats за 1 зап",
 		zaps_n: "{amount} sats за {n} запов",
 		zaps_title: "{amount} sats за последние {n} проверенных запов",
@@ -506,6 +506,8 @@ export default {
 	},
 
 	groups: {
+		code: "показать QR-приглашение",
+		code_hide: "скрыть QR-приглашение",
 
 		intro: "читать могут только те, кого добавили вы или админ группы. работает с bitchat.",
 		name_ph: "название группы",

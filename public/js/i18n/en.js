@@ -265,8 +265,8 @@ export default {
 
 	profile: {
 		edit: "edit profile",
-		code: "show my code",
-		code_hide: "hide my code",
+		code: "show npub QR",
+		code_hide: "hide npub QR",
 		zaps_one: "{amount} sats from 1 zap",
 		zaps_n: "{amount} sats from {n} zaps",
 		zaps_title: "{amount} sats received in their last {n} zaps that check out",
@@ -694,6 +694,8 @@ export default {
 	},
 
 	groups: {
+		code: "show invite QR",
+		code_hide: "hide invite QR",
 
 		intro: "only people you or the group's admin add can read it. works with bitchat.",
 		name_ph: "group name",

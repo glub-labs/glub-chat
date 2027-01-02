@@ -260,8 +260,8 @@ export default {
 
 	profile: {
 		edit: "编辑资料",
-		code: "显示我的二维码",
-		code_hide: "隐藏我的码",
+		code: "显示 npub 二维码",
+		code_hide: "隐藏 npub 二维码",
 		zaps_one: "1 次打赏共 {amount} sats",
 		zaps_n: "{n} 次打赏共 {amount} sats",
 		zaps_title: "最近 {n} 次经验证的打赏共收到 {amount} sats",
@@ -502,6 +502,8 @@ export default {
 	},
 
 	groups: {
+		code: "显示邀请二维码",
+		code_hide: "隐藏邀请二维码",
 
 		intro: "只有你或群管理员添加的人才能阅读。可与 bitchat 互通。",
 		name_ph: "群名称",

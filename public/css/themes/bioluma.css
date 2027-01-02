@@ -1395,3 +1395,8 @@ html.desk[data-theme="bioluma"] .monDot {
 html.desk[data-theme="bioluma"] #inputbar::before {
 	border-radius: 0 0 var(--desk-radius) var(--desk-radius);
 }
+
+/* the npub code in this theme's own corners (ui/profile-qr.js) */
+html[data-theme="bioluma"] .profileQr svg {
+	border-radius: 16px;
+}

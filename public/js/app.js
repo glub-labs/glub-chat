@@ -67,6 +67,7 @@ import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcPro
 import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
+import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
 import { closeGroupGate, codeLabel, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
@@ -6201,8 +6202,8 @@ async function openProfileCard(pubkey) {
 	const inTheirThread = activeDmPubkey === pubkey.toLowerCase() && dmGate.classList.contains("show");
 	profileDm.hidden = isSelf || inTheirThread;
 	profileEditBtn.hidden = profileCode.hidden = !isSelf;
-	profileQr.hidden = true;
-	codeLabel(profileCode, profileQr);
+	hideNpubCode();
+	codeLabel(profileCode, profileQr, "profile.code");
 	syncProfileWhitelist();
 	updateAddedButtons();
 	// the list is the key's, so make sure we have read it before offering to edit it
@@ -16152,22 +16153,11 @@ profileEditBtn.addEventListener("click", () => {
 });
 
 profileCode.addEventListener("click", async () => {
-	if (!profileQr.hidden) {
-		profileQr.hidden = true;
-		return codeLabel(profileCode, profileQr);
-	}
 	const npub = profileNpub.dataset.npub;
-	try {
-		const { default: qrcode } = await import("https://esm.sh/qrcode-generator@1.4.4");
-		const qr = qrcode(0, "M");
-		qr.addData(`nostr:${npub}`);
-		qr.make();
-		if (profileCode.hidden || profileNpub.dataset.npub !== npub) return; // another card by now
-		profileQr.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-		profileQr.hidden = false;
-		codeLabel(profileCode, profileQr);
-		profileQr.scrollIntoView({ block: "nearest" });
-	} catch {} // the library did not load; the npub is right there to copy
+	if (!profileQr.hidden) hideNpubCode();
+	// if the library does not load, the npub is right there to copy
+	else await showNpubCode(npub, () => !profileCode.hidden && profileNpub.dataset.npub === npub).catch(() => {});
+	codeLabel(profileCode, profileQr, "profile.code");
 });
 
 // How many streams are on, for the menu: the big relays asked now and then, not the whole

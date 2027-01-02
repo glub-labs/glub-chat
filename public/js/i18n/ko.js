@@ -265,8 +265,8 @@ export default {
 
 	profile: {
 		edit: "프로필 편집",
-		code: "내 코드 보기",
-		code_hide: "내 코드 숨기기",
+		code: "npub QR 보기",
+		code_hide: "npub QR 숨기기",
 		zaps_one: "잽 1회로 {amount} sats",
 		zaps_n: "잽 {n}회로 {amount} sats",
 		zaps_title: "확인된 최근 잽 {n}회로 받은 {amount} sats",
@@ -506,6 +506,8 @@ export default {
 	},
 
 	groups: {
+		code: "초대 QR 보기",
+		code_hide: "초대 QR 숨기기",
 
 		intro: "나 또는 그룹 관리자가 추가한 사람만 읽을 수 있습니다. bitchat과 호환됩니다.",
 		name_ph: "그룹 이름",

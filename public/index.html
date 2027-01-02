@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=210" />
+		<link rel="stylesheet" href="/css/style.css?v=211" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -192,7 +192,7 @@
 		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
 		     bump it with style.css's ?v= whenever one of them changes. -->
 		<script>
-			window.GLUB_THEME_CSS_V = "47";
+			window.GLUB_THEME_CSS_V = "48";
 			try {
 				var themeName = document.documentElement.getAttribute("data-theme");
 				if (/^[a-z0-9-]+$/.test(themeName || "")) {
@@ -967,7 +967,7 @@
 						<div id="groupPasteState" class="groupPasteState" hidden></div>
 						<div class="guildActions">
 							<button id="groupLinkCopy" type="button" class="idBtn" data-i18n="groups.link_copy">copy my link</button>
-							<button id="groupLinkQr" type="button" class="idBtn" data-i18n="profile.code">show my code</button>
+							<button id="groupLinkQr" type="button" class="idBtn" data-i18n="groups.code">show invite QR</button>
 						</div>
 						<div id="groupQr" class="walletQr" hidden></div>
 					</div>
@@ -1235,6 +1235,8 @@
 					     to the end of this line; it reads as one of the card's ROWS rather
 					     than as an appendix to the name, so it moved down to sit with the
 					     npub. -->
+					<!-- your own card only: over the top right corner (ui/profile-qr.js) -->
+					<div id="profileQr" class="profileQr" hidden></div>
 					<div class="profileHead">
 						<div id="profileName" class="profileName"></div>
 					</div>
@@ -1245,6 +1247,7 @@
 					<div id="profileIdent" class="profileIdent"></div>
 					<!-- zaps received, from receipts that check out (see zapReceipts.js) -->
 					<div id="profileZaps" class="profileZaps" hidden></div>
+					<div id="profileQrRoom" class="profileQrRoom"></div>
 					<div id="profileAbout" class="profileAbout"></div>
 					<!-- the website sits with the bio, not with the npub: it is part of
 					     what someone says about themselves, and the rule above the bio is
@@ -1265,8 +1268,7 @@
 					     not while reading somebody's profile. -->
 					<!-- your own card only -->
 					<button id="profileEdit" class="actionBtn profileAction" type="button" data-i18n="profile.edit" hidden>edit profile</button>
-					<button id="profileCode" class="actionBtn profileAction" type="button" data-i18n="profile.code" hidden>show my code</button>
-					<div id="profileQr" class="walletQr" hidden></div>
+					<button id="profileCode" class="actionBtn profileAction" type="button" data-i18n="profile.code" hidden>show npub QR</button>
 					<button id="profileDm" class="actionBtn profileAction" type="button" data-i18n="actions.dm">direct message</button>
 					<!-- What the people this person follows are SAYING. Hidden unless their
 					     contact list turns out to have somebody on it - a feed of nobody is a
@@ -2102,6 +2104,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=361"></script>
+		<script type="module" src="/js/app.js?v=362"></script>
 	</body>
 </html>

@@ -259,8 +259,8 @@ export default {
 
 	profile: {
 		edit: "प्रोफ़ाइल संपादित करें",
-		code: "मेरा कोड दिखाएँ",
-		code_hide: "मेरा कोड छिपाएँ",
+		code: "npub QR दिखाएँ",
+		code_hide: "npub QR छिपाएँ",
 		zaps_one: "1 ज़ैप से {amount} sats",
 		zaps_n: "{n} ज़ैप से {amount} sats",
 		zaps_title: "पिछले {n} सत्यापित ज़ैप में {amount} sats मिले",
@@ -501,6 +501,8 @@ export default {
 	},
 
 	groups: {
+		code: "आमंत्रण QR दिखाएँ",
+		code_hide: "आमंत्रण QR छिपाएँ",
 
 		intro: "केवल वही लोग पढ़ सकते हैं जिन्हें आप या समूह के एडमिन जोड़ें। bitchat के साथ काम करता है।",
 		name_ph: "समूह का नाम",

@@ -267,8 +267,8 @@ export default {
 
 	profile: {
 		edit: "تعديل الملف",
-		code: "إظهار رمزي",
-		code_hide: "إخفاء رمزي",
+		code: "إظهار رمز npub",
+		code_hide: "إخفاء رمز npub",
 		zaps_one: "{amount} ساتوشي من زاب واحد",
 		zaps_n: "{amount} ساتوشي من {n} زاب",
 		zaps_title: "{amount} ساتوشي في آخر {n} زاب موثّقة",
@@ -523,6 +523,8 @@ export default {
 	},
 
 	groups: {
+		code: "إظهار رمز الدعوة",
+		code_hide: "إخفاء رمز الدعوة",
 
 		intro: "لا يقرؤها إلا من تضيفه أنت أو مشرف المجموعة. تعمل مع bitchat.",
 		name_ph: "اسم المجموعة",
