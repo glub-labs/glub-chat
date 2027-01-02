@@ -25,7 +25,7 @@ export default {
 		title: "меню",
 		rename: "изменить имя",
 		settings: "настройки",
-		settings_hint: "имя, тема, фильтры, ключи",
+		settings_hint: "тема, фильтры, ключи",
 		messages: "сообщения",
 		messages_hint: "зашифрованные личные сообщения",
 		guilds: "гильдии",
@@ -34,7 +34,7 @@ export default {
 		map_hint: "каналы по месту",
 		feed: "лента",
 		feed_hint: "посты тех, на кого вы подписаны",
-		live: "прямые эфиры",
+		live: "эфиры",
 		live_hint: "прямые трансляции и их чат",
 		wallet: "кошелёк",
 		wallet_hint: "экэш cashu",
@@ -43,6 +43,13 @@ export default {
 		monitor_busiest: "самые активные каналы",
 		monitor_relays: "релеи",
 		talking: { one: "{count} человек в разговоре", few: "{count} человека в разговоре", many: "{count} человек в разговоре", other: "{count} человека в разговоре" },
+		profile: "профиль",
+		profile_hint: "ваша карточка и посты",
+		unread: "непрочитанных: {count}",
+		live_now: "сейчас в эфире: {count}",
+		balance_hidden: "баланс скрыт",
+		balance_show: "показать баланс",
+		balance_hide: "скрыть баланс",
 	},
 
 	settings: {
@@ -229,6 +236,8 @@ export default {
 	},
 
 	profile: {
+		edit: "изменить профиль",
+		code: "показать мой код",
 		zaps_one: "{amount} sats за 1 зап",
 		zaps_n: "{amount} sats за {n} запов",
 		zaps_title: "{amount} sats за последние {n} проверенных запов",

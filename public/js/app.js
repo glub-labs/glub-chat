@@ -378,6 +378,7 @@ import {
 	toggleMediaMenu,
 	wireVoiceNotes,
 } from "./features/voice-notes.js";
+import { menuOpened, syncMenu, wireMainMenu } from "./features/main-menu.js";
 import { closeSettingsChecked, loadedProfileContent, profileEditLoadedPk, syncProfileEditVisibility, wireProfileEdit } from "./features/profile-edit.js";
 import { noteReactedByMe, openNoteReactPicker, openReactPicker, reactOnNote, wireReactionPicker } from "./features/reaction-picker.js";
 import { gameBot, gamePlay, gameStart, ingestSideEvent, pollStart, pollVote, sudoStart, sudoTapCell, sudoTapDigit, wireGames } from "./features/games.js";
@@ -1151,6 +1152,9 @@ const profileIdent = document.getElementById("profileIdent");
 const profileAbout = document.getElementById("profileAbout");
 const profileNotes = document.getElementById("profileNotes");
 const profileDm = document.getElementById("profileDm");
+const profileEditBtn = document.getElementById("profileEdit");
+const profileCode = document.getElementById("profileCode");
+const profileQr = document.getElementById("profileQr");
 const profileAdded = document.getElementById("profileAdded");
 const profileFeed = document.getElementById("profileFeed");
 const profileAdd = document.getElementById("profileAdd");
@@ -2625,6 +2629,7 @@ if (typeof ResizeObserver === "function") {
 
 // a new language redraws the page in it (rows and the corner button alike)
 onLocaleChange(() => {
+	syncMenu();
 	if (!channelsView.hidden) syncChannelsView();
 });
 
@@ -5016,6 +5021,7 @@ let ownSuffix = identity.pk.slice(-4);
 // places to go, and it asks nothing.
 function openNameGate() {
 	nameGate.classList.add("show");
+	menuOpened();
 }
 
 function closeNameGate() {
@@ -6183,6 +6189,8 @@ async function openProfileCard(pubkey) {
 	// header - "direct message" would put you back exactly where you already are.
 	const inTheirThread = activeDmPubkey === pubkey.toLowerCase() && dmGate.classList.contains("show");
 	profileDm.hidden = isSelf || inTheirThread;
+	profileEditBtn.hidden = profileCode.hidden = !isSelf;
+	profileQr.hidden = true;
 	syncProfileWhitelist();
 	updateAddedButtons();
 	// the list is the key's, so make sure we have read it before offering to edit it
@@ -11316,6 +11324,7 @@ function requestUnread() {
 // appears when there are unread DMs and hides once you're caught up; otherwise
 // the contacts list is reached by opening any DM and hitting exit.
 function updateDmPill() {
+	syncMenu();
 	const unread = totalUnread();
 	if (unread <= 0) {
 		dmPill.hidden = true;
@@ -15956,6 +15965,53 @@ function exitMenuPage(key, close) {
 	if (back) openNameGate();
 }
 
+// Your own card: what the menu's "profile" opens, with two buttons nobody else's has.
+function openOwnCard() {
+	navReset();
+	openProfileCard(identity.pk);
+}
+
+// the editor is a part of settings, which sits below the cards
+profileEditBtn.addEventListener("click", () => {
+	closeProfileCard();
+	openSettings();
+	document.getElementById("profileEditSection").scrollIntoView({ block: "start" });
+});
+
+profileCode.addEventListener("click", async () => {
+	if (!profileQr.hidden) return void (profileQr.hidden = true);
+	const npub = profileNpub.dataset.npub;
+	try {
+		const { default: qrcode } = await import("https://esm.sh/qrcode-generator@1.4.4");
+		const qr = qrcode(0, "M");
+		qr.addData(`nostr:${npub}`);
+		qr.make();
+		if (profileCode.hidden || profileNpub.dataset.npub !== npub) return; // another card by now
+		profileQr.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+		profileQr.hidden = false;
+		profileQr.scrollIntoView({ block: "nearest" });
+	} catch {} // the library did not load; the npub is right there to copy
+});
+
+// How many streams are on, for the menu: the big relays asked now and then, not the whole
+// search the page itself does.
+const MENU_STREAMS_MS = 3 * 60_000;
+let menuStreamsAt = 0;
+async function askMenuStreams() {
+	if (Date.now() - menuStreamsAt < MENU_STREAMS_MS) return;
+	menuStreamsAt = Date.now();
+	await Promise.all([fetchLiveWide([{ kinds: [LIVE_KIND], limit: LIVE_FETCH }]), withTimeout(liveCuration(), LIVE_CURATION_MS, null)]);
+}
+
+wireMainMenu({
+	askStreams: askMenuStreams,
+	handle: () => `\u2066@${clipText(name || "anon", 20)}#${ownSuffix}\u2069`, // isolated: the @ stays in front in arabic
+	hasProfile: profilesActive,
+	streamsLive: () => liveShown().filter((s) => s.state === "live").length,
+	talking: peopleTalking,
+	unread: totalUnread,
+});
+
 const MENU_ACTIONS = {
 	settings: { open: openSettings },
 	messages: { open: openDmList, leave: true },
@@ -15967,10 +16023,12 @@ const MENU_ACTIONS = {
 	map: { open: () => openMap(), leave: true },
 	// your own follows' feed, over the menu like settings and guilds, so [EXIT] on
 	// it comes back here
-	feed: { open: openMenuFeed },
+	// (raised: on a desktop the feed is already up, underneath the menu)
+	feed: { open: () => (openMenuFeed(), desk?.raise(notesGate)) },
 	live: { open: openLive, leave: true },
 	// over the menu, like settings: [EXIT] comes back here
 	wallet: { open: () => openWallet() },
+	profile: { open: openOwnCard },
 };
 
 menuList.addEventListener("click", (e) => {

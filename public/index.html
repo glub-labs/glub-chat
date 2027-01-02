@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=204" />
+		<link rel="stylesheet" href="/css/style.css?v=205" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -192,7 +192,7 @@
 		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
 		     bump it with style.css's ?v= whenever one of them changes. -->
 		<script>
-			window.GLUB_THEME_CSS_V = "44";
+			window.GLUB_THEME_CSS_V = "45";
 			try {
 				var themeName = document.documentElement.getAttribute("data-theme");
 				if (/^[a-z0-9-]+$/.test(themeName || "")) {
@@ -338,35 +338,53 @@
 						<strong id="nameGateClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
 					</div>
 					<div id="menuList" class="usersList">
-						<button class="menuRow" type="button" data-menu="settings">
-							<span class="menuName" data-i18n="menu.settings">settings</span>
-							<span class="menuHint" data-i18n="menu.settings_hint">name, theme, filters, keys</span>
-						</button>
+						<!-- three groups: people, places and what is posted there, you. What the
+						     grey lines say is features/main-menu.js. -->
 						<button class="menuRow" type="button" data-menu="messages">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-4.5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>
 							<span class="menuName" data-i18n="menu.messages">messages</span>
 							<span class="menuHint" data-i18n="menu.messages_hint">encrypted direct messages</span>
 						</button>
 						<button class="menuRow" type="button" data-menu="guilds">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M15.5 7.5l3 3"/></svg>
 							<span class="menuName" data-i18n="menu.guilds">guilds</span>
 							<span class="menuHint" data-i18n="menu.guilds_hint">private rooms behind a password</span>
 						</button>
-						<button class="menuRow" type="button" data-menu="map">
+						<button class="menuRow menuGroup" type="button" data-menu="map">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>
 							<span class="menuName" data-i18n="menu.map">map</span>
 							<span class="menuHint" data-i18n="menu.map_hint">channels by where they are</span>
 						</button>
-						<!-- the people you follow, the same feed a profile card's "view feed" opens,
-						     here for your own follow list -->
 						<button class="menuRow" type="button" data-menu="feed">
-							<span class="menuName" data-i18n="menu.feed">view feed</span>
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
+							<span class="menuName" data-i18n="menu.feed">feed</span>
 							<span class="menuHint" data-i18n="menu.feed_hint">posts from people you follow</span>
 						</button>
 						<button class="menuRow" type="button" data-menu="live">
-							<span class="menuName" data-i18n="menu.live">live streams</span>
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14"/></svg>
+							<span class="menuName" data-i18n="menu.live">streams</span>
 							<span class="menuHint" data-i18n="menu.live_hint">live streams and their chat</span>
 						</button>
+						<!-- the eye is its own button beside the row: one cannot sit inside the other -->
+						<div class="menuWallet menuGroup">
 						<button class="menuRow" type="button" data-menu="wallet">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5V19h16V7.5zM4 7.5L16 4v3.5"/><path d="M20 11.5h-5v3.5h5"/></svg>
 							<span class="menuName" data-i18n="menu.wallet">wallet</span>
 							<span class="menuHint" data-i18n="menu.wallet_hint">cashu ecash</span>
+						</button>
+						<button id="menuWalletEye" class="menuEye" type="button" aria-pressed="false" aria-label="show balance" hidden>
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c5-7.5 14-7.5 19 0-5 7.5-14 7.5-19 0z"/><circle cx="12" cy="12" r="2.5"/><path class="menuEyeOff" d="M4.5 19.5l15-15"/></svg>
+						</button>
+						</div>
+						<button class="menuRow" type="button" data-menu="profile">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.5-4.5 3.5-6.5 7.5-6.5s7 2 7.5 6.5"/></svg>
+							<span class="menuName" data-i18n="menu.profile">profile</span>
+							<span class="menuHint" data-i18n="menu.profile_hint">your card and your posts</span>
+						</button>
+						<button class="menuRow" type="button" data-menu="settings">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+							<span class="menuName" data-i18n="menu.settings">settings</span>
+							<span class="menuHint" data-i18n="menu.settings_hint">theme, filters, keys</span>
 						</button>
 					</div>
 				</div>
@@ -1203,6 +1221,10 @@
 					     it lives here. Blocking is too, but it stays on the message popup
 					     alone: you reach for it in the moment something lands in the feed,
 					     not while reading somebody's profile. -->
+					<!-- your own card only -->
+					<button id="profileEdit" class="actionBtn profileAction" type="button" data-i18n="profile.edit" hidden>edit profile</button>
+					<button id="profileCode" class="actionBtn profileAction" type="button" data-i18n="profile.code" hidden>show my code</button>
+					<div id="profileQr" class="walletQr" hidden></div>
 					<button id="profileDm" class="actionBtn profileAction" type="button" data-i18n="actions.dm">direct message</button>
 					<!-- What the people this person follows are SAYING. Hidden unless their
 					     contact list turns out to have somebody on it - a feed of nobody is a
@@ -2030,6 +2052,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=351"></script>
+		<script type="module" src="/js/app.js?v=352"></script>
 	</body>
 </html>

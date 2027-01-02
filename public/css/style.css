@@ -9906,6 +9906,94 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	padding-left: 2ch;
 }
 
+/* the main menu's own rows: an icon, and the two lines beside it. The icon is what says
+   "a thing you can do" there, so the prompt and the indent under it go. */
+#menuList {
+	gap: 4px;
+	/* the rows' hover tint still bleeds 8px each side, but inside the list: with the
+	   overflow the shared rows have, focusing the eye scrolled the whole list sideways */
+	margin: 0 -8px;
+	padding: 0 8px;
+}
+#menuList .menuRow {
+	margin: 0;
+	padding-inline: 0;
+	text-align: start;
+	justify-items: start;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: 14px;
+	align-items: center;
+	min-height: 48px;
+	flex: none;
+}
+#menuList .menuRow[hidden],
+.menuEye[hidden] {
+	display: none;
+}
+#menuList .menuName::before {
+	content: none;
+}
+#menuList .menuHint {
+	max-width: 100%;
+	padding-left: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+#menuList .menuHint.hot {
+	color: var(--geo);
+}
+#menuList .menuGroup {
+	margin-top: 14px;
+}
+.menuIcon {
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: var(--accent);
+	stroke-width: 1.5;
+	stroke-linecap: square;
+	stroke-linejoin: miter;
+}
+#menuList .menuIcon {
+	grid-row: 1 / 3;
+}
+.menuWallet {
+	position: relative;
+	flex: none;
+}
+.menuEye {
+	position: absolute;
+	inset-inline-end: -4px;
+	top: 50%;
+	transform: translateY(-50%);
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.menuEye .menuIcon {
+	width: 20px;
+	height: 20px;
+	stroke: var(--muted);
+}
+.menuEye:hover .menuIcon,
+.menuEye:focus-visible .menuIcon {
+	stroke: var(--accent);
+}
+.menuEye[aria-pressed="true"] .menuEyeOff {
+	display: none;
+}
+#menuList .menuWallet .menuHint {
+	padding-inline-end: 40px;
+}
+
 .usersList:empty::before {
 	content: var(--label-no-users);
 	color: var(--muted);
@@ -15317,6 +15405,9 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) #wlPill { display: none !i
 	display: block;
 	width: 100%;
 	height: 100%;
+}
+#profileQr {
+	margin-top: 12px;
 }
 /* a zap's amounts: one tap each, the choice made is the one lit */
 .walletZapAmounts {

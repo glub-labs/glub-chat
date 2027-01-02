@@ -20,16 +20,16 @@ export default {
 		// rather than pointing at a section that no longer describes it.
 		rename: "change your name",
 		settings: "settings",
-		settings_hint: "name, theme, filters, keys",
+		settings_hint: "theme, filters, keys",
 		messages: "messages",
 		messages_hint: "encrypted direct messages",
 		guilds: "guilds",
 		guilds_hint: "private rooms behind a password",
 		map: "map",
 		map_hint: "channels by where they are",
-		feed: "view feed",
+		feed: "feed",
 		feed_hint: "posts from people you follow",
-		live: "live streams",
+		live: "streams",
 		live_hint: "live streams and their chat",
 		wallet: "wallet",
 		wallet_hint: "cashu ecash",
@@ -38,6 +38,13 @@ export default {
 		monitor_busiest: "busiest channels",
 		monitor_relays: "relays",
 		talking: { one: "1 person talking", other: "{count} people talking" },
+		profile: "profile",
+		profile_hint: "your card and your posts",
+		unread: "{count} unread",
+		live_now: "{count} live now",
+		balance_hidden: "balance hidden",
+		balance_show: "show balance",
+		balance_hide: "hide balance",
 	},
 
 	settings: {
@@ -235,6 +242,8 @@ export default {
 	},
 
 	profile: {
+		edit: "edit profile",
+		code: "show my code",
 		zaps_one: "{amount} sats from 1 zap",
 		zaps_n: "{amount} sats from {n} zaps",
 		zaps_title: "{amount} sats received in their last {n} zaps that check out",
