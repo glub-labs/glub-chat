@@ -25,8 +25,8 @@ export default {
 
 	contacts: {
 		find_ph: "名字、npub 或 bitchat 链接",
-		now: "正在活动",
-		rest: "其他人",
+		added: "通过 bitchat 添加",
+		added_you: "添加了你",
 		seen: "#{geo}，{ago}",
 		no_match: "没有叫这个名字的人",
 		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或 bitchat 链接。",

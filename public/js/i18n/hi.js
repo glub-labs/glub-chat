@@ -23,8 +23,8 @@ export default {
 
 	contacts: {
 		find_ph: "नाम, npub या bitchat लिंक",
-		now: "अभी मौजूद",
-		rest: "बाकी सब",
+		added: "bitchat से जोड़े गए",
+		added_you: "जिन्होंने आपको जोड़ा",
 		seen: "#{geo}, {ago}",
 		no_match: "इस नाम का कोई नहीं",
 		empty: "अभी कोई नहीं. किसी को उनकी प्रोफ़ाइल से फ़ॉलो करें, या ऊपर npub या bitchat लिंक पेस्ट करें.",

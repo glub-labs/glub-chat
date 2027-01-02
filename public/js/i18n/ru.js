@@ -23,8 +23,8 @@ export default {
 
 	contacts: {
 		find_ph: "имя, npub или ссылка bitchat",
-		now: "сейчас рядом",
-		rest: "остальные",
+		added: "добавлены в bitchat",
+		added_you: "добавили вас",
 		seen: "#{geo}, {ago}",
 		no_match: "никого с таким именем",
 		empty: "пока никого. подпишитесь на кого-нибудь в профиле или вставьте выше npub или ссылку bitchat.",

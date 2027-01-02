@@ -15,8 +15,8 @@ export default {
 	// them, and a menu of six bare verbs is a quiz.
 	contacts: {
 		find_ph: "name, npub or bitchat link",
-		now: "around now",
-		rest: "everybody else",
+		added: "added on bitchat",
+		added_you: "added you",
 		seen: "#{geo}, {ago}",
 		no_match: "nobody by that name",
 		empty: "nobody here yet. follow somebody from their profile, or paste their npub or bitchat link above.",
@@ -59,7 +59,7 @@ export default {
 		balance_show: "show balance",
 		balance_hide: "hide balance",
 		contacts: "contacts",
-		contacts_hint: "people you follow or added",
+		contacts_hint: "people you added or follow",
 		about_now: "{count} around now",
 	},
 
