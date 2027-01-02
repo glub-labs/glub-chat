@@ -6203,6 +6203,7 @@ async function openProfileCard(pubkey) {
 	profileEditBtn.hidden = !isSelf;
 	hideNpubCode();
 	syncProfileWhitelist();
+	profileAskedFor = "";
 	updateAddedButtons();
 	// the list is the key's, so make sure we have read it before offering to edit it
 	// (the guard in setAdded is the real safety net; this just gets the read started)
@@ -6228,6 +6229,10 @@ async function openProfileCard(pubkey) {
 
 	const profile = await fetchProfile(pubkey, { force: pubkey === identity.pk });
 	if (!profileGate.classList.contains("show")) return; // dismissed while loading
+	if (!isSelf && openProfilePubkey === pubkey) {
+		profileAskedFor = pubkey;
+		updateAddedButtons();
+	}
 
 	const rev = profile ? profile.updated || 0 : 0; // busts the browser image cache when the profile is edited
 	if (profile && profile.hasAvatar) {
@@ -6651,13 +6656,23 @@ function syncProfileWhitelist() {
 	syncWhitelistAdminAction(pk, isSelf, wlProfileEls);
 }
 
+let profileAskedFor = ""; // the card's own lookup is over, whether or not it got an answer
+// Following is for people with a nostr profile; most keys here are burners without one.
+// Nothing is offered until we know, so that no button goes away from under a finger - and
+// when nobody could say, it is offered.
+function hasNostrProfile(pk) {
+	return profileCache.has(pk) ? !!profileCache.get(pk) : profileAskedFor === pk;
+}
+
 function updateAddedButtons() {
 	const pk = openProfilePubkey;
 	if (!pk) return;
 	const isSelf = pk.toLowerCase() === identity.pk.toLowerCase();
 	const added = isAdded(pk);
 	// adding yourself is not a thing, and neither is removing yourself
-	profileAdd.hidden = isSelf || added;
+	const published = isSelf || hasNostrProfile(pk);
+	profileAdded.hidden = profileFollowers.hidden = !published;
+	profileAdd.hidden = isSelf || added || !published;
 	profileRemove.hidden = isSelf || !added;
 	// one slot, two states, like the pair above: whichever is not a no-op. data-i18n is
 	// what carries the label, so a change of language re-reads the right one.
