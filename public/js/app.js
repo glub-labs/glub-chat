@@ -8745,7 +8745,8 @@ function leaveGuild() {
 async function joinGuild(rawName, password, { enter = true } = {}) {
 	const name = normalizeGuildName(rawName);
 	if (!name) {
-		appendSystem(t("guild.need_name"));
+		// the same as a group with no name: straight to the box that wants it
+		guildNameInput.focus();
 		return;
 	}
 	guildEnter.disabled = true;

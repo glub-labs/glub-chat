@@ -556,7 +556,6 @@ export default {
 		pass_none: "(无密码)",
 		pass_unknown: "未保存",
 		joined: "已调入 {name}",
-		need_name: "公会需要一个名字",
 		derive_failed: "无法推导出该公会 - 请重试",
 		send_failed: "无法发送到该公会",
 		no_relays: "没有连接到 relay - 消息可能没有发出去",

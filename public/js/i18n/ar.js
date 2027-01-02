@@ -577,7 +577,6 @@ export default {
 		pass_none: "(بلا كلمة مرور)",
 		pass_unknown: "غير محفوظة",
 		joined: "دخلت {name}",
-		need_name: "النقابة تحتاج اسمًا",
 		derive_failed: "تعذّر اشتقاق تلك النقابة - أعد المحاولة",
 		send_failed: "تعذّر الإرسال إلى النقابة",
 		no_relays: "لا relay متصل - قد لا تكون الرسالة خرجت",

@@ -560,7 +560,6 @@ export default {
 		pass_none: "(비밀번호 없음)",
 		pass_unknown: "저장 안 됨",
 		joined: "{name}에 맞췄습니다",
-		need_name: "길드에는 이름이 필요합니다",
 		derive_failed: "그 길드를 만들지 못했습니다 - 다시 시도하세요",
 		send_failed: "길드로 보내지 못했습니다",
 		no_relays: "연결된 릴레이가 없습니다 - 메시지가 나가지 않았을 수 있습니다",

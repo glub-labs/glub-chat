@@ -753,7 +753,6 @@ export default {
 		pass_none: "(no password)",
 		pass_unknown: "not saved",
 		joined: "tuned into {name}",
-		need_name: "a guild needs a name",
 		derive_failed: "couldn't derive that guild - try again",
 		send_failed: "couldn't send to the guild",
 		no_relays: "no relay connected - message may not have gone out",
