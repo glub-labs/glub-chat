@@ -14216,7 +14216,7 @@ function renderDmList() {
 
 	// groups sit among the people, by when somebody last spoke
 	const rows = [...known.map((c) => ({ ts: lastTs(c), html: dmRowHtml(c) })), ...groupInboxRows(formatAgo), ...guildInboxRows()].sort((a, b) => b.ts - a.ts);
-	let html = groupInvitesHtml() + rows.map((r) => r.html).join("");
+	let html = groupInvitesHtml() + rows.map((r) => r.html).join("") + savedRowsHtml(); // strangers go under all of it
 	if (requests.length) {
 		// One row for all of them, however many there are. Eleven strangers become a
 		// line rather than a screen, and the count is the honest thing to show: it
@@ -14236,7 +14236,6 @@ function renderDmList() {
 			`${escapeHtml(t("dm.requests_clear"))}</button>`;
 		if (requestsOpen) html += requests.map((c) => dmRowHtml(c, { request: true })).join("");
 	}
-	html += savedRowsHtml();
 	// the empty state is a css :empty rule, so an inbox holding nothing but a
 	// collapsed requests bar must not read as empty - it isn't
 	dmList.innerHTML = html;

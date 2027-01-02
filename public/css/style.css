@@ -13513,7 +13513,7 @@ b {
 	font-weight: var(--font-bold-weight);
 }
 
-/* saved channels, at the foot of the list */
+/* saved channels, under the conversations */
 .savedHead {
 	margin-top: 14px;
 }

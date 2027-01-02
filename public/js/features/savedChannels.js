@@ -1,5 +1,5 @@
 // The channels somebody wants to keep an eye on: a bookmark beside the channel's name on its
-// users page, and a section of their own at the foot of messages. The list is this device's
+// users page, and a section of their own in messages, under the conversations. The list is this device's
 // and nobody else's.
 //
 // Quiet on purpose. A public channel never adds to the count of unread messages; its row has
