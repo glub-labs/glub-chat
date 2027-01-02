@@ -20,6 +20,7 @@ import {
 const STORE = "glub_bcgroups_";
 const MAX_GROUPS = 64;
 const MAX_CONTACTS = 500;
+const MAX_GONE = 1000; // people you removed
 const MAX_MESSAGES = 300; // per group, on this device
 const MAX_BODY_BYTES = 16_000;
 const MAX_INVITES = 8; // waiting for an answer, from people you have not added
@@ -42,7 +43,7 @@ const realName = (s) => (/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(s || "") ? "" :
 //   onNotice(what, details)        "joined" | "invited" | "removed"
 export function createGroups({ getIdentity, getName, send, isBlocked = () => false, onChange, onMessage, onNotice }) {
 	let owner = "";
-	let data = null; // { contacts: {fp}, groups: {gid}, invites: {gid}, left: {gid: epoch} }
+	let data = null; // { contacts: {fp}, groups: {gid}, invites: {gid}, left: {gid: epoch}, gone: {pk: when} }
 	let waiting = []; // { env, from }
 	let openGid = "";
 	let saveTimer = null;
@@ -64,7 +65,7 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 			raw = JSON.parse(localStorage.getItem(STORE + pk.slice(0, 16)) || "null");
 		} catch {}
 		const part = (k) => (raw && typeof raw[k] === "object" && raw[k] ? raw[k] : {});
-		data = { contacts: part("contacts"), groups: part("groups"), invites: part("invites"), left: part("left") };
+		data = { contacts: part("contacts"), groups: part("groups"), invites: part("invites"), left: part("left"), gone: part("gone") };
 		for (const g of Object.values(data.groups)) { // kept before a key in the name's place was spotted
 			for (const m of g.members) m.nick = realName(m.nick);
 			for (const m of g.msgs) m.nick = realName(m.nick);
@@ -78,7 +79,7 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		if (wiped || !data) return;
 		const key = STORE + owner.slice(0, 16);
 		const d = data;
-		const empty = !["contacts", "groups", "invites", "left"].some((k) => Object.keys(d[k]).length);
+		const empty = !["contacts", "groups", "invites", "left", "gone"].some((k) => Object.keys(d[k]).length);
 		try {
 			if (empty) localStorage.removeItem(key);
 			else localStorage.setItem(key, JSON.stringify(d));
@@ -118,6 +119,9 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 	function addContact(c, { added = false } = {}) {
 		const d = load();
 		if (!c || c.fp === me().fp || c.pk === owner) return null;
+		// The relays go on handing out their "you were added" long after you removed them, so
+		// only you can bring somebody back.
+		if (d.gone[c.pk] && !added) return null;
 		const old = d.contacts[c.fp];
 		// one nostr key, one bitchat identity: a second claim on either changes nothing
 		if (old && (old.pk !== c.pk || old.sign !== c.sign)) return null;
@@ -129,14 +133,19 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 			if (!spare) return null;
 			delete d.contacts[spare];
 		}
+		delete d.gone[c.pk];
 		d.contacts[c.fp] = { pk: c.pk, sign: c.sign, name: c.name || old?.name || "", added: added || !!old?.added, at: old?.at || Date.now() };
 		changed({ now: true });
 		return { fresh, contact: { fp: c.fp, ...d.contacts[c.fp] } };
 	}
 
 	function removeContact(fp) {
-		if (!load().contacts[fp]) return;
+		const c = load().contacts[fp];
+		if (!c) return;
 		delete data.contacts[fp];
+		data.gone[c.pk] = Date.now();
+		const all = Object.entries(data.gone);
+		if (all.length > MAX_GONE) delete data.gone[all.sort((a, b) => a[1] - b[1])[0][0]];
 		changed({ now: true });
 	}
 
