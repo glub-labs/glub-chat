@@ -509,6 +509,13 @@ export default {
 		received: 'ناداك @{name} في {chan}: "{preview}"',
 	},
 
+	saved: {
+		title: "القنوات",
+		add: "حفظ القناة في الرسائل",
+		drop: "إزالة القناة من الرسائل",
+		quiet: "لا توجد رسائل بعد",
+		fresh: "رسائل جديدة",
+	},
 	users: {
 		title: "الموجودون في {chan}",
 		title_default: "المستخدمون",

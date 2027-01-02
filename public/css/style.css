@@ -7738,6 +7738,37 @@ html.fxOff .cqTumble .cqDie {
 	font-weight: var(--font-bold-weight);
 }
 
+/* the bookmark, right after the channel's name: an outline, filled once it is saved */
+.usersSave {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	margin: -10px;
+	margin-inline-end: auto;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.usersSave svg {
+	width: 19px;
+	height: 19px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linejoin: round;
+}
+.usersSave[aria-pressed="true"] svg {
+	fill: currentColor;
+}
+.usersSave:hover {
+	opacity: 0.8;
+}
+
 /* [EXIT] stays the header's own colour, deliberately. It was tried in the block
    button's red, on the grounds that one colour for "the way out" is easier to learn -
    and on a panel whose header, title and body are already accent-on-dark, a red word
@@ -13480,6 +13511,47 @@ b {
 	padding: 0 6px;
 	font-size: 0.72em;
 	font-weight: var(--font-bold-weight);
+}
+
+/* saved channels, at the foot of the list */
+.savedHead {
+	margin-top: 14px;
+}
+.savedHead:first-child {
+	margin-top: 4px;
+}
+.savedName {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+.savedName > :first-child {
+	flex: none;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.savedPlace {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--muted);
+	font-size: 0.8em;
+	font-weight: 400;
+}
+.savedWhen {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.savedDot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.savedDot[hidden] {
+	display: none;
 }
 
 /* The one row that stands for everyone you have never spoken to.

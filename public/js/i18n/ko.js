@@ -499,6 +499,13 @@ export default {
 		received: '@{name}님이 {chan}에서 호출했습니다: "{preview}"',
 	},
 
+	saved: {
+		title: "채널",
+		add: "채널을 메시지에 저장",
+		drop: "메시지에서 채널 삭제",
+		quiet: "아직 메시지가 없습니다",
+		fresh: "새 메시지",
+	},
 	users: {
 		title: "{chan}의 사용자",
 		title_default: "사용자",

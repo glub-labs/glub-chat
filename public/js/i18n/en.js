@@ -685,6 +685,13 @@ export default {
 		],
 	},
 
+	saved: {
+		title: "channels",
+		add: "save channel to messages",
+		drop: "remove channel from messages",
+		quiet: "no messages yet",
+		fresh: "new messages",
+	},
 	users: {
 		title: "users in {chan}",
 		// the roster's whitelist mark. The positive states reuse the action popup's

@@ -68,6 +68,7 @@ import { backToContacts, clipWhole, closeContacts, contactsAbout, contactsGate, 
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
 import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
+import { catchUpSaved, savedHeard, savedRowsHtml, savedSeen, savedTap, sortSaved, syncSaveButton, wireSavedChannels } from "./features/savedChannels.js";
 import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
@@ -244,7 +245,7 @@ import {
 	poolCache,
 	sigBump,
 } from "./core/channel-traffic.js";
-import { channelFlag, fetchGeoPlace, flagEmoji, formatDistance } from "./core/places.js";
+import { channelFlag, fetchGeoPlace, formatDistance, placeLine } from "./core/places.js";
 import {
 	conversations,
 	entries,
@@ -4763,6 +4764,7 @@ function renderEvent(ev, guildFreq = "", ms = 0, live = true, source = "", file 
 	// ...and if it named you somewhere you aren't looking, say so. After insertEntry,
 	// because the answer depends on whether the row ended up visible.
 	notePing(entry, live);
+	if (!guildFreq) savedHeard(geo);
 }
 
 // --- photos and voice notes from native bitchat -----------------------------------
@@ -6044,17 +6046,8 @@ function renderUsersLocation(geo) {
 		if (focusedGeo !== geo || !usersGate.classList.contains("show")) return;
 		const el = document.getElementById("usersPlace");
 		if (!el || place === undefined) return; // api unreachable - leave coverage-only
-		if (!place || !place.country) {
-			// geocodable coordinates that resolve to nowhere (open ocean, poles...)
-			el.textContent = t("users.international");
-			return;
-		}
-		const parts = [place.city, place.region, place.country].filter(Boolean);
-		const flag = flagEmoji(place.cc);
-		// "~" marks an approximate sub-country locale (like native); a bare country
-		// name (a 1-2 char geohash) isn't approximate - it IS the whole country.
-		const approx = place.city || place.region ? "~" : "";
-		el.textContent = approx + parts.join(", ") + (flag ? " " + flag : "");
+		// geocodable coordinates can resolve to nowhere (open ocean, poles...)
+		el.textContent = placeLine(place) || t("users.international");
 	});
 }
 
@@ -6074,6 +6067,7 @@ async function openUsers() {
 
 	usersTitle.textContent = t("users.title", { geo: clipText(geo, 14) });
 	updateNotesButton();
+	syncSaveButton(geo);
 	renderUsersLocation(geo);
 	showUsers(geo, talking, presentRows(localPresence(geo), talkingPubkeys));
 	usersGate.classList.add("show");
@@ -8693,6 +8687,7 @@ function focusGuild(g) {
 		saveGuilds();
 	}
 	dropRoomComposerMode();
+	savedSeen(focusedGeo);
 	setFocusedGuild(g);
 	setFocusedGeo(null);
 	syncUrlChannel(); // a guild never goes in the url
@@ -14241,6 +14236,7 @@ function renderDmList() {
 			`${escapeHtml(t("dm.requests_clear"))}</button>`;
 		if (requestsOpen) html += requests.map((c) => dmRowHtml(c, { request: true })).join("");
 	}
+	html += savedRowsHtml();
 	// the empty state is a css :empty rule, so an inbox holding nothing but a
 	// collapsed requests bar must not read as empty - it isn't
 	dmList.innerHTML = html;
@@ -14368,8 +14364,10 @@ function dmRowHtml(conv, opts) {
 }
 
 function openDmList() {
+	sortSaved();
 	renderDmList();
 	dmListGate.classList.add("show");
+	catchUpSaved();
 }
 
 function closeDmList() {
@@ -15542,7 +15540,7 @@ dmList.addEventListener("click", (e) => {
 		deleteConversation(del.getAttribute("data-dm-del"));
 		return;
 	}
-	if (groupRowTap(e)) return;
+	if (groupRowTap(e) || savedTap(e)) return;
 	const info = e.target.closest("[data-guild-info]");
 	if (info) return openGuildInfo(info.dataset.guildInfo);
 	const guild = joinedGuilds.find((g) => g.freq === e.target.closest("[data-guild]")?.dataset.guild);
@@ -15677,7 +15675,11 @@ statusEl.addEventListener("click", (e) => {
 		return;
 	}
 	if (e.target.closest(".tapUsers")) openUsers();
-	else exitFocus();
+	else {
+		const back = cameFromMessages === focusedGeo;
+		exitFocus();
+		if (back) openDmList();
+	}
 });
 
 assistToggle?.addEventListener("change", () => applyAssistChoice(assistToggle.checked));
@@ -17753,6 +17755,50 @@ async function replay(events, each) {
 	}
 }
 
+// The last few lines of a saved channel, for its row in messages. Into the buffer like any
+// other history, so every rule about what gets in has had its say.
+const SAVED_FETCH = 12;
+async function mirrorSaved(geo) {
+	if (liveSource !== "assist") return;
+	try {
+		const res = await fetch(`${API_BASE}/api/history?geo=${encodeURIComponent(geo)}&limit=${SAVED_FETCH}`, { cache: "no-store" });
+		if (!res.ok) return;
+		const data = await res.json();
+		if (!Array.isArray(data.events)) return;
+		await replayEdits(data);
+		await replay(data.events, (ev) => {
+			const from = takeRelay(ev);
+			if (!seen.has(ev.id) && verifyEvent(ev)) ingestEvent(ev, false, from);
+		});
+	} catch {} // no api reachable: the row says what this device has heard
+}
+
+// The newest line of each of `geos` that the channel itself would show you -> Map
+function lastLines(geos) {
+	const out = new Map();
+	const mode = whitelistIsEmpty() ? "off" : wlFilterFocused;
+	for (let i = entries.length - 1; i >= 0 && out.size < geos.size; i--) {
+		const e = entries[i];
+		if (e.system || e.guild || e.coded || !geos.has(e.geo) || out.has(e.geo)) continue;
+		if (isBlocked(e.pubkey) || (e.relay && !e.mine && isRelayBlocked(e.relay))) continue;
+		if (!wotAdmits(e, mode) || !entryPassesPow(e) || isMessageCensored(e) || isGlobalSpam(e)) continue;
+		out.set(e.geo, { ts: e.ts, pk: e.pubkey, who: e.who, text: clipText(String(e.reply?.body || e.text || "").replace(/\s+/g, " "), 80) });
+	}
+	return out;
+}
+
+wireSavedChannels({
+	ago: formatAgo,
+	fetchLines: mirrorSaved,
+	here: () => (focusedGuild ? "" : focusedGeo || ""),
+	isBlocked,
+	isMe: isSelfPubkey,
+	lastLines,
+	listShown: () => dmListGate.classList.contains("show"),
+	open: openSavedChannel,
+	redraw: renderDmList,
+});
+
 async function mirrorSideChannel(geo = "") {
 	if (liveSource !== "assist") return;
 	try {
@@ -18530,9 +18576,27 @@ function updateSendLabel() {
 	// the phone keyboard's return key stays neutral: only this button sends
 }
 
+// A saved channel opened from messages goes back there on [EXIT], like a guild does.
+let cameFromMessages = ""; // the channel, while you are still in it
+function openSavedChannel(geo) {
+	// (on a desktop the list is beside the chat, and stays)
+	if (!desk?.on) {
+		if (dmGate.classList.contains("show")) closeDm({ back: false });
+		closeDmList();
+	}
+	closeNameGate();
+	clearForChat();
+	if (focusedGuild) leaveGuild();
+	focusChannel(geo);
+	if (!desk?.on) cameFromMessages = geo;
+}
+
 function focusChannel(geo) {
 	channelPager = null; // the room's own pages start over (see mirrorChannel)
 	historyHint.hidden = true;
+	savedSeen(focusedGeo);
+	savedSeen(geo);
+	cameFromMessages = "";
 	dropRoomComposerMode(geo); // a reply primed for THIS channel survives coming back to it
 	setFocusedGeo(geo);
 	// the global composer's channel picker belongs to the global view: re-judge it for
@@ -18569,6 +18633,7 @@ function focusChannel(geo) {
 }
 
 function exitFocus() {
+	savedSeen(focusedGeo);
 	dropRoomComposerMode();
 	setFocusedGeo(null);
 	// the global feed carries every channel, and rerenderTerminal below is about to

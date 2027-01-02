@@ -17,6 +17,16 @@ export function flagEmoji(cc) {
 	return String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 }
 
+// "~Oakland, California, United States 🇺🇸". The "~" marks an approximate locale (like
+// native); a bare country isn't approximate - a 1-2 char geohash IS the whole country.
+// "" for somewhere that is nowhere (open ocean, the poles).
+// `short` is only the nearest name, for a row with little room.
+export function placeLine(place, { short = false } = {}) {
+	if (!place?.country) return "";
+	const flag = flagEmoji(place.cc);
+	return (place.city || place.region ? "~" : "") + [place.city, place.region, place.country].filter(Boolean).slice(0, short ? 1 : 3).join(", ") + (flag ? " " + flag : "");
+}
+
 // A channel's flag, from whatever the geocode cache is ALREADY holding.
 //
 // Deliberately synchronous and read-only: it decorates the channel picker, which

@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=215" />
+		<link rel="stylesheet" href="/css/style.css?v=216" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1003,6 +1003,10 @@
 				<div class="usersPanel">
 					<div class="usersHeader">
 						<span id="usersTitle" data-i18n="users.title_default">users</span>
+						<!-- keeps the channel in messages (features/savedChannels.js) -->
+						<button id="usersSave" class="usersSave" type="button" aria-pressed="false">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4.500L6 20z"/></svg>
+						</button>
 						<span class="usersHeaderBtns">
 							<!-- hidden unless a channel is focused: notes belong to a place,
 							     and there is nothing to show without one -->
@@ -2107,6 +2111,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=373"></script>
+		<script type="module" src="/js/app.js?v=374"></script>
 	</body>
 </html>

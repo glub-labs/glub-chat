@@ -494,6 +494,13 @@ export default {
 		received: '@{name} ने {chan} में आपको पिंग किया: "{preview}"',
 	},
 
+	saved: {
+		title: "चैनल",
+		add: "चैनल को संदेशों में सहेजें",
+		drop: "चैनल को संदेशों से हटाएँ",
+		quiet: "अभी कोई संदेश नहीं",
+		fresh: "नए संदेश",
+	},
 	users: {
 		title: "{chan} में लोग",
 		title_default: "लोग",

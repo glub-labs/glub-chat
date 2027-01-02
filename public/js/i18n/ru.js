@@ -499,6 +499,13 @@ export default {
 		received: '@{name} упомянул вас в {chan}: "{preview}"',
 	},
 
+	saved: {
+		title: "каналы",
+		add: "сохранить канал в сообщениях",
+		drop: "убрать канал из сообщений",
+		quiet: "сообщений пока нет",
+		fresh: "новые сообщения",
+	},
 	users: {
 		title: "кто в {chan}",
 		title_default: "участники",

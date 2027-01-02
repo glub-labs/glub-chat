@@ -495,6 +495,13 @@ export default {
 		received: '@{name} 在 {chan} 提到你："{preview}"',
 	},
 
+	saved: {
+		title: "频道",
+		add: "将频道保存到消息",
+		drop: "从消息中移除频道",
+		quiet: "还没有消息",
+		fresh: "新消息",
+	},
 	users: {
 		title: "{chan} 里的用户",
 		title_default: "用户",
