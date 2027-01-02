@@ -6,6 +6,7 @@
 // no bio either, the notes and npub rows move up beside the code, into what would be a hole.
 
 const card = document.getElementById("profileCard");
+const wrap = card.parentElement;
 const box = document.getElementById("profileQr");
 const icon = document.getElementById("profileCode");
 const room = document.getElementById("profileQrRoom"); // what pushes the bio down
@@ -17,31 +18,37 @@ const key = document.getElementById("profileNpubKey");
 
 const INSET = 12; // from the card's own edges
 const GAP = 10;
+const ROW_GAP = 6; // a little less, so the npub can stay as long as it was
 const MIN = 108; // smaller is hard for a camera
 const MAX = 144;
 const ICON = 40; // of the card's corner, while it is only the icon
 
 function place() {
 	for (const el of BESIDE) el.style.paddingInlineEnd = "";
-	room.style.height = "";
-	for (const el of ROWS) el.style.paddingInlineEnd = el.style.marginTop = el.style.marginBottom = "";
+	room.style.height = wrap.style.top = "";
+	for (const el of ROWS) el.style.paddingInlineEnd = el.style.marginBottom = "";
 	shorten(...NPUB[0]);
 	// a long name wraps beside what is in the corner rather than run under it
 	const clear = (bottom, width) => {
 		for (const el of BESIDE) if (el.offsetHeight && el.offsetTop < bottom) el.style.paddingInlineEnd = `${width}px`;
 	};
-	if (box.hidden) return clear(ICON, ICON - 8);
+	clear(ICON, ICON - 8);
+	if (box.hidden) return;
+	const top = wrap.offsetTop; // where the card is without the code
 	const next = BELOW.find((el) => el.offsetHeight);
 	const fits = () => next.offsetTop - room.offsetHeight - INSET - GAP;
 	const size = Math.max(MIN, Math.min(MAX, next ? fits() : MAX));
 	clear(INSET + size + 4, size - 4 + GAP); // which can only make more room
 	if (ROWS.includes(next) && fits() < MIN && tuck(size)) {
-		// straight under the name; what is left beside the code goes below them
-		next.style.marginTop = "4px";
+		// they stay where they were; what is left beside the code goes below them
 		const foot = ROWS[1].offsetTop + ROWS[1].offsetHeight;
 		ROWS[1].style.marginBottom = `${Math.max(0, INSET + size - foot)}px`;
 	} else if (next) room.style.height = `${Math.max(0, size - fits())}px`;
 	box.style.width = box.style.height = `${size}px`;
+	// A centred card that grows moves up by half of that. It is put back, so that only what
+	// is under the code moves - as far as the screen has room for it.
+	const below = wrap.parentElement.clientHeight - wrap.offsetTop - wrap.offsetHeight - INSET;
+	wrap.style.top = `${Math.max(0, Math.min(top - wrap.offsetTop, below))}px`;
 }
 
 // How much of each end of the npub is shown: less where there is less room.
@@ -56,7 +63,7 @@ function shorten(head, tail) {
 // would not stay on one line there.
 function tuck(size) {
 	const line = ROWS[1].offsetHeight;
-	for (const el of ROWS) el.style.paddingInlineEnd = `${size - 4 + GAP}px`;
+	for (const el of ROWS) el.style.paddingInlineEnd = `${size - 4 + ROW_GAP}px`;
 	for (const form of NPUB) {
 		shorten(...form);
 		if (ROWS[1].offsetHeight <= line && ROWS[1].scrollWidth <= ROWS[1].clientWidth) return true;
