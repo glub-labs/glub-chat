@@ -10875,6 +10875,12 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	opacity: 0.75;
 }
 
+.addedMore {
+	flex: none;
+	width: 100%;
+	margin-top: 10px;
+}
+
 /* one guild's page */
 .guildInfo {
 	display: flex;

@@ -240,9 +240,15 @@ export default {
 
 	// Your nostr follow list (NIP-02), called "added users" here.
 	added: {
-		list: "عرض المتابَعين",
+		list: "يتابعهم",
+		by: "المتابِعون",
+		by_mine: "المتابِعون",
+		by_of: "متابعو {name}",
+		by_empty: "لم يُعثر على أحد",
+		by_unreachable: "تعذّر الوصول إلى المرحّلات",
+		by_more: "المزيد",
 		list_mine: "المتابَعون",
-		list_of: "من يتابع {name}",
+		list_of: "من يتابعهم {name}",
 		add: "متابعة",
 		remove: "إلغاء المتابعة",
 		working: "جارٍ التنفيذ...",

@@ -230,7 +230,13 @@ export default {
 
 	// Your nostr follow list (NIP-02): follow / unfollow / who someone follows.
 	added: {
-		list: "view follows",
+		list: "following",
+		by: "followed by",
+		by_mine: "followed by",
+		by_of: "{name} is followed by",
+		by_empty: "nobody found",
+		by_unreachable: "couldn't reach the relays",
+		by_more: "load more",
 		list_mine: "following",
 		list_of: "{name} follows",
 		add: "follow",

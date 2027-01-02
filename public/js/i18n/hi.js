@@ -232,7 +232,13 @@ export default {
 
 	// Your nostr follow list (NIP-02), called "added users" here.
 	added: {
-		list: "फ़ॉलो सूची देखें",
+		list: "फ़ॉलो किए गए",
+		by: "फ़ॉलोअर",
+		by_mine: "फ़ॉलोअर",
+		by_of: "{name} के फ़ॉलोअर",
+		by_empty: "कोई नहीं मिला",
+		by_unreachable: "रिले तक नहीं पहुँच सके",
+		by_more: "और देखें",
 		list_mine: "फ़ॉलो किए गए",
 		list_of: "{name} किन्हें फ़ॉलो करते हैं",
 		add: "फ़ॉलो करें",

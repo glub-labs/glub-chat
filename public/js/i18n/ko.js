@@ -238,7 +238,13 @@ export default {
 
 	// Your nostr follow list (NIP-02), called "added users" here.
 	added: {
-		list: "팔로잉 보기",
+		list: "팔로잉",
+		by: "팔로워",
+		by_mine: "팔로워",
+		by_of: "{name}님의 팔로워",
+		by_empty: "찾은 사람이 없습니다",
+		by_unreachable: "릴레이에 연결할 수 없습니다",
+		by_more: "더 보기",
 		list_mine: "팔로잉",
 		list_of: "{name}님의 팔로잉",
 		add: "팔로우",

@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=207" />
+		<link rel="stylesheet" href="/css/style.css?v=208" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1278,17 +1278,20 @@
 					     person-level verbs rather than down among the list controls. -->
 					<button id="profileWhitelist" class="actionBtn profileAction" type="button" data-i18n="actions.whitelist_add" hidden>whitelist</button>
 					<button id="profileWhitelistAdmin" class="actionBtn profileAction" type="button" hidden>whitelist*</button>
-					<!-- THE LIST PAIR, and their order is a rule rather than an accident:
-					     `view follows` (whose list it is) always sits directly above
+					<!-- THE LISTS, and their order is a rule rather than an accident: the row
+					     that reads them (who they follow, who follows them) always sits directly above
 					     `follow`/`unfollow` (whether YOU are on it). Reading the
 					     list and editing it are the same subject at two scopes, and the
 					     one that only LOOKS goes first - so a mis-tap lands on the
-					     harmless one. Anything new on this card goes above this pair, not
+					     harmless one. Anything new on this card goes above these, not
 					     between them. -->
-					<!-- Who this person has added. A nostr follow list is public - it is
-					     the same event every other client reads - so this is offered on
-					     everybody's card, not only your own. -->
-					<button id="profileAdded" class="actionBtn profileAction" type="button" data-i18n="added.list">view follows</button>
+					<!-- A nostr follow list is public - it is the same event every other
+					     client reads - so both are offered on everybody's card, not only
+					     your own. -->
+					<div class="actionRow">
+						<button id="profileAdded" class="actionBtn profileAction" type="button" data-i18n="added.list" hidden>following</button>
+						<button id="profileFollowers" class="actionBtn profileAction" type="button" data-i18n="added.by">followed by</button>
+					</div>
 					<!-- One slot, two states. "add user" on somebody already added would
 					     be a button that does nothing, so it becomes "remove user" - the
 					     same swap the block/unblock control makes. -->
@@ -1300,7 +1303,8 @@
 					<button id="profileUnbc" class="actionBtn profileAction danger" type="button" data-i18n="contacts.drop" hidden>remove bitchat contact</button>
 					<!-- Last, as the red ones are on the message popup. Also the only door for
 					     somebody who has said nothing: a stream's host, a name in a follow list.
-					     On somebody already blacklisted it is the undo. -->
+					     On somebody already blacklisted it is the undo, and somebody you follow
+					     has to be unfollowed before it is offered. -->
 					<button id="profileBlock" class="actionBtn profileAction danger" type="button" data-i18n="actions.block" hidden>blacklist npub</button>
 					<button id="profileClose" class="actionCancel" type="button" data-i18n="profile.close">close</button>
 					<!-- ...and the card's own one, docked below the frame like the name gate's
@@ -2095,6 +2099,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=355"></script>
+		<script type="module" src="/js/app.js?v=356"></script>
 	</body>
 </html>

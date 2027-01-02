@@ -27,7 +27,7 @@
 import { verifyEvent } from "./protocol.js";
 import { openPool, PROFILE_RELAYS } from "./profileEdit.js";
 import { collect } from "./sockets.js";
-import { isPubkey } from "./follows.js";
+import { isFollowing, isPubkey } from "./follows.js";
 
 // the list algebra lives in follows.js and is re-exported here so callers have one
 // import for "contact lists" rather than having to know which half they want
@@ -103,6 +103,68 @@ export async function fetchContactList(pubkey, { relays = defaultRelays() } = {}
 		updated: best?.created_at || 0,
 		reachedRelays: best ? Math.max(1, answered) : answered * 2 >= asked ? answered : 0,
 	};
+}
+
+// --- who follows somebody ---
+//
+// Nobody keeps that list: it is every contact list with this person on it. And each one
+// arrives whole, 35-65 KB at the median, so this is asked only when somebody opens the
+// list, a page at a time, and of few relays: these two answered in full of ten tried.
+const FOLLOWER_RELAYS = ["wss://purplepag.es", "wss://relay.primal.net"];
+const FOLLOWER_PAGE = 50; // lists from each relay
+const FOLLOWER_TIMEOUT_MS = 12_000;
+
+// -> { people: [pubkey], more, reached, next(onSome) }: next() reads a page onto `people`,
+// the newest lists first
+export function followersOf(pubkey, { relays } = {}) {
+	const pk = String(pubkey || "").toLowerCase();
+	const configured = defaultRelays();
+	const asked = (relays || (configured === PROFILE_RELAYS ? FOLLOWER_RELAYS : configured)).map((url) => ({ url, until: 0, over: false }));
+	const known = new Set([pk]); // following yourself does not count
+	let reading = null;
+
+	async function read(r, page) {
+		const ids = new Set();
+		const before = r.until;
+		let full = false;
+		const filter = { kinds: [CONTACTS_KIND], "#p": [pk], limit: FOLLOWER_PAGE, ...(before ? { until: before } : {}) };
+		await collect([r.url], [filter], {
+			prefix: "glub-fby",
+			timeoutMs: FOLLOWER_TIMEOUT_MS,
+			onAnswer: () => (full = true),
+			onEvent(ev) {
+				if (ev.kind !== CONTACTS_KIND || ids.has(ev.id) || !isFollowing(ev.tags, pk) || !verifyEvent(ev)) return false;
+				ids.add(ev.id);
+				r.until = Math.min(r.until || Infinity, ev.created_at);
+				const who = ev.pubkey.toLowerCase();
+				if (!known.has(who)) {
+					known.add(who);
+					page.push({ who, at: ev.created_at });
+				}
+				return true;
+			},
+		});
+		if (full || ids.size) out.reached = true;
+		// short of a page is the last one; so is a page that got no further back
+		if (full && (ids.size < FOLLOWER_PAGE || r.until === before)) r.over = true;
+	}
+
+	const out = {
+		people: [],
+		more: true,
+		reached: false,
+		next(onSome) {
+			reading ||= (async () => {
+				const page = [];
+				const had = out.people;
+				const settle = () => (out.people = [...had, ...page.sort((a, b) => b.at - a.at).map((x) => x.who)]);
+				await Promise.all(asked.filter((r) => !r.over).map((r) => read(r, page).then(() => (settle(), onSome?.()))));
+				out.more = out.reached && asked.some((r) => !r.over && r.until);
+			})().finally(() => (reading = null));
+			return reading;
+		},
+	};
+	return out;
 }
 
 // Broadcast a signed kind-3. Resolves { accepted } - relays that answered OK-true.

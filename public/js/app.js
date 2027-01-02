@@ -1165,6 +1165,7 @@ const profileEditBtn = document.getElementById("profileEdit");
 const profileCode = document.getElementById("profileCode");
 const profileQr = document.getElementById("profileQr");
 const profileAdded = document.getElementById("profileAdded");
+const profileFollowers = document.getElementById("profileFollowers");
 const profileFeed = document.getElementById("profileFeed");
 const profileAdd = document.getElementById("profileAdd");
 const profileRemove = document.getElementById("profileRemove");
@@ -6672,7 +6673,8 @@ function updateAddedButtons() {
 	// one slot, two states, like the pair above: whichever is not a no-op. data-i18n is
 	// what carries the label, so a change of language re-reads the right one.
 	const blocked = isBlocked(pk);
-	profileBlock.hidden = isSelf;
+	// somebody you follow is unfollowed first; until then the button is only in the way
+	profileBlock.hidden = isSelf || (added && !blocked);
 	profileBlock.classList.toggle("danger", !blocked);
 	profileBlock.setAttribute("data-i18n", blocked ? "actions.unblock" : "actions.block");
 	profileBlock.textContent = t(blocked ? "actions.unblock" : "actions.block");
@@ -6719,10 +6721,68 @@ async function toggleAdded(pubkey, add) {
 // else's follows is worse than a spinner.
 let addedListOwner = "";
 let addedListToken = 0;
+// The other direction, "followed by", on the same panel: what is being read, or null for
+// a list of who they follow. Kept for the session, because a page of it is megabytes.
+let addedFollowers = null;
+let addedReading = false;
+const followersKept = new Map(); // pubkey -> FOLLOW.followersOf()
+const FOLLOWERS_KEPT = 8;
+
+function openFollowers(pubkey) {
+	const pk = String(pubkey).toLowerCase();
+	addedListOwner = pk;
+	++addedListToken;
+	addedFollowers = followersKept.get(pk) || FOLLOW.followersOf(pk);
+	addedListRows = null;
+	addedGate.classList.add("show");
+	addedList.scrollTop = 0;
+	if (addedFollowers.people.length) return showFollowers();
+	readFollowers();
+}
+
+// the next page of them
+async function readFollowers() {
+	const token = addedListToken;
+	const from = addedFollowers;
+	const owner = addedListOwner;
+	const current = () => token === addedListToken;
+	addedReading = true;
+	renderAddedList();
+	await from.next(() => current() && from.people.length && showFollowers());
+	if (from.reached) {
+		followersKept.set(owner, from);
+		if (followersKept.size > FOLLOWERS_KEPT) followersKept.delete(followersKept.keys().next().value);
+	}
+	if (!current()) return;
+	addedReading = false;
+	showFollowers();
+}
+
+function showFollowers() {
+	const token = addedListToken;
+	const mine = new Map(FOLLOW.followsFrom(contactTags).map((f) => [f.pubkey, f.petname]));
+	const rows = addedFollowers.people.filter((pk) => !isBlocked(pk)).map((pk) => ({ pubkey: pk, petname: mine.get(pk) || "" }));
+	// the ones you know first
+	addedListRows = [...rows.filter((f) => mine.has(f.pubkey)), ...rows.filter((f) => !mine.has(f.pubkey))];
+	renderAddedList();
+	if (!profilesActive()) return;
+	for (const pk of addedFollowers.people) {
+		if (!profileCache.has(pk)) fetchProfile(pk).then(() => token === addedListToken && renderAddedSoon());
+	}
+}
+
+let addedDrawTimer = 0;
+function renderAddedSoon() {
+	addedDrawTimer ||= setTimeout(() => {
+		addedDrawTimer = 0;
+		if (addedGate.classList.contains("show")) renderAddedList();
+	}, 200);
+}
 
 async function openAddedList(pubkey) {
 	const pk = String(pubkey || identity.pk).toLowerCase();
 	addedListOwner = pk;
+	addedFollowers = null;
 	const token = ++addedListToken;
 	const isSelf = pk === identity.pk.toLowerCase();
 	renderAddedTitle();
@@ -6765,19 +6825,26 @@ let addedListRows = null; // null = still loading or unreachable
 // was up, even after the name landed.
 function renderAddedTitle() {
 	const isSelf = addedListOwner === identity.pk.toLowerCase();
-	addedTitle.textContent = isSelf
+	addedTitle.textContent = addedFollowers
+		? t(isSelf ? "added.by_mine" : "added.by_of", { name: clipText(displayNameForPubkey(addedListOwner), 20) })
+		: isSelf
 		? t("added.list_mine")
 		: t("added.list_of", { name: clipText(displayNameForPubkey(addedListOwner), 20) });
 }
 
 function renderAddedList() {
 	renderAddedTitle();
+	const by = addedFollowers;
+	if (by && (addedReading || !by.reached) && !addedListRows?.length) {
+		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t(addedReading ? "added.loading" : "added.by_unreachable"))}</div>`;
+		return;
+	}
 	if (addedListRows === null) {
 		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t("added.unreachable"))}</div>`;
 		return;
 	}
 	if (!addedListRows.length) {
-		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t("added.empty"))}</div>`;
+		addedList.innerHTML = `<div class="usersBarrier">${escapeHtml(t(by ? "added.by_empty" : "added.empty"))}</div>`;
 		return;
 	}
 	const avatarColumn = addedListRows.some((f) => profileCache.get(f.pubkey)?.hasAvatar);
@@ -6799,7 +6866,8 @@ function renderAddedList() {
 				`</div>`
 			);
 		})
-		.join("");
+		.join("") +
+		(by && (addedReading || by.more) ? `<button type="button" class="idBtn addedMore" data-added-more${addedReading ? " disabled" : ""}>${escapeHtml(t(addedReading ? "added.loading" : "added.by_more"))}</button>` : "");
 }
 
 // --- "what has this person left on the map" ----------------------------------
@@ -9086,7 +9154,7 @@ const NAV_TRAIL_MAX = 12; // deep enough for any real journey, bounded against a
 function currentPlace() {
 	// innermost first: a favorites list opens OVER a card, so when both are up the
 	// list is where you are
-	if (addedGate.classList.contains("show") && addedListOwner) return { kind: "added", pubkey: addedListOwner };
+	if (addedGate.classList.contains("show") && addedListOwner) return { kind: addedFollowers ? "followers" : "added", pubkey: addedListOwner };
 	if (profileGate.classList.contains("show") && openProfilePubkey) return { kind: "profile", pubkey: openProfilePubkey };
 	// the listing is not stored, only its address: the sweep keeps the parsed cache
 	// in mapCacheStore and it may have been refreshed while the logs were open, in
@@ -9173,13 +9241,13 @@ function restorePlace(place) {
 	cacheGate.classList.remove("show");
 	if (place.kind !== "authorNotes" && place.kind !== "notes" && place.kind !== "thread") closeNotes();
 
-	if (place.kind === "added") {
+	if (place.kind === "added" || place.kind === "followers") {
 		// The favorites list is always opened OVER its owner's card, and closing it is
 		// meant to put you back on that card. Restoring only the list would break that
 		// promise one step after a [BACK]: the list would be up with nothing behind it,
 		// and its [EXIT] would drop you into the channel instead.
 		openProfileCard(place.pubkey);
-		openAddedList(place.pubkey);
+		(place.kind === "added" ? openAddedList : openFollowers)(place.pubkey);
 		return;
 	}
 	if (place.kind === "profile") return void openProfileCard(place.pubkey);
@@ -16725,6 +16793,11 @@ profileAdded.addEventListener("click", () => {
 	navPush();
 	openAddedList(openProfilePubkey);
 });
+profileFollowers.addEventListener("click", () => {
+	if (!openProfilePubkey) return;
+	navPush();
+	openFollowers(openProfilePubkey);
+});
 profileClose.addEventListener("click", () => {
 	navReset();
 	closeProfileCard();
@@ -16739,6 +16812,7 @@ profileGate.addEventListener("click", (e) => {
 // a row in somebody's added-users list opens that person's card, the same as every
 // other roster in the app
 addedList.addEventListener("click", (e) => {
+	if (e.target.closest("[data-added-more]")) return void readFollowers();
 	const row = e.target.closest(".userRow");
 	if (!row?.dataset.pubkey) return;
 	navPush(); // before closing: the place is read off what is on screen
@@ -16749,6 +16823,7 @@ function closeAddedList() {
 	addedGate.classList.remove("show");
 	addedListToken++; // abandon any lookup still in flight
 	addedListRows = null;
+	addedReading = false;
 }
 // The favorites list has no [BACK] of its own - it opens OVER the card it came from,
 // so closing it already puts you back there. Its exit still ends the journey.

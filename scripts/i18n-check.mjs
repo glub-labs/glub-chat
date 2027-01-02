@@ -62,6 +62,7 @@ for (const code of codes) {
 			continue;
 		}
 		if (isPluralEntry(enVal)) {
+			if (typeof val === "string") continue; // one sentence for every count
 			// every category this locale can actually select must resolve to something
 			const usable = ["one", "other"].some((f) => val[f] != null) || rules.select(2) in val;
 			if (!usable) brokenPlural.push(key);

@@ -232,7 +232,13 @@ export default {
 
 	// Your nostr follow list (NIP-02), called "added users" here.
 	added: {
-		list: "смотреть подписки",
+		list: "подписки",
+		by: "подписчики",
+		by_mine: "подписчики",
+		by_of: "подписчики {name}",
+		by_empty: "никого не нашлось",
+		by_unreachable: "реле недоступны",
+		by_more: "показать ещё",
 		list_mine: "подписки",
 		list_of: "подписки {name}",
 		add: "подписаться",

@@ -233,7 +233,13 @@ export default {
 
 	// Your nostr follow list (NIP-02), called "added users" here.
 	added: {
-		list: "查看关注",
+		list: "关注列表",
+		by: "粉丝",
+		by_mine: "粉丝",
+		by_of: "{name} 的粉丝",
+		by_empty: "没有找到任何人",
+		by_unreachable: "无法连接中继",
+		by_more: "加载更多",
 		list_mine: "关注",
 		list_of: "{name} 的关注",
 		add: "关注",
