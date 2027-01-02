@@ -22,6 +22,7 @@ export default {
 		empty: "nobody here yet. follow somebody from their profile, or paste their npub or bitchat link above.",
 		more: "{count} more. search to find them",
 		share: "[MY LINK]",
+		share_hide: "[HIDE LINK]",
 		share_hint: "your bitchat link. whoever opens it can message you and add you to groups.",
 		unreachable: "couldn't reach the relays, so some people may be missing",
 		drop: "remove bitchat contact",
@@ -265,6 +266,7 @@ export default {
 	profile: {
 		edit: "edit profile",
 		code: "show my code",
+		code_hide: "hide my code",
 		zaps_one: "{amount} sats from 1 zap",
 		zaps_n: "{amount} sats from {n} zaps",
 		zaps_title: "{amount} sats received in their last {n} zaps that check out",
@@ -707,7 +709,6 @@ export default {
 		link_hint: "to add somebody, paste their bitchat link here, or send them yours.",
 		link_ph: "paste a bitchat link",
 		link_copy: "copy my link",
-		link_qr: "show my code",
 		link_added: "{name} added. they can add you to groups now too",
 		link_bad: "that isn't a working bitchat link",
 		link_own: "that's your own link",

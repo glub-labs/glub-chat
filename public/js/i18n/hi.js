@@ -30,6 +30,7 @@ export default {
 		empty: "अभी कोई नहीं. किसी को उनकी प्रोफ़ाइल से फ़ॉलो करें, या ऊपर npub या bitchat लिंक पेस्ट करें.",
 		more: "{count} और. खोजकर ढूँढें",
 		share: "[मेरा लिंक]",
+		share_hide: "[लिंक छिपाएँ]",
 		share_hint: "आपका bitchat लिंक. जो इसे खोलेगा वह आपको संदेश भेज सकता है और समूहों में जोड़ सकता है.",
 		unreachable: "रिले तक नहीं पहुँच सके, कुछ लोग छूट सकते हैं",
 		drop: "bitchat संपर्क हटाएँ",
@@ -259,6 +260,7 @@ export default {
 	profile: {
 		edit: "प्रोफ़ाइल संपादित करें",
 		code: "मेरा कोड दिखाएँ",
+		code_hide: "मेरा कोड छिपाएँ",
 		zaps_one: "1 ज़ैप से {amount} sats",
 		zaps_n: "{n} ज़ैप से {amount} sats",
 		zaps_title: "पिछले {n} सत्यापित ज़ैप में {amount} sats मिले",
@@ -514,7 +516,6 @@ export default {
 		link_hint: "किसी को जोड़ने के लिए उनका bitchat लिंक यहाँ चिपकाएँ, या उन्हें अपना भेजें।",
 		link_ph: "bitchat लिंक चिपकाएँ",
 		link_copy: "मेरा लिंक कॉपी करें",
-		link_qr: "मेरा कोड दिखाएँ",
 		link_added: "{name} को जोड़ा गया। अब वे भी आपको समूहों में जोड़ सकते हैं",
 		link_bad: "यह सही bitchat लिंक नहीं है",
 		link_own: "यह आपका अपना लिंक है",

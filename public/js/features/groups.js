@@ -55,6 +55,7 @@ export function openGroupGate(id) {
 	paste.value = "";
 	pasteState.hidden = true;
 	qrBox.hidden = true;
+	codeLabel(qrBtn, qrBox);
 	copyBtn.textContent = t("groups.link_copy");
 	gate.classList.add("show");
 	renderGroupGate();
@@ -154,7 +155,18 @@ export async function drawMyCode(box) {
 		box.scrollIntoView({ block: "nearest" });
 	} catch {} // no QR: the link still copies
 }
-qrBtn.addEventListener("click", () => (qrBox.hidden ? drawMyCode(qrBox) : (qrBox.hidden = true)));
+// A "show my code" button says "hide" while the code is up. The key goes on the element,
+// so a change of language re-reads the right one.
+export function codeLabel(btn, box) {
+	btn.dataset.i18n = box.hidden ? "profile.code" : "profile.code_hide";
+	btn.textContent = t(btn.dataset.i18n);
+	btn.setAttribute("aria-expanded", String(!box.hidden));
+}
+qrBtn.addEventListener("click", async () => {
+	if (qrBox.hidden) await drawMyCode(qrBox);
+	else qrBox.hidden = true;
+	codeLabel(qrBtn, qrBox);
+});
 
 body.addEventListener("click", async (e) => {
 	const btn = e.target.closest("button");

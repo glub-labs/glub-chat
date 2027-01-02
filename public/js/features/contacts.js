@@ -23,6 +23,7 @@ const list = document.getElementById("contactsList");
 const mine = document.getElementById("contactsMine");
 const code = document.getElementById("contactsQr");
 const copy = document.getElementById("contactsCopy");
+const share = document.getElementById("contactsShare");
 
 const ROWS_MAX = 200; // past this, searching is the way to somebody
 const LOOK_UP = 40; // names asked for each time the page opens
@@ -122,11 +123,21 @@ export function lookUpNames(done) {
 	for (const p of people().filter((x) => !x.who).slice(0, LOOK_UP)) app.lookUp(p.pk).then(() => renderContactsSoon(done), () => {});
 }
 
+// your link and its code, open or shut; the button says which a tap does
+function showMine(on) {
+	mine.hidden = !on;
+	code.hidden = true;
+	share.dataset.i18n = on ? "contacts.share_hide" : "contacts.share"; // re-read on a change of language
+	share.textContent = t(share.dataset.i18n);
+	share.setAttribute("aria-expanded", String(on));
+	if (on) drawMyCode(code);
+}
+
 let timer = 0;
 export function openContacts() {
 	find.value = "";
 	tell();
-	mine.hidden = code.hidden = true;
+	showMine(false);
 	contactsGate.classList.add("show");
 	list.scrollTop = 0;
 	delete list.dataset.html;
@@ -164,9 +175,5 @@ export function dropBitchat(pk) {
 
 list.addEventListener("click", contactTap);
 document.getElementById("contactsClose").addEventListener("click", closeContacts);
-document.getElementById("contactsShare").addEventListener("click", () => {
-	mine.hidden = !mine.hidden;
-	code.hidden = true;
-	if (!mine.hidden) drawMyCode(code);
-});
+share.addEventListener("click", () => showMine(mine.hidden));
 copy.addEventListener("click", () => copyMyLink(copy));

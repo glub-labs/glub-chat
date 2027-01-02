@@ -35,6 +35,7 @@ export default {
 		empty: "아직 아무도 없습니다. 프로필에서 팔로우하거나 위에 npub 또는 bitchat 링크를 붙여넣으세요.",
 		more: "{count}명 더 있습니다. 검색해 보세요",
 		share: "[내 링크]",
+		share_hide: "[링크 숨기기]",
 		share_hint: "내 bitchat 링크입니다. 이 링크를 연 사람은 나에게 메시지를 보내고 그룹에 추가할 수 있습니다.",
 		unreachable: "릴레이에 연결하지 못해 일부가 빠졌을 수 있습니다",
 		drop: "bitchat 연락처 삭제",
@@ -265,6 +266,7 @@ export default {
 	profile: {
 		edit: "프로필 편집",
 		code: "내 코드 보기",
+		code_hide: "내 코드 숨기기",
 		zaps_one: "잽 1회로 {amount} sats",
 		zaps_n: "잽 {n}회로 {amount} sats",
 		zaps_title: "확인된 최근 잽 {n}회로 받은 {amount} sats",
@@ -519,7 +521,6 @@ export default {
 		link_hint: "추가하려면 상대의 bitchat 링크를 여기에 붙여넣거나 내 링크를 보내세요.",
 		link_ph: "bitchat 링크 붙여넣기",
 		link_copy: "내 링크 복사",
-		link_qr: "내 코드 보기",
 		link_added: "{name} 추가됨. 이제 상대도 나를 그룹에 추가할 수 있습니다",
 		link_bad: "올바른 bitchat 링크가 아닙니다",
 		link_own: "내 링크입니다",

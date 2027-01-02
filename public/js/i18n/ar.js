@@ -37,6 +37,7 @@ export default {
 		empty: "لا أحد هنا بعد. تابع شخصًا من ملفه، أو الصق npub أو رابط bitchat أعلاه.",
 		more: "{count} آخرون. ابحث للعثور عليهم",
 		share: "[رابطي]",
+		share_hide: "[إخفاء]",
 		share_hint: "رابط bitchat الخاص بك. من يفتحه يمكنه مراسلتك وإضافتك إلى المجموعات.",
 		unreachable: "تعذّر الوصول إلى المرحّلات، قد ينقص بعض الأشخاص",
 		drop: "إزالة جهة اتصال bitchat",
@@ -267,6 +268,7 @@ export default {
 	profile: {
 		edit: "تعديل الملف",
 		code: "إظهار رمزي",
+		code_hide: "إخفاء رمزي",
 		zaps_one: "{amount} ساتوشي من زاب واحد",
 		zaps_n: "{amount} ساتوشي من {n} زاب",
 		zaps_title: "{amount} ساتوشي في آخر {n} زاب موثّقة",
@@ -536,7 +538,6 @@ export default {
 		link_hint: "لإضافة شخص، الصق رابط bitchat الخاص به هنا أو أرسل له رابطك.",
 		link_ph: "الصق رابط bitchat",
 		link_copy: "نسخ رابطي",
-		link_qr: "عرض رمزي",
 		link_added: "تمت إضافة {name}. يمكن الآن إضافتك إلى المجموعات أيضًا",
 		link_bad: "هذا ليس رابط bitchat صالحًا",
 		link_own: "هذا رابطك أنت",

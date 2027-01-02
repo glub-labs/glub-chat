@@ -66,7 +66,7 @@ import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_REL
 import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
 import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
 import { icon } from "./ui/icons.js";
-import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
+import { closeGroupGate, codeLabel, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
@@ -6201,6 +6201,7 @@ async function openProfileCard(pubkey) {
 	profileDm.hidden = isSelf || inTheirThread;
 	profileEditBtn.hidden = profileCode.hidden = !isSelf;
 	profileQr.hidden = true;
+	codeLabel(profileCode, profileQr);
 	syncProfileWhitelist();
 	updateAddedButtons();
 	// the list is the key's, so make sure we have read it before offering to edit it
@@ -16165,7 +16166,10 @@ profileEditBtn.addEventListener("click", () => {
 });
 
 profileCode.addEventListener("click", async () => {
-	if (!profileQr.hidden) return void (profileQr.hidden = true);
+	if (!profileQr.hidden) {
+		profileQr.hidden = true;
+		return codeLabel(profileCode, profileQr);
+	}
 	const npub = profileNpub.dataset.npub;
 	try {
 		const { default: qrcode } = await import("https://esm.sh/qrcode-generator@1.4.4");
@@ -16175,6 +16179,7 @@ profileCode.addEventListener("click", async () => {
 		if (profileCode.hidden || profileNpub.dataset.npub !== npub) return; // another card by now
 		profileQr.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
 		profileQr.hidden = false;
+		codeLabel(profileCode, profileQr);
 		profileQr.scrollIntoView({ block: "nearest" });
 	} catch {} // the library did not load; the npub is right there to copy
 });

@@ -32,6 +32,7 @@ export default {
 		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或 bitchat 链接。",
 		more: "还有 {count} 人，搜索即可找到",
 		share: "[我的链接]",
+		share_hide: "[隐藏链接]",
 		share_hint: "你的 bitchat 链接。打开它的人可以给你发消息，并把你加入群组。",
 		unreachable: "无法连接中继，可能缺少部分联系人",
 		drop: "移除 bitchat 联系人",
@@ -260,6 +261,7 @@ export default {
 	profile: {
 		edit: "编辑资料",
 		code: "显示我的二维码",
+		code_hide: "隐藏我的码",
 		zaps_one: "1 次打赏共 {amount} sats",
 		zaps_n: "{n} 次打赏共 {amount} sats",
 		zaps_title: "最近 {n} 次经验证的打赏共收到 {amount} sats",
@@ -515,7 +517,6 @@ export default {
 		link_hint: "要添加某人，请在此粘贴对方的 bitchat 链接，或把你的链接发给对方。",
 		link_ph: "粘贴 bitchat 链接",
 		link_copy: "复制我的链接",
-		link_qr: "显示我的二维码",
 		link_added: "已添加 {name}。对方现在也可以把你加入群组",
 		link_bad: "这不是有效的 bitchat 链接",
 		link_own: "这是你自己的链接",
