@@ -33,6 +33,8 @@ export const GROUP_INVITE = 0x06;
 export const GROUP_UPDATE = 0x07;
 export const GROUP_MESSAGE = 0x25;
 
+const realName = (s) => (/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/i.test(s || "") ? "" : s || "");
+
 // createGroups({ getIdentity, getName, send, isBlocked, onChange, onMessage, onNotice })
 //   send(kind, payload, toPk)      wrap and send one packet to one person
 //   onChange()                     something a list shows is different
@@ -63,6 +65,10 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		} catch {}
 		const part = (k) => (raw && typeof raw[k] === "object" && raw[k] ? raw[k] : {});
 		data = { contacts: part("contacts"), groups: part("groups"), invites: part("invites"), left: part("left") };
+		for (const g of Object.values(data.groups)) { // kept before a key in the name's place was spotted
+			for (const m of g.members) m.nick = realName(m.nick);
+			for (const m of g.msgs) m.nick = realName(m.nick);
+		}
 		return data;
 	}
 
@@ -90,6 +96,12 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		else if (!saveTimer && !wiped) saveTimer = setTimeout(save, 800);
 		onChange?.();
 	}
+
+	// The bitchat app writes a person's KEY where their name goes when it adds somebody
+	// who is not nearby on bluetooth (it only looks for names there). That is no name:
+	// what we know them by instead, or nothing, which bitchat takes to mean "use the
+	// name on their messages". Said in our own states too, so an admin here mends it.
+	const nameFor = (m, old) => realName(m.nick) || (m.fp === me().fp ? getName() : "") || realName(old?.members.find((x) => x.fp === m.fp)?.nick) || data.contacts[m.fp]?.name || "";
 
 	// stored group <-> the protocol's state (bytes)
 	const toState = (g, signer) => ({
@@ -138,7 +150,7 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		const g = {
 			gid, name: s.name.trim(), key: toB64url(s.key), epoch: s.epoch, creator: s.creator, admins: s.admins, crew: s.crew,
 			members: s.members.map((m) => ({
-				fp: m.fp, sign: toHex(m.sign), nick: m.nick,
+				fp: m.fp, sign: toHex(m.sign), nick: nameFor(m, old),
 				pk: m.pk || old?.members.find((x) => x.fp === m.fp)?.pk || d.contacts[m.fp]?.pk || "",
 			})),
 			msgs: old?.msgs || [], unread: old?.unread || 0, at: old?.at || Date.now(),
@@ -207,7 +219,7 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 			const all = Object.values(d.invites);
 			if (!prev && (all.length >= MAX_INVITES || all.filter((i) => i.pk === from).length >= MAX_INVITES_EACH)) return;
 			const by = s.members.find((m) => m.fp === signerFp);
-			d.invites[gid] = { gid, name: s.name.trim(), epoch: s.epoch, pk: from, by: by?.nick || "", count: s.members.length, state: toB64url(payload), at: prev?.at || Date.now() };
+			d.invites[gid] = { gid, name: s.name.trim(), epoch: s.epoch, pk: from, by: by ? nameFor(by) : "", count: s.members.length, state: toB64url(payload), at: prev?.at || Date.now() };
 			changed({ now: true });
 			if (!prev) onNotice?.("invited", { invite: d.invites[gid] });
 			return;
@@ -215,7 +227,7 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		if (!old && Object.keys(d.groups).length >= MAX_GROUPS) return;
 		const g = keepState(s, old);
 		changed({ now: true });
-		if (!old) onNotice?.("joined", { group: g, by: s.members.find((m) => m.fp === signerFp)?.nick || "", mine: from === owner });
+		if (!old) onNotice?.("joined", { group: g, by: g.members.find((m) => m.fp === signerFp)?.nick || "", mine: from === owner });
 		drain(gid);
 	}
 
@@ -269,7 +281,11 @@ export function createGroups({ getIdentity, getName, send, isBlocked = () => fal
 		}
 		const pk = memberPk(m) || m.fp;
 		if (isBlocked(pk) || !p.body.trim() || p.body.length > MAX_BODY_BYTES) return;
-		put(g, { id: p.messageID, pk, nick: m.nick || p.nick, ts: Math.min(p.ts, Date.now()), body: p.body, x: p.extra || undefined });
+		if (!m.nick && realName(p.nick)) {
+			m.nick = p.nick;
+			changed();
+		}
+		put(g, { id: p.messageID, pk, nick: m.nick || realName(p.nick), ts: Math.min(p.ts, Date.now()), body: p.body, x: p.extra || undefined });
 	}
 
 	function put(g, msg) {
