@@ -8435,6 +8435,78 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	font-size: calc(12px * var(--font-scale, 1));
 }
 
+/* relays only: the ones you added */
+.myRelays {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	color: var(--fg);
+}
+.myRelays[hidden],
+.myRelaysList:empty,
+.myRelayMsg[hidden] {
+	display: none;
+}
+.myRelaysList {
+	max-height: min(180px, 30vh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.myRelay {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 4px 0;
+	font-size: calc(13px * var(--font-scale, 1));
+}
+.myRelayHost {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.myRelayState,
+.myRelayMsg {
+	flex: none;
+	color: var(--muted);
+	font-size: calc(11px * var(--font-scale, 1));
+}
+.myRelayState[data-state="on"] {
+	color: var(--accent);
+}
+.myRelayMsg {
+	color: var(--danger);
+}
+.myRelay .guildForget {
+	padding-block: 6px;
+}
+.myRelayForm {
+	display: flex;
+	gap: 4px;
+}
+.myRelayInput {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 30px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border: 1px solid var(--chrome-border);
+	border-radius: 0;
+	background: var(--field-solid);
+	color: var(--accent);
+	font: inherit;
+	font-size: calc(14px * var(--font-scale, 1));
+}
+.myRelayInput::placeholder {
+	color: var(--muted);
+}
+.myRelayAdd {
+	padding: 0 10px;
+	font-size: calc(12px * var(--font-scale, 1));
+}
+
 .assistNow {
 	min-height: 1em;
 	color: var(--muted);

@@ -331,6 +331,17 @@ export default {
 	// inline "nostr:..." references that could not be turned into a name or a
 	// quote card - a stand-in label, so the reference is still visible as one
 	assist: {
+		mine: "내 릴레이",
+		mine_add: "추가",
+		mine_remove: "삭제",
+		mine_on: "연결됨",
+		mine_trying: "연결 중...",
+		mine_down: "응답 없음",
+		mine_off: "새로고침 전까지 꺼짐",
+		mine_bad: "릴레이 주소가 아닙니다",
+		mine_have: "이미 목록에 있습니다",
+		mine_full: "최대 {max}개까지 추가할 수 있습니다",
+		mine_refused: "glub에서 차단한 릴레이입니다",
 		title: "서버 도움",
 		now_assist: "현재: 서버를 통해",
 		now_waiting: "현재: 서버에 연결 중...",

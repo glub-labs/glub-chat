@@ -1,5 +1,6 @@
 import { regenerateIdentity, candidateKeypair, adoptIdentity, skHexFromNsec, skToNsec, pkToNpub, pkHexFromKey, getStoredName, setStoredName } from "./nostr/identity.js";
 import { collect } from "./nostr/sockets.js";
+import { MY_RELAYS_MAX, addMyRelay, isMyRelay, myRelays, relayUrl, removeMyRelay, savedRelays } from "./core/my-relays.js";
 import { freshRelays, keptRelays, likelyFirst } from "./core/relay-source.js";
 import { RelayPool } from "./nostr/relayPool.js";
 import {
@@ -1007,6 +1008,11 @@ const assistGate = document.getElementById("assistGate");
 const assistUseServer = document.getElementById("assistUseServer");
 const assistUseRelays = document.getElementById("assistUseRelays");
 const relayLimitRow = document.getElementById("relayLimitRow");
+const myRelaysBox = document.getElementById("myRelaysBox");
+const myRelaysList = document.getElementById("myRelaysList");
+const myRelayForm = document.getElementById("myRelayForm");
+const myRelayInput = document.getElementById("myRelayInput");
+const myRelayMsg = document.getElementById("myRelayMsg");
 const assistIntro = document.getElementById("assistIntro");
 const relayLimitInput = document.getElementById("relayLimitInput");
 const relayLimitDown = document.getElementById("relayLimitDown");
@@ -6982,12 +6988,13 @@ function authorNotesRelays() {
 	// allRelays is already filtered; NOTE_RELAYS is a hardcoded set that was never
 	// filtered by anything, so it is asked here - a blocked relay is blocked everywhere
 	// or it is not blocked.
-	for (const url of [...NOTE_RELAYS, ...allRelays.map((r) => r.url)].filter((u) => !isRelayBlocked(u))) {
+	const mine = myRelays();
+	for (const url of [...mine, ...NOTE_RELAYS, ...allRelays.map((r) => r.url)].filter((u) => !isRelayBlocked(u))) {
 		const u = String(url || "");
-		if (!u || seenUrl.has(u)) continue;
-		seenUrl.add(u);
+		if (!u || seenUrl.has(relayKey(u))) continue;
+		seenUrl.add(relayKey(u));
 		out.push(u);
-		if (out.length >= AUTHOR_NOTES_RELAYS) break;
+		if (out.length >= AUTHOR_NOTES_RELAYS + mine.length) break;
 	}
 	return out;
 }
@@ -7533,6 +7540,7 @@ function ensureMapNotesClient() {
 			isHidden: isBlocked,
 			getIdentity: () => identity,
 			getRelays: geoRelaysFor,
+			getOwnRelays: myRelays,
 			assist: notesAssistBridge,
 		});
 	}
@@ -8870,6 +8878,7 @@ function ensureNotesClient() {
 			getIdentity: () => identity,
 			onExpired: markNoteGone,
 			getRelays: geoRelaysFor,
+			getOwnRelays: myRelays,
 			onChange: () => renderNotesSoon(),
 			assist: notesAssistBridge,
 		});
@@ -12605,7 +12614,7 @@ function chatRelaysFor(geo) {
 	if (geo && !isNamedChannel(geo)) {
 		const keys = new Set(nearestRelayKeys(geo, PUBLISH_NEAREST));
 		const urls = allRelays.map((r) => r.url).filter((u) => keys.has(relayKey(u)));
-		if (urls.length) return urls;
+		if (urls.length) return [...urls, ...myRelays().filter((u) => !keys.has(relayKey(u)))];
 	}
 	return poolUrls();
 }
@@ -15491,6 +15500,7 @@ function syncAssistNow() {
 	if (liveSource === "assist") assistNow.textContent = t("assist.now_assist");
 	else if (on) assistNow.textContent = t("assist.now_waiting");
 	else assistNow.textContent = t("assist.now_relays", { n: pool.connectedCount });
+	renderMyRelays();
 }
 
 // the two buttons are one switch: the pressed one is what is chosen
@@ -15499,6 +15509,8 @@ function syncAssistChoice(on = getAssistEnabled()) {
 	assistUseServer.setAttribute("aria-pressed", on ? "true" : "false");
 	assistUseRelays.setAttribute("aria-pressed", on ? "false" : "true");
 	relayLimitRow.hidden = on; // the count only means something on relays
+	myRelaysBox.hidden = on;
+	renderMyRelays();
 	// the line under the title describes whichever is chosen. Through data-i18n, so a
 	// language switch re-translates the right one.
 	const introKey = on ? "assist.intro" : "assist.intro_relays";
@@ -15516,6 +15528,55 @@ function syncRelayLimit() {
 	relayLimitUp.disabled = !!n && n >= allRelays.length;
 }
 
+// --- relays of your own (core/my-relays.js), under the count ---
+let myRelaysDrawn = "";
+function renderMyRelays() {
+	if (myRelaysBox.hidden) return;
+	const html = savedRelays().map((url) => {
+		const state = isRelayBlocked(url) ? "off" : pool.pinnedState(url);
+		return `<div class="myRelay"><span class="myRelayHost" title="${escapeHtml(url)}">${escapeHtml(relayHost(url))}</span>` +
+			`<span class="myRelayState" data-state="${state}">${escapeHtml(t(`assist.mine_${state}`))}</span>` +
+			`<button type="button" class="guildForget" data-my-relay="${escapeHtml(url)}" aria-label="${escapeHtml(`${t("assist.mine_remove")} ${relayHost(url)}`)}">${escapeHtml(t("assist.mine_remove"))}</button></div>`;
+	}).join("");
+	if (html === myRelaysDrawn) return; // this runs on every connection made or lost
+	myRelaysDrawn = html;
+	myRelaysList.innerHTML = html;
+}
+
+function myRelayNote(key = "", vars) {
+	myRelayMsg.hidden = !key;
+	myRelayMsg.textContent = key ? t(key, vars) : "";
+}
+
+function myRelaysChanged() {
+	renderMyRelays();
+	if (liveSource === "relays") enterRelayMode({ quiet: true });
+}
+
+myRelayForm.addEventListener("submit", (e) => {
+	e.preventDefault();
+	const raw = myRelayInput.value;
+	if (!raw.trim()) return myRelayInput.focus();
+	const url = relayUrl(raw);
+	// adding one you had disconnected is asking for it back; the instance's list is not yours
+	const back = !!url && removeLocalRelayBlock(url);
+	if (url && isRelayBlocked(url)) return myRelayNote("assist.mine_refused");
+	const why = addMyRelay(raw);
+	if (why && !(why === "have" && back)) return myRelayNote(`assist.mine_${why}`, { max: MY_RELAYS_MAX });
+	myRelayInput.value = "";
+	myRelayNote();
+	if (back) applyRelayBlocks();
+	else myRelaysChanged();
+});
+myRelayInput.addEventListener("input", () => myRelayNote());
+myRelaysList.addEventListener("click", (e) => {
+	const btn = e.target.closest("[data-my-relay]");
+	if (!btn) return;
+	removeMyRelay(btn.dataset.myRelay);
+	myRelayNote();
+	myRelaysChanged();
+});
+
 // Applied after a short pause, so tapping + ten times re-dials once rather than ten
 // times. Quietly: the channel's "connecting to N relays" line is for joining a
 // channel, not for every tap here.
@@ -15532,11 +15593,12 @@ function changeRelayLimit(n) {
 
 // stepping from auto starts from what is actually held
 function stepRelayLimit(dir) {
-	const cur = getRelayLimit() || pool.total || (focusedGeo ? 12 : allRelays.length);
+	const cur = getRelayLimit() || pool.pickedTotal || (focusedGeo ? 12 : allRelays.length);
 	changeRelayLimit(cur + dir);
 }
 
 function openAssistPopup() {
+	myRelayNote();
 	syncAssistChoice();
 	syncAssistNow();
 	assistGate.classList.add("show");
@@ -16779,6 +16841,7 @@ function syncSelfView() {
 // are in, falling back to the plain list when you are not in one (or it is a word
 // channel, which has no geography to aim at).
 function retargetBroadcast() {
+	pool.setPinned(myRelays());
 	const geo = focusedGeo;
 	const near = geo && !isNamedChannel(geo) ? nearestRelayKeys(geo, PUBLISH_NEAREST * 2) : [];
 	if (!near.length) {
@@ -17233,7 +17296,8 @@ function ingestEvent(ev, live = true, source = "") {
 	// from a far relay first and a near one a moment later, and marking it seen on the
 	// far copy used to throw the near one away as a duplicate.
 	if (source) {
-		const near = isOwnEvent(ev) ? null : relayProximity(channelKeyOf(ev), source);
+		// nor one from a relay the reader added by hand: they asked to hear it
+		const near = isOwnEvent(ev) || isMyRelay(source) ? null : relayProximity(channelKeyOf(ev), source);
 		if (near) {
 			const limit = getRelayGeoLimit();
 			// Our own messages are never judged - see above - and neither is anything the
@@ -17806,7 +17870,9 @@ function enterRelayMode({ quiet = false } = {}) {
 	setLiveSource("relays");
 	syncAssistStatus();
 	closeAssistStream();
+	pool.setPinned(myRelays());
 	if (!allRelays.length) {
+		if (pool.pinned.length) pool.connectAll([]); // no list needed for those
 		renderTopbar();
 		loadRelays(); // it connects when there are some
 		return;

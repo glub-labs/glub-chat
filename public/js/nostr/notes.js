@@ -33,6 +33,7 @@
 //   getIdentity() -> { sk, pk }   (glub's single global identity; notes are not
 //                                   per-geohash-derived the way native bitchat is)
 //   getRelays(geohash) -> [wssUrl] nearest-first
+//   getOwnRelays() -> [wssUrl] the reader's own, used as well
 //   onChange({ state, notes, geohash }) fires on every state/notes change
 
 import {
@@ -232,7 +233,7 @@ export function forgetNote(id) {
 // `onExpired(id)`: a note this client held, or was handed, has passed its NIP-40 expiry.
 // The sheet uses it to retire replies to it - a reply to a note that is gone answers
 // nothing (see goneNotes in app.js).
-export function createNotesClient({ getIdentity, getRelays, onChange, assist, onExpired, isHidden = () => false } = {}) {
+export function createNotesClient({ getIdentity, getRelays, getOwnRelays = () => [], onChange, assist, onExpired, isHidden = () => false } = {}) {
 	const sockets = new Map(); // url -> WebSocket
 	let gen = 0; // bumped on open/close; stale sockets & timers no-op
 	let geohash = null; // the channel we're showing notes for (lowercased)
@@ -775,8 +776,10 @@ export function createNotesClient({ getIdentity, getRelays, onChange, assist, on
 		const geoHosts = new Set(geoPicks.map(relayHost));
 		const anchors = ANCHOR_RELAYS.filter((a) => !geoHosts.has(relayHost(a)));
 		const anchorHosts = new Set(anchors.map(relayHost));
-		relaySpares = distinct.slice(GEO_RELAYS).filter((u) => !anchorHosts.has(relayHost(u)));
-		const picks = [...geoPicks, ...anchors];
+		const own = getOwnRelays().filter((u) => !geoHosts.has(relayHost(u)) && !anchorHosts.has(relayHost(u)));
+		const ownHosts = new Set(own.map(relayHost));
+		relaySpares = distinct.slice(GEO_RELAYS).filter((u) => !anchorHosts.has(relayHost(u)) && !ownHosts.has(relayHost(u)));
+		const picks = [...geoPicks, ...anchors, ...own];
 		relayPicks = picks;
 		for (const url of picks) connect(url, 0);
 

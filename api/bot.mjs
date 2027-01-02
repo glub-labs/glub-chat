@@ -2778,7 +2778,7 @@ export function createBot({
 		{ name: "seen", desc: "when someone last spoke", usage: "!seen <name>", run: (c) => cmdSeen(c.geo, c.args) },
 		{
 			name: "notes",
-			desc: "notes on a channel, or by a person",
+			desc: "notes by place or person",
 			usage: "!notes\n!notes <page>\n!notes <#channel> [page]\n!notes <@name> [page]\n!notes <npub> [page]",
 			run: (c) => cmdNotes(c.geo, c.args),
 		},
@@ -2894,7 +2894,7 @@ export function createBot({
 		// have to be able to find.
 		{
 			name: "shout",
-			desc: "broadcast a line to busy rooms",
+			desc: "send a line to busy rooms",
 			// gated like !ask (gatedFeatureOk), so listed like it: only to keys this
 			// instance vouches for, and admins
 			shownTo: (pubkey) => gatedFeatureOk({ pubkey }, !!admin?.isAdmin(pubkey)),
@@ -2914,7 +2914,7 @@ export function createBot({
 					{
 						name: "ai",
 						admin: true,
-						desc: "turn the ai on or off, or open it to everyone",
+						desc: "ai on, off, or for everyone",
 						// lazy, like !name's: the whole point is that the answer changes
 						usage: () => `${AI_USAGE}\n\n${aiStatusLine()}`,
 						run: (c) => cmdAi(c),
@@ -2922,7 +2922,7 @@ export function createBot({
 					{
 						name: "greet",
 						admin: true,
-						desc: "point lonely hellos at busy rooms",
+						desc: "point hellos to busy rooms",
 						usage: "!greet on\n!greet off\n!greet (status)",
 						run: (c) => cmdGreet(c),
 					},
@@ -2931,7 +2931,7 @@ export function createBot({
 								{
 									name: "busy",
 									admin: true,
-									desc: "pin the global feed to channels, or back",
+									desc: "what the global feed shows",
 									usage: "!busy on (channels page for everyone)\n!busy off (always the feed)\n!busy auto (the noise meter decides)\n!busy (status)",
 									run: (c) => cmdBusy(c),
 								},
@@ -2943,7 +2943,7 @@ export function createBot({
 									name: "whitelist",
 									aliases: ["wl"],
 									admin: true,
-									desc: "add someone to the default whitelist",
+									desc: "add to the whitelist",
 									usage: "!whitelist <npub>",
 									run: (c) => cmdWhitelistEdit(c, "add"),
 								},
@@ -2951,7 +2951,7 @@ export function createBot({
 									name: "blacklist",
 									aliases: ["bl"],
 									admin: true,
-									desc: "take someone off the default whitelist",
+									desc: "take off the whitelist",
 									usage: "!blacklist <npub>",
 									run: (c) => cmdWhitelistEdit(c, "remove"),
 								},

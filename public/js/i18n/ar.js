@@ -333,6 +333,17 @@ export default {
 	// inline "nostr:..." references that could not be turned into a name or a
 	// quote card - a stand-in label, so the reference is still visible as one
 	assist: {
+		mine: "مرحّلاتك",
+		mine_add: "إضافة",
+		mine_remove: "إزالة",
+		mine_on: "متصل",
+		mine_trying: "جارٍ الاتصال...",
+		mine_down: "لا يستجيب",
+		mine_off: "متوقف حتى إعادة التحميل",
+		mine_bad: "هذا ليس عنوان مرحّل",
+		mine_have: "موجود في قائمتك بالفعل",
+		mine_full: "الحد الأقصى {max}",
+		mine_refused: "هذا المرحّل محظور في glub",
 		title: "مساعدة الخادم",
 		now_assist: "الآن: عبر الخادم",
 		now_waiting: "الآن: جارٍ الوصول إلى الخادم...",

@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=203" />
+		<link rel="stylesheet" href="/css/style.css?v=204" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -1600,6 +1600,16 @@
 							<button id="relayLimitAuto" class="sizeStep relayLimitAuto" type="button" data-i18n="assist.auto">auto</button>
 						</span>
 					</div>
+					<!-- relays only: your own, held on top of the ones picked above -->
+					<div id="myRelaysBox" class="myRelays" hidden>
+						<span data-i18n="assist.mine">your own relays</span>
+						<div id="myRelaysList" class="myRelaysList"></div>
+						<form id="myRelayForm" class="myRelayForm" autocomplete="off" novalidate>
+							<input id="myRelayInput" class="myRelayInput" type="text" inputmode="url" maxlength="200" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" enterkeyhint="done" placeholder="wss://relay.example.com" aria-label="your own relays" data-i18n-aria="assist.mine" />
+							<button type="submit" class="sizeStep myRelayAdd" data-i18n="assist.mine_add">add</button>
+						</form>
+						<div id="myRelayMsg" class="myRelayMsg" role="status" hidden></div>
+					</div>
 					<div id="assistNow" class="assistNow" aria-live="polite"></div>
 				</div>
 			</div>
@@ -2020,6 +2030,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=350"></script>
+		<script type="module" src="/js/app.js?v=351"></script>
 	</body>
 </html>

@@ -325,6 +325,17 @@ export default {
 	// inline "nostr:..." references that could not be turned into a name or a
 	// quote card - a stand-in label, so the reference is still visible as one
 	assist: {
+		mine: "ваши реле",
+		mine_add: "добавить",
+		mine_remove: "убрать",
+		mine_on: "подключено",
+		mine_trying: "подключение...",
+		mine_down: "нет ответа",
+		mine_off: "выкл. до перезагрузки",
+		mine_bad: "это не адрес реле",
+		mine_have: "это реле уже в списке",
+		mine_full: "можно добавить не больше {max}",
+		mine_refused: "это реле заблокировано в glub",
 		title: "помощь сервера",
 		now_assist: "сейчас: через сервер",
 		now_waiting: "сейчас: подключаюсь к серверу...",

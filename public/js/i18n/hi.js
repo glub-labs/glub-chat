@@ -325,6 +325,17 @@ export default {
 	// inline "nostr:..." references that could not be turned into a name or a
 	// quote card - a stand-in label, so the reference is still visible as one
 	assist: {
+		mine: "आपके अपने रिले",
+		mine_add: "जोड़ें",
+		mine_remove: "हटाएँ",
+		mine_on: "जुड़ा है",
+		mine_trying: "जुड़ रहा है...",
+		mine_down: "कोई जवाब नहीं",
+		mine_off: "रीलोड करने तक बंद",
+		mine_bad: "यह रिले का पता नहीं है",
+		mine_have: "यह पहले से सूची में है",
+		mine_full: "ज़्यादा से ज़्यादा {max} जोड़ सकते हैं",
+		mine_refused: "glub ने इस रिले को ब्लॉक किया है",
 		title: "सर्वर सहायता",
 		now_assist: "अभी: सर्वर के ज़रिए",
 		now_waiting: "अभी: सर्वर से जुड़ रहे हैं...",

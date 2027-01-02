@@ -1094,6 +1094,17 @@ export default {
 	// --- /live: NIP-53 live streams (kind 30311) ---
 	// the popup off the relay readout in the top bar
 	assist: {
+		mine: "your own relays",
+		mine_add: "add",
+		mine_remove: "remove",
+		mine_on: "connected",
+		mine_trying: "connecting...",
+		mine_down: "no answer",
+		mine_off: "off until you reload",
+		mine_bad: "that isn't a relay address",
+		mine_have: "that one is already on your list",
+		mine_full: "{max} is the most you can add",
+		mine_refused: "glub has that relay blocked",
 		title: "server assist",
 		now_assist: "now: through the server",
 		now_waiting: "now: reaching the server...",

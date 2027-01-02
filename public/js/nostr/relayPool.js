@@ -1,5 +1,6 @@
 import { subscribeFilter } from "./protocol.js";
 import { relayKey } from "./relayblock.js";
+import { PUBLISH_NEAREST as CHANNEL_RELAYS } from "../core/relay-geo.js";
 
 const MAX_BACKOFF_MS = 60_000;
 
@@ -33,6 +34,11 @@ export class RelayPool {
 		// so the client isn't pulling the firehose from hundreds of relays.
 		this.readMode = true;
 
+		// The reader's own relays (see core/my-relays.js): held whatever the channel, and
+		// beside the target rather than counted in it.
+		this.pinned = []; // urls
+		this.pinnedKeys = new Set();
+		this.failed = new Set(); // pinned urls whose last attempt came to nothing
 		this.candidates = []; // urls for the current channel, nearest first
 		this.cursor = 0; // candidates already attempted
 		this.activeTarget = targetCount; // how many open connections we aim to hold
@@ -52,6 +58,32 @@ export class RelayPool {
 		return n;
 	}
 
+	// what was picked for the channel, without the reader's own
+	get pickedTotal() {
+		return [...this.sockets.keys()].filter((url) => !this.isPinned(url)).length;
+	}
+
+	get _pickedConnected() {
+		return [...this.sockets].filter(([url, ws]) => !this.isPinned(url) && ws.readyState === WebSocket.OPEN).length;
+	}
+
+	isPinned(url) {
+		return this.pinnedKeys.size > 0 && this.pinnedKeys.has(relayKey(url));
+	}
+
+	// Takes effect at the next connect*, which every caller follows this with.
+	setPinned(urls) {
+		this.pinned = [...urls];
+		this.pinnedKeys = new Set(urls.map(relayKey));
+	}
+
+	// "on" | "trying" | "down", for a relay of the reader's own
+	pinnedState(url) {
+		const held = [...this.sockets].find(([u]) => relayKey(u) === relayKey(url))?.[1];
+		if (held?.readyState === WebSocket.OPEN) return "on";
+		return this.failed.has(relayKey(url)) ? "down" : "trying";
+	}
+
 	// --- switching what we are connected to ------------------------------------
 	//
 	// RETARGET, do not restart. Every one of these used to begin by closing every
@@ -68,10 +100,11 @@ export class RelayPool {
 	// reading is already reading the right thing. Nothing has to be re-REQed, which
 	// is also why this is not just faster but quieter: no backlog replay from
 	// relays that never went away.
-	_retarget(urls, { readMode, cap, target }) {
+	_retarget(urls, { readMode, cap, target, lead = 0 }) {
 		this.gen++;
 		this.readMode = readMode;
-		this.candidates = urls.slice(0, cap);
+		// a relay in both lists is one connection, and it is the reader's
+		this.candidates = urls.filter((url) => !this.isPinned(url)).slice(0, cap);
 		this.cursor = 0;
 		this.activeTarget = target === "all" ? this.candidates.length : target;
 
@@ -80,10 +113,22 @@ export class RelayPool {
 		// every local candidate is already open and keeping them all would leave a
 		// channel quietly holding forty subscribed relays where it asked for twelve.
 		// Anything past that is surplus and gets hung up like the rest.
+		//
+		// The first `lead` are held whether or not they were open: they are where a
+		// channel's people are, and where what is said in it is sent. Room is left for the
+		// ones still to dial - filling up on what happened to be open from the global feed
+		// left a channel with one of its five.
 		const wanted = new Set();
+		const room = this.activeTarget - this.candidates.slice(0, Math.min(lead, this.activeTarget)).filter((url) => !this.sockets.has(url)).length;
 		for (const url of this.candidates) {
-			if (wanted.size >= this.activeTarget) break;
+			if (wanted.size >= room) break;
 			if (this.sockets.has(url)) wanted.add(url);
+		}
+		const held = new Set(); // one each, should two spellings of it be open
+		for (const url of this.sockets.keys()) {
+			if (!this.isPinned(url) || held.has(relayKey(url))) continue;
+			held.add(relayKey(url));
+			wanted.add(url);
 		}
 		clearTimeout(this.expandTimer);
 		for (const [url, ws] of [...this.sockets]) {
@@ -107,7 +152,8 @@ export class RelayPool {
 		// toward the target, and asking for a full target of new ones walked straight
 		// past them into the relays that had just been dropped - redialling the very
 		// connections the retarget had decided it no longer wanted.
-		this._expand(Math.max(0, this.activeTarget - this.sockets.size));
+		for (const url of this.pinned) if (!held.has(relayKey(url))) this._connect(url);
+		this._expand(Math.max(0, this.activeTarget - this.pickedTotal));
 		if (target !== "all") this._scheduleExpandCheck();
 		this.onStatusChange();
 	}
@@ -117,7 +163,7 @@ export class RelayPool {
 	// the default target; the candidate list widens to hold it.
 	connectNearest(sortedUrls, limit = 0) {
 		const target = limit > 0 ? limit : this.targetCount;
-		this._retarget(sortedUrls, { readMode: true, cap: Math.max(this.maxCandidates, target), target });
+		this._retarget(sortedUrls, { readMode: true, cap: Math.max(this.maxCandidates, target), target, lead: CHANNEL_RELAYS });
 	}
 
 	// urls: relay list for global (unfocused) view - connect to as many as
@@ -136,7 +182,7 @@ export class RelayPool {
 	// keep a wider candidate pool than the target so the set self-heals - if some
 	// relays refuse or drop, _maybeExpand pulls in the next ones to stay covered.
 	connectBroadcast(sortedUrls) {
-		this._retarget(sortedUrls, { readMode: false, cap: this.maxCandidates, target: this.broadcastCount });
+		this._retarget(sortedUrls, { readMode: false, cap: this.maxCandidates, target: this.broadcastCount, lead: CHANNEL_RELAYS });
 	}
 
 	// Bring one socket's subscription into line with the current readMode.
@@ -192,9 +238,9 @@ export class RelayPool {
 	}
 
 	_maybeExpand() {
-		if (this.connectedCount >= this.activeTarget) return;
+		if (this._pickedConnected >= this.activeTarget) return;
 		if (this.cursor >= this.candidates.length) return;
-		this._expand(this.activeTarget - this.connectedCount);
+		this._expand(this.activeTarget - this._pickedConnected);
 	}
 
 	_scheduleExpandCheck() {
@@ -204,7 +250,7 @@ export class RelayPool {
 		this.expandTimer = setTimeout(() => {
 			if (gen !== this.gen) return;
 			this._maybeExpand();
-			if (this.connectedCount < this.activeTarget && this.cursor < this.candidates.length) {
+			if (this._pickedConnected < this.activeTarget && this.cursor < this.candidates.length) {
 				this._scheduleExpandCheck();
 			}
 		}, this.expandAfterMs);
@@ -220,6 +266,7 @@ export class RelayPool {
 		this.sockets.set(url, ws);
 
 		ws.addEventListener("open", () => {
+			this.failed.delete(relayKey(url));
 			// broadcast-only sockets stay open for sending but never subscribe
 			if (this.readMode) {
 				ws.send(JSON.stringify(["REQ", this.subId, subscribeFilter()]));
@@ -239,6 +286,7 @@ export class RelayPool {
 			// after a gen switch the same url is reconnected immediately, and an
 			// old socket's late close event must not delete the fresh one.
 			if (this.sockets.get(url) === ws) this.sockets.delete(url);
+			if (ws._gen === this.gen && this.isPinned(url)) this.failed.add(relayKey(url));
 			this.onStatusChange();
 			if (ws._gen !== this.gen) return; // dropped by a retarget, or superseded
 
@@ -248,7 +296,8 @@ export class RelayPool {
 				this._connect(url, attempt + 1);
 			}, delay);
 
-			this._maybeExpand();
+			// one of the reader's own going quiet is not a gap in the channel's set
+			if (!this.isPinned(url)) this._maybeExpand();
 		});
 
 		ws.addEventListener("error", () => {});
@@ -457,7 +506,8 @@ export class RelayPool {
 		const payload = JSON.stringify(["EVENT", event]);
 		const open = [...this.sockets.entries()].filter(([, ws]) => ws.readyState === WebSocket.OPEN);
 		const aimed = only ? open.filter(([url]) => only.has(relayKey(url))) : [];
-		const targets = aimed.length ? aimed : open;
+		// the reader's own get everything they say, on top of wherever it is aimed
+		const targets = aimed.length ? [...aimed, ...open.filter(([url]) => this.isPinned(url) && !only.has(relayKey(url)))] : open;
 		for (const [, ws] of targets) ws.send(payload);
 		return targets.length;
 	}

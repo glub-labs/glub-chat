@@ -326,6 +326,17 @@ export default {
 	// inline "nostr:..." references that could not be turned into a name or a
 	// quote card - a stand-in label, so the reference is still visible as one
 	assist: {
+		mine: "你自己的中继",
+		mine_add: "添加",
+		mine_remove: "移除",
+		mine_on: "已连接",
+		mine_trying: "连接中...",
+		mine_down: "无响应",
+		mine_off: "重新加载前已关闭",
+		mine_bad: "这不是中继地址",
+		mine_have: "已在你的列表中",
+		mine_full: "最多可添加 {max} 个",
+		mine_refused: "glub 已屏蔽该中继",
 		title: "服务器辅助",
 		now_assist: "当前：通过服务器",
 		now_waiting: "当前：正在连接服务器……",
