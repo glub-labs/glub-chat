@@ -1097,6 +1097,9 @@ html[data-theme="bioluma"] .lgSheetDragging > .lgGrip::before {
 html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate, #contactsGate, #groupGate, #guildInfoGate) .usersHeader {
 	touch-action: none;
 }
+html[data-theme="bioluma"] .usersHeaderBtns {
+	align-items: center;
+}
 /* the exit as the same squircle close the settings sheet has */
 html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose, #contactsClose, #groupClose, #guildInfoClose) {
 	font-size: 0;

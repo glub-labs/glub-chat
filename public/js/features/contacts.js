@@ -7,6 +7,7 @@
 import { identity } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
 import { t } from "../i18n/index.js";
+import { wirePaste } from "../ui/paste.js";
 import { icon } from "../ui/icons.js";
 import { copyMyLink, drawMyCode, groups, useFriendLink } from "./groups.js";
 
@@ -117,6 +118,8 @@ find.addEventListener("input", () => {
 	const key = app.keyOf(find.value);
 	if (key) app.lookUp(key).then(() => renderContactsSoon(), () => {});
 });
+
+wirePaste(document.getElementById("contactsFindBtn"), find, (text) => tell(text, true));
 
 // names for the ones we have none for, a page's worth at a time
 export function lookUpNames(done) {

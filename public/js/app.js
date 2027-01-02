@@ -66,6 +66,7 @@ import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_REL
 import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
 import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
 import { icon } from "./ui/icons.js";
+import { wirePaste } from "./ui/paste.js";
 import { closeGroupGate, codeLabel, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
@@ -9008,6 +9009,11 @@ personFind.addEventListener("input", () => {
 	renderPersonPage();
 	const key = pkHexFromKey(personFind.value.trim());
 	if (key && profilesActive()) fetchProfile(key).then(renderPeopleSoon, () => {});
+});
+wirePaste(document.getElementById("personFindBtn"), personFind, (text) => {
+	personState.hidden = false;
+	personState.textContent = text;
+	personState.dataset.bad = "1";
 });
 // enter opens the only one left
 personFind.closest("form").addEventListener("submit", (e) => {

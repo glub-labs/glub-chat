@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=208" />
+		<link rel="stylesheet" href="/css/style.css?v=209" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -192,7 +192,7 @@
 		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
 		     bump it with style.css's ?v= whenever one of them changes. -->
 		<script>
-			window.GLUB_THEME_CSS_V = "46";
+			window.GLUB_THEME_CSS_V = "47";
 			try {
 				var themeName = document.documentElement.getAttribute("data-theme");
 				if (/^[a-z0-9-]+$/.test(themeName || "")) {
@@ -310,7 +310,7 @@
 					     rows scrolling under it blur through (the live banner's topbar look) -->
 					<div class="channelsBody">
 						<form id="channelsJoin" class="channelsJoin" autocomplete="off">
-							<div class="profileEditFieldWrap">
+							<div class="profileEditFieldWrap fieldWithBtn">
 								<input
 									id="channelsJoinInput"
 									class="profileEditField"
@@ -324,7 +324,7 @@
 									placeholder="#geohash or %name"
 									data-i18n-placeholder="channels.join_ph"
 								/>
-								<button id="channelsJoinBtn" type="submit" class="channelsJoinBtn" data-i18n="channels.join">join</button>
+								<button id="channelsJoinBtn" type="submit" class="fieldBtn" data-i18n="channels.join">join</button>
 							</div>
 						</form>
 						<div id="channelsList" class="usersList"></div>
@@ -876,8 +876,9 @@
 					<div id="guildIntro" class="guildIntro" data-i18n="guild.subtitle_1">a name and a password tune you to a private frequency. anyone with the same pair is in the same channel.</div>
 
 					<form id="personForm" class="personForm" autocomplete="off">
-						<div class="profileEditFieldWrap">
+						<div class="profileEditFieldWrap fieldWithBtn">
 						<input id="personFind" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="name, npub or bitchat link" data-i18n-placeholder="contacts.find_ph" />
+						<button id="personFindBtn" class="fieldBtn" type="button" data-i18n="settings.paste_nsec">paste</button>
 						</div>
 						<div id="personState" class="groupPasteState" hidden></div>
 						<div id="personList" class="usersList contactsList"></div>
@@ -959,8 +960,9 @@
 					<div id="groupBody" class="groupBody"></div>
 					<div id="groupPeople" class="groupPeople">
 						<div class="guildIntro" data-i18n="groups.link_hint">to add somebody, paste their bitchat link here, or send them yours.</div>
-						<div class="profileEditFieldWrap">
+						<div class="profileEditFieldWrap fieldWithBtn">
 						<input id="groupPaste" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="paste a bitchat link" data-i18n-placeholder="groups.link_ph" />
+						<button id="groupPasteBtn" class="fieldBtn" type="button" data-i18n="settings.paste_nsec">paste</button>
 						</div>
 						<div id="groupPasteState" class="groupPasteState" hidden></div>
 						<div class="guildActions">
@@ -988,8 +990,9 @@
 						<div id="contactsQr" class="walletQr" hidden></div>
 						<button id="contactsCopy" type="button" class="idBtn" data-i18n="groups.link_copy">copy my link</button>
 					</div>
-					<div class="profileEditFieldWrap">
+					<div class="profileEditFieldWrap fieldWithBtn">
 					<input id="contactsFind" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="name, npub or bitchat link" data-i18n-placeholder="contacts.find_ph" />
+					<button id="contactsFindBtn" class="fieldBtn" type="button" data-i18n="settings.paste_nsec">paste</button>
 					</div>
 					<div id="contactsState" class="groupPasteState" role="status" hidden></div>
 					<div id="contactsList" class="usersList contactsList"></div>
@@ -2099,6 +2102,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=358"></script>
+		<script type="module" src="/js/app.js?v=359"></script>
 	</body>
 </html>

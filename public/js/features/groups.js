@@ -7,6 +7,7 @@ import { clipText, escapeHtml } from "../core/text.js";
 import { t } from "../i18n/index.js";
 import { askConfirm } from "../ui/confirm.js";
 import { icon } from "../ui/icons.js";
+import { wirePaste } from "../ui/paste.js";
 import { createGroups } from "../nostr/bcGroups.js";
 import { acceptanceText, friendLink, parseAcceptance, parseFriendLink, groupNameOk } from "../nostr/bcProtocol.js";
 
@@ -121,6 +122,7 @@ function tell(text, bad = false) {
 	pasteState.dataset.bad = bad ? "1" : "0";
 }
 
+wirePaste(document.getElementById("groupPasteBtn"), paste, (text) => tell(text, true));
 paste.addEventListener("input", () => {
 	const raw = paste.value.trim();
 	if (!raw) return tell("");

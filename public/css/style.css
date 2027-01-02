@@ -15286,9 +15286,11 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) .channelsView[hidden] { di
 }
 /* one framed box: the field and its "join" inside the same chamfered frame, the button
    a plain accent word at the right end like the composer's "send" */
-.channelsJoin .profileEditFieldWrap { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; }
-.channelsJoin .profileEditField { flex: 1; min-width: 0; }
-.channelsJoinBtn {
+.channelsJoin .profileEditFieldWrap { flex: 1; min-width: 0; margin: 0; }
+/* a word inside the end of a text box: "join", "paste" */
+.fieldWithBtn { display: flex; align-items: center; }
+.fieldWithBtn .profileEditField { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.fieldBtn {
 	flex: 0 0 auto;
 	border: 0;
 	background: transparent;
@@ -15296,12 +15298,13 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) .channelsView[hidden] { di
 	font: inherit;
 	font-weight: var(--font-bold-weight);
 	font-size: calc(14px * var(--font-scale, 1));
-	padding: 0 16px 0 8px;
+	padding: 0;
+	padding-inline: 8px 16px;
 	align-self: stretch;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
 }
-.channelsJoinBtn:hover, .channelsJoinBtn:focus-visible { text-shadow: var(--glow); outline: none; }
+.fieldBtn:hover, .fieldBtn:focus-visible { text-shadow: var(--glow); outline: none; }
 #channelsList {
 	flex: 1;
 	padding-top: calc(var(--chan-join-h, 64px) + 8px);
