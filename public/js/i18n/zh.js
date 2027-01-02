@@ -25,7 +25,9 @@ export default {
 
 	contacts: {
 		find_ph: "名字、npub 或链接",
-		added: "通过 bitchat 添加",
+		added: "已添加",
+		drop_confirm: "移除此联系人？",
+		drop_note: "再次添加需要对方的链接。",
 		added_you: "添加了你",
 		seen: "#{geo}，{ago}",
 		no_match: "没有叫这个名字的人",
@@ -1020,7 +1022,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "视频太大，无法在私信和公会中发送",
+		video_sealed: "视频太大，无法在私信、群组和公会中发送",
 		history_usage: "用法：/history @名字（或 npub）",
 		history_ambiguous: "不止一人叫 {name} - 请加上 #标签",
 		history_unknown: "这里没有叫 {name} 的人 - 试试 npub",

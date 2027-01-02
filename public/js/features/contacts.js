@@ -8,6 +8,7 @@
 import { identity } from "../core/session.js";
 import { clipText, escapeHtml } from "../core/text.js";
 import { t } from "../i18n/index.js";
+import { askConfirm } from "../ui/confirm.js";
 import { wirePaste } from "../ui/paste.js";
 import { icon } from "../ui/icons.js";
 import { copyMyLink, drawMyCode, groups, useFriendLink } from "./groups.js";
@@ -58,8 +59,7 @@ function rowHtml(p, avatars) {
 		(app.avatar(p.pk) || (avatars ? '<span class="avatar avatarBlank"></span>' : "")) +
 		`<span class="contactName">${app.handle(p.who || "anon", p.pk)}</span>` +
 		`<span class="contactTag">${escapeHtml(tag)}</span>` +
-		// their card is where somebody is removed, and with profiles off there are no cards
-		(p.bitchat && !app.cards() ? `<button type="button" class="guildForget" data-contact-drop="${escapeHtml(p.pk)}">${escapeHtml(t("groups.remove"))}</button>` : "") +
+		(p.bitchat && (p.group !== "follow" || !app.cards()) ? `<button type="button" class="guildForget contactDrop" data-contact-drop="${escapeHtml(p.pk)}">${escapeHtml(t("groups.remove"))}</button>` : "") +
 		`<button type="button" class="contactDm" data-contact-dm="${escapeHtml(p.pk)}" aria-label="${escapeHtml(t("actions.dm"))}">${icon("chat")}</button></div>`;
 }
 
@@ -166,8 +166,19 @@ export function openContacts() {
 	timer = setInterval(() => (shown() ? renderContacts() : clearInterval(timer)), REFRESH_MS);
 }
 
+let scrolled = 0;
 export function closeContacts() {
+	if (shown()) scrolled = list.scrollTop; // a page that is not drawn forgets it
 	contactsGate.classList.remove("show");
+}
+
+// out of a conversation opened from here: the search, the rows and the place as they were
+export function backToContacts() {
+	contactsGate.classList.add("show");
+	renderContacts();
+	list.scrollTop = scrolled;
+	clearInterval(timer);
+	timer = setInterval(() => (shown() ? renderContacts() : clearInterval(timer)), REFRESH_MS);
 }
 
 // a tap on a row, on either page; true when it was one
@@ -175,7 +186,7 @@ export function contactTap(e) {
 	const el = e.target.closest("[data-contact-dm], [data-contact-drop], [data-contact]");
 	if (!el) return false;
 	const { contactDm, contactDrop, contact } = el.dataset;
-	if (contactDrop) dropBitchat(contactDrop);
+	if (contactDrop) askToDrop(contactDrop);
 	else if (contactDm || !app.cards()) app.openDm(contactDm || contact);
 	else app.openCard(contact);
 	return true;
@@ -185,6 +196,19 @@ export const isBitchatContact = (pk) => groups.isContact(pk);
 export function dropBitchat(pk) {
 	const c = groups.contacts().find((x) => x.pk === pk);
 	if (c) groups.removeContact(c.fp);
+}
+
+async function askToDrop(pk) {
+	const c = groups.contacts().find((x) => x.pk === pk);
+	if (!c) return;
+	const yes = await askConfirm({
+		title: t("contacts.drop_confirm"),
+		preview: `${clipText(app.nameOf(pk) || c.name || "anon", 24)}\n${t("contacts.drop_note")}`,
+		ok: t("groups.remove"),
+	});
+	if (!yes) return;
+	dropBitchat(pk);
+	renderContacts();
 }
 
 list.addEventListener("click", (e) => {

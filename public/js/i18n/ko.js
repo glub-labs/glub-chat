@@ -28,7 +28,9 @@ export default {
 
 	contacts: {
 		find_ph: "이름, npub 또는 링크",
-		added: "bitchat에서 추가함",
+		added: "추가함",
+		drop_confirm: "이 연락처를 삭제할까요?",
+		drop_note: "다시 추가하려면 상대의 링크가 필요합니다.",
 		added_you: "나를 추가함",
 		seen: "#{geo}, {ago}",
 		no_match: "그런 이름이 없습니다",
@@ -1024,7 +1026,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "동영상은 너무 커서 dm과 길드에서 보낼 수 없습니다",
+		video_sealed: "동영상은 너무 커서 dm, 그룹, 길드에서 보낼 수 없습니다",
 		history_usage: "사용법: /history @이름 (또는 npub)",
 		history_ambiguous: "{name}(이)라는 사람이 여럿입니다 - #태그를 붙이세요",
 		history_unknown: "여기 {name}(이)라는 사람이 없습니다 - npub로 시도하세요",

@@ -1,4 +1,4 @@
-// Photos and voice notes in guilds: no upload host, the file itself on relays.
+// Photos and voice notes in guilds and groups: no upload host, the file itself on relays.
 //
 // The file is written the way native bitchat writes one into a channel - a list of
 // fields, cut into "bitchat1c:" pieces (see bitchatFile.js) - and every piece is

@@ -23,7 +23,9 @@ export default {
 
 	contacts: {
 		find_ph: "नाम, npub या लिंक",
-		added: "bitchat से जोड़े गए",
+		added: "जोड़े गए",
+		drop_confirm: "यह संपर्क हटाएँ?",
+		drop_note: "दोबारा जोड़ने के लिए उनका लिंक चाहिए होगा.",
 		added_you: "जिन्होंने आपको जोड़ा",
 		seen: "#{geo}, {ago}",
 		no_match: "इस नाम का कोई नहीं",
@@ -1019,7 +1021,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "वीडियो dm और गिल्ड में भेजने के लिए बहुत बड़े हैं",
+		video_sealed: "वीडियो dm, समूह और गिल्ड में भेजने के लिए बहुत बड़े हैं",
 		history_usage: "उपयोग: /history @name (या npub)",
 		history_ambiguous: "{name} नाम के एक से ज़्यादा लोग हैं - उनका #टैग जोड़ें",
 		history_unknown: "यहाँ {name} नाम का कोई नहीं - उनका npub आज़माएँ",

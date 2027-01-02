@@ -64,7 +64,7 @@ import {
 } from "./nostr/geocache.js";
 import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_RELAYS, fitsLong } from "./nostr/dm.js";
 import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
-import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
+import { backToContacts, closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
 import { icon } from "./ui/icons.js";
 import { wirePaste } from "./ui/paste.js";
 import { hideNpubCode, showNpubCode } from "./ui/profile-qr.js";
@@ -8596,12 +8596,17 @@ function drawGroupMessage(g, msg) {
 	}
 	if (!entries.some((e) => e.id === msg.id)) seen.delete(msg.id); // scrolled out of the buffer: it may come back
 	const x = msg.x || {};
+	// a photo or voice note: where it is and its key ride beside the words (see groupSend)
+	const file = typeof x.s === "string" ? fileRef(`${msg.body} ${x.s}`) : null;
 	rememberName(msg.pk, msg.nick);
-	renderGuildMessage({ id: msg.id, pubkey: msg.pk, createdAt, freq: scope, payload: { n: msg.nick, m: msg.body, t: msg.ts, r: x.r, f: x.f, l: x.l } });
+	renderGuildMessage({ id: msg.id, pubkey: msg.pk, createdAt, freq: scope, payload: { n: msg.nick, m: file ? `${msg.body} ${file.text}` : msg.body, t: msg.ts, r: x.r, f: x.f, l: x.l } });
 	claimWireReactions({ geo: scope, id: msg.id });
 }
 
-function groupSend(content) {
+// Photos and voice notes go the way a guild's do (nostr/sealedFile.js). Bitchat's own
+// groups have none, so what its app is given to print is "[image]" or "[voice]", and the
+// rest goes in the field it skips over.
+function groupSend(content, gid = focusedGuild.group) {
 	if (NSEC_RE.test(content)) {
 		appendSystem(t("system.nsec_blocked"));
 		return false;
@@ -8609,8 +8614,9 @@ function groupSend(content) {
 	const rich = hasFormat(content) ? content : undefined;
 	const fmt = getFormatTemplate();
 	const flair = outgoingFlair();
-	const extra = rich || fmt || flair ? { r: rich, f: fmt || undefined, l: flair || undefined } : null;
-	const msg = groups.say(focusedGuild.group, rich ? stripFormat(content) : content, extra);
+	const file = fileRef(content);
+	const extra = rich || fmt || flair || file ? { r: file ? undefined : rich, f: fmt || undefined, l: flair || undefined, s: file?.text } : null;
+	const msg = groups.say(gid, file ? withoutRef(content) : rich ? stripFormat(content) : content, extra);
 	if (!msg) {
 		appendSystem(t("groups.send_failed"));
 		return false;
@@ -8662,7 +8668,7 @@ wireGroups({
 function focusGuild(g) {
 	// opened from the messages list, or from a new chat over it. A thread steps back to
 	// the list, so the list goes second.
-	if (dmGate.classList.contains("show") && (!desk?.on || g.group)) closeDm();
+	if (dmGate.classList.contains("show") && (!desk?.on || g.group)) closeDm({ back: false });
 	closeDmList();
 	closeGuildInfo();
 	closeContacts();
@@ -14054,12 +14060,15 @@ function openDmConversation(pubkey) {
 	paintDmHistory();
 	closeActionPopup();
 	dmListGate.classList.remove("show");
-	// out of the pages that lead here. From the menu, the way back is the menu.
+	// out of the pages that lead here. From the contacts page the way back is that page
+	// (and the menu, if that is under it); from the menu it is the inbox, then the menu.
+	const menu = nameGate.classList.contains("show");
+	dmBack = contactsGate.classList.contains("show") ? { menu } : null;
 	closeContacts();
 	closeGuildGate();
-	if (nameGate.classList.contains("show")) {
+	if (menu) {
 		closeNameGate();
-		menuReturn = "messages";
+		if (!dmBack) menuReturn = "messages";
 	}
 	// ...and the users list: "direct message" on a card opened from it would otherwise
 	// open the thread UNDERNEATH it (the users gate stacks above the dm gate), so the
@@ -14096,12 +14105,19 @@ function focusUnlessTouch(input) {
 // exiting a conversation drops back to the DM contacts list (not straight to
 // the public feed); the contacts list's own exit is what returns to chat. this
 // also makes the contacts screen reachable with no command: tap a user -> dm ->
-// exit lands you there.
-function closeDm() {
+// exit lands you there. Opened from the contacts page, it goes back to that instead,
+// just as you left it.
+let dmBack = null; // { menu } while the open conversation came from the contacts page
+function closeDm({ back = true } = {}) {
 	dmGate.classList.remove("show");
 	activeDmPubkey = null;
 	syncMediaBtn();
-	openDmList();
+	const from = dmBack;
+	dmBack = null;
+	if (!back) return;
+	if (!from) return openDmList();
+	if (from.menu) openNameGate();
+	backToContacts();
 }
 
 // send `text` to `pubkey` and record it in that thread. Split out of the composer so
@@ -15527,7 +15543,7 @@ dmList.addEventListener("click", (e) => {
 	if (row && row.dataset.user) openDmConversation(row.dataset.user);
 });
 
-dmClose.addEventListener("click", closeDm);
+dmClose.addEventListener("click", () => closeDm());
 // The header handle opens their card, over the thread rather than instead of it -
 // so closing the card puts you back in the conversation you were reading. That only
 // works because the DM gates sit below the shared gate layer; see the z-index note
@@ -16281,7 +16297,7 @@ if (!MAP_ONLY) {
 		tasks: [
 			mapTask,
 			feedTask,
-			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread, low: true }),
+			deskTask("messages", [dmListGate, dmGate], () => (closeDm({ back: false }), closeDmList()), { badge: totalUnread, low: true }),
 			deskTask("contacts", [contactsGate], closeContacts),
 			deskTask("live", [liveGate], closeLive, { low: true }),
 			deskTask("wallet", [walletGate], closeWallet),
@@ -18811,8 +18827,7 @@ function dmHasTheFloor() {
 // upload exactly as well as one on assist. The gate outlived the reason for it.
 function syncMediaBtn() {
 	const dm = inDmThread();
-	// (a bitchat-compatible group carries words and reactions, as bitchat's own do)
-	mediaBtn.hidden = (dm && !desk?.on) || !(focusedGeo || (focusedGuild && !focusedGuild.group));
+	mediaBtn.hidden = (dm && !desk?.on) || !(focusedGeo || focusedGuild);
 	dmMediaBtn.hidden = !dm;
 	// don't leave the "+" menu orphaned when the button it belongs to goes away
 	if (mediaBtn.hidden && dmMediaBtn.hidden) toggleMediaMenu(false);
@@ -18830,7 +18845,7 @@ function currentSendTarget() {
 	// a stream's room, while its chat is what you are looking at: the live page sits over
 	// the feed the same way, so it is tested before the channel underneath it too
 	if (liveGate.classList.contains("show") && liveRoomAddress && liveTab === "chat" && (!desk?.on || deskPlace === "live")) return { live: liveRoomAddress };
-	if (focusedGuild) return { guildFreq: focusedGuild.freq, name: focusedGuild.name };
+	if (focusedGuild) return { guildFreq: focusedGuild.freq, name: focusedGuild.name, group: focusedGuild.group };
 	if (focusedGeo) return { geo: focusedGeo };
 	return null;
 }
@@ -18860,6 +18875,11 @@ function deliverToTarget(target, content) {
 		// sent: whatever you had typed is put back. Not sent (the room's send gap, no
 		// relay): the upload stays in the box beside it, to send yourself, not lost
 		liveChatInput.value = liveChatInput.value === content ? (typed ? `${typed} ${content}` : content) : typed;
+		return;
+	}
+	// a group can be written to from anywhere, as a person can
+	if (target && target.group) {
+		groupSend(content, target.group);
 		return;
 	}
 	if (target && target.guildFreq) {
@@ -18906,7 +18926,7 @@ function uploadFailText(key, err) {
 // the upload is authorized by a signature from the user's own key, so it is
 // attributable to them at the host rather than anonymous at ours.
 // A DM or a guild is encrypted, and a file on an upload host is not, so those two send
-// theirs another way: encrypted first. A guild's goes over the relays and has to be small
+// theirs another way: encrypted first. A guild's (or a group's) goes over the relays and has to be small
 // for that (nostr/sealedFile.js); a dm's goes where bitchat keeps them, so that somebody
 // reading in the bitchat app sees it too (nostr/bcMedia.js).
 const isSealedTarget = (target) => !!(target && (target.dm || target.guildFreq));

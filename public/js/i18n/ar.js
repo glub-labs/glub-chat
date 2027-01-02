@@ -30,7 +30,9 @@ export default {
 
 	contacts: {
 		find_ph: "اسم أو npub أو رابط",
-		added: "أُضيفوا عبر bitchat",
+		added: "أُضيفوا",
+		drop_confirm: "إزالة جهة الاتصال هذه؟",
+		drop_note: "لإضافته مجددًا ستحتاج إلى رابطه.",
 		added_you: "أضافوك",
 		seen: "#{geo}، {ago}",
 		no_match: "لا أحد بهذا الاسم",
@@ -1068,7 +1070,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "مقاطع الفيديو أكبر من أن تُرسل في الرسائل الخاصة والنقابات",
+		video_sealed: "مقاطع الفيديو أكبر من أن تُرسل في الرسائل الخاصة والمجموعات والنقابات",
 		history_usage: "الاستخدام: /history @name (أو npub)",
 		history_ambiguous: "أكثر من شخص باسم {name} - أضف الوسم #",
 		history_unknown: "لا أحد باسم {name} هنا - جرّب npub",

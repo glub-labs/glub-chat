@@ -23,7 +23,9 @@ export default {
 
 	contacts: {
 		find_ph: "имя, npub или ссылка",
-		added: "добавлены в bitchat",
+		added: "добавлены",
+		drop_confirm: "удалить этот контакт?",
+		drop_note: "чтобы добавить снова, понадобится ссылка этого человека.",
 		added_you: "добавили вас",
 		seen: "#{geo}, {ago}",
 		no_match: "никого с таким именем",
@@ -1034,7 +1036,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "видео слишком большие для личных сообщений и гильдий",
+		video_sealed: "видео слишком большие для личных сообщений, групп и гильдий",
 		history_usage: "использование: /history @имя (или npub)",
 		history_ambiguous: "несколько человек с именем {name} - добавьте #тег",
 		history_unknown: "здесь нет никого с именем {name} - попробуйте npub",

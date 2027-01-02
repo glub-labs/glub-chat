@@ -15,7 +15,9 @@ export default {
 	// them, and a menu of six bare verbs is a quiz.
 	contacts: {
 		find_ph: "name, npub or link",
-		added: "added on bitchat",
+		added: "added",
+		drop_confirm: "remove this contact?",
+		drop_note: "to add them again you would need their link.",
 		added_you: "added you",
 		seen: "#{geo}, {ago}",
 		no_match: "nobody by that name",
@@ -1550,7 +1552,7 @@ export default {
 	},
 
 	system: {
-		video_sealed: "videos are too big to send in dms and guilds",
+		video_sealed: "videos are too big to send in dms, groups and guilds",
 		history_usage: "usage: /history @name (or an npub)",
 		history_ambiguous: "more than one person is called {name} - add their #tag",
 		history_unknown: "no one called {name} here - try their npub",

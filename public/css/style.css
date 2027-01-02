@@ -10924,6 +10924,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 #personList .contactRow {
 	padding-inline-end: 8px;
 }
+#personList .contactDrop,
 #personList .contactDm {
 	display: none; /* the whole row is the conversation there */
 }
