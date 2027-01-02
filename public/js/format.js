@@ -83,6 +83,22 @@ export const EMOJI_SEQ_RE =
 // lowercase only, so uppercase acronyms ("Q&A", "R&B", "M&M", "AT&T") are never
 // touched; a lowercase "&code" run mid-word ("q&a", "black&decker") does format,
 // matching how Minecraft/EssentialsX behave.
+//
+// The one exception is the "&name=" of an address ("https://a.b/?v=1&n=mara&k=..."): a
+// code taken out of that is a broken link for everybody who gets it. So within one word,
+// once it has become an address, "&name=" is text, as is a longer "&name" with no value.
+// A code glued to the end of a link ("https://a.b&r") is still a code.
+const ADDRESS = /:\/\/|[?#][^\s=]*=/;
+const PARAM = /&[\w.~%[\]-]+=/y;
+const BARE_PARAM = /&[\w.~%-]{2,}(?=[&#\s]|$)/y;
+function isParam(s, at, wordStart) {
+	PARAM.lastIndex = BARE_PARAM.lastIndex = at;
+	const param = PARAM.test(s);
+	if (!param && !BARE_PARAM.test(s)) return false;
+	const word = s.slice(wordStart, at);
+	return ADDRESS.test(word) && (param || word.includes("?"));
+}
+
 function tokenize(raw) {
 	const s = String(raw || "");
 	const tokens = [];
@@ -94,8 +110,10 @@ function tokenize(raw) {
 		}
 	};
 	let i = 0;
+	let wordStart = 0;
 	while (i < s.length) {
 		const ch = s[i];
+		if (/\s/.test(ch)) wordStart = i + 1;
 		if (ch === "&" && i + 1 < s.length) {
 			const next = s[i + 1];
 			if (next === "&") {
@@ -103,7 +121,7 @@ function tokenize(raw) {
 				i += 2;
 				continue;
 			}
-			if (isCodeChar(next)) {
+			if (isCodeChar(next) && !isParam(s, i, wordStart)) {
 				flush();
 				tokens.push({ t: "code", c: next });
 				i += 2;
