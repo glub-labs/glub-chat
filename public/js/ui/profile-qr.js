@@ -1,4 +1,4 @@
-// Your npub as a QR code, over the top right corner of your own card.
+// The npub on a profile card as a QR code, over the card's top right corner.
 //
 // It takes the room there is above the bio and no more: big on a card with a banner or a
 // picture, and on one with neither the bio steps down a little rather than be covered.

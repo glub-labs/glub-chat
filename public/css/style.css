@@ -10236,7 +10236,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	margin-top: -40px;
 }
 
-/* your npub, over the corner: ui/profile-qr.js says how big */
+/* the card's npub, over the corner: ui/profile-qr.js says how big */
 .profileQr {
 	position: absolute;
 	top: 12px;

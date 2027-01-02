@@ -6201,7 +6201,7 @@ async function openProfileCard(pubkey) {
 	// header - "direct message" would put you back exactly where you already are.
 	const inTheirThread = activeDmPubkey === pubkey.toLowerCase() && dmGate.classList.contains("show");
 	profileDm.hidden = isSelf || inTheirThread;
-	profileEditBtn.hidden = profileCode.hidden = !isSelf;
+	profileEditBtn.hidden = !isSelf;
 	hideNpubCode();
 	codeLabel(profileCode, profileQr, "profile.code");
 	syncProfileWhitelist();
@@ -16156,7 +16156,7 @@ profileCode.addEventListener("click", async () => {
 	const npub = profileNpub.dataset.npub;
 	if (!profileQr.hidden) hideNpubCode();
 	// if the library does not load, the npub is right there to copy
-	else await showNpubCode(npub, () => !profileCode.hidden && profileNpub.dataset.npub === npub).catch(() => {});
+	else await showNpubCode(npub, () => profileNpub.dataset.npub === npub).catch(() => {});
 	codeLabel(profileCode, profileQr, "profile.code");
 });
 
