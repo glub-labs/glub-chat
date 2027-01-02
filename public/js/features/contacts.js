@@ -11,6 +11,7 @@ import { FRIEND_LINK_RE, parseFriendLink } from "../nostr/bcProtocol.js";
 import { t } from "../i18n/index.js";
 import { askConfirm } from "../ui/confirm.js";
 import { wirePaste } from "../ui/paste.js";
+import { createScanner } from "../ui/scanner.js";
 import { icon } from "../ui/icons.js";
 import { copyMyLink, drawMyCode, groups, useFriendLink } from "./groups.js";
 
@@ -132,6 +133,29 @@ find.addEventListener("input", () => {
 
 wirePaste(document.getElementById("contactsFindBtn"), find, (text) => tell(text, true));
 
+// Somebody's code, off another screen: their npub (any app's, or inside a web address) opens
+// their card, a contact link asks to add them. Anything else says so and goes on looking.
+const scanner = createScanner({
+	box: document.getElementById("contactsScanner"),
+	video: document.getElementById("contactsScanVideo"),
+	hint: document.getElementById("contactsScanHint"),
+	cancel: document.getElementById("contactsScanCancel"),
+	read(text) {
+		const link = text.trim();
+		if (friendOf(link)) return () => openFriendLink(link);
+		if (/bitchat/i.test(link)) return t("groups.link_bad");
+		const pk = app.keyOf((/n(pub|profile)1[02-9ac-hj-np-z]+/i.exec(link) || [""])[0].toLowerCase());
+		if (!pk) return t("contacts.scan_none");
+		return () => (app.cards() || pk === identity.pk ? app.openCard(pk) : app.openDm(pk));
+	},
+	fail: () => tell(t("wallet.err_camera"), true),
+});
+document.getElementById("contactsScan").addEventListener("click", () => {
+	tell();
+	showMine(false); // the room is for the camera
+	scanner.toggle();
+});
+
 // names for the ones we have none for, a page's worth at a time
 export function lookUpNames(done) {
 	for (const p of people().filter((x) => !x.who).slice(0, LOOK_UP)) app.lookUp(p.pk).then(() => renderContactsSoon(done), () => {});
@@ -170,6 +194,7 @@ export function openContacts({ link = false } = {}) {
 let scrolled = 0;
 export function closeContacts() {
 	if (shown()) scrolled = list.scrollTop; // a page that is not drawn forgets it
+	scanner.stop();
 	contactsGate.classList.remove("show");
 }
 
@@ -290,5 +315,8 @@ export async function openFriendLink(raw) {
 }
 
 document.getElementById("contactsClose").addEventListener("click", closeContacts);
-share.addEventListener("click", () => showMine(mine.hidden));
+share.addEventListener("click", () => {
+	scanner.stop();
+	showMine(mine.hidden);
+});
 copy.addEventListener("click", () => copyMyLink(copy));

@@ -1,6 +1,7 @@
 // The pocket wallet: ecash in and out, lightning, and zaps.
 
 import { t } from "../i18n/index.js";
+import { createScanner } from "../ui/scanner.js";
 import { bareToken, bolt11Sats, formatAmount, mintHost, parseToken } from "../cashu/token.js";
 import { signEvent as signNostrEvent } from "../nostr/protocol.js";
 import { addressUrl, zapInvoice } from "../nostr/zap.js";
@@ -406,7 +407,7 @@ export function closeWallet() {
 	walletGate.classList.remove("show");
 	walletAsk++;
 	stopDepositWatch();
-	stopScan();
+	scanner.stop();
 }
 
 function walletShowError(key) {
@@ -837,14 +838,6 @@ walletRestorePaste.addEventListener("click", async () => {
 	walletRestoreStatus.textContent = "";
 });
 
-// The camera. BarcodeDetector where the browser has one (Android, macOS); a small
-// decoder from esm.sh where it does not (iOS, desktop Linux and Windows). Frames are read
-// here and nowhere else - nothing from the camera leaves the page.
-const walletScan = document.getElementById("walletScan");
-const walletScanner = document.getElementById("walletScanner");
-const walletScanVideo = document.getElementById("walletScanVideo");
-const walletScanCancel = document.getElementById("walletScanCancel");
-const walletScanHint = document.getElementById("walletScanHint");
 // A big token is shown as a MOVING QR: a run of "ur:bytes/..." frames (BC-UR, fountain
 // coded - enough of any frames rebuild it, so frames the camera misses do not matter).
 // The decoder is the one cashu.me encodes with, loaded the first time one is seen.
@@ -856,100 +849,34 @@ function urText(ur) {
 	if (typeof v === "string") return v;
 	return new TextDecoder().decode(v instanceof Uint8Array ? v : Uint8Array.from(v));
 }
-let scanStream = null;
-let scanTimer = 0;
+let ur = null; // the moving QR's decoder, once one is in view
 
-async function startScan() {
-	stopScan();
-	walletShowError("");
-	if (!navigator.mediaDevices?.getUserMedia) {
-		walletShowError("wallet.err_camera");
-		return;
-	}
-	let stream;
+async function readScan(text) {
+	if (!/^ur:/i.test(text)) return () => routeWalletInput(text) || walletShowError("wallet.err_nothing");
+	// one frame of a moving QR: keep reading until the whole token is in
+	if (!ur) ur = new (await import(UR_LIB)).URDecoder();
+	ur.receivePart(text.toLowerCase());
+	if (!ur.isComplete()) return t("wallet.scan_reading", { pct: Math.min(99, Math.round(ur.estimatedPercentComplete() * 100)) });
+	let out = "";
 	try {
-		stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-	} catch {
-		walletShowError("wallet.err_camera");
-		return;
-	}
-	scanStream = stream;
-	walletScanHint.textContent = t("wallet.scan_hint");
-	walletScanner.hidden = false;
-	walletScanVideo.srcObject = stream;
-	walletScanVideo.play().catch(() => {});
-	walletScanner.scrollIntoView({ block: "nearest", behavior: "smooth" });
-	let detect = null;
-	if ("BarcodeDetector" in window) {
-		try {
-			const bd = new BarcodeDetector({ formats: ["qr_code"] });
-			detect = async () => (await bd.detect(walletScanVideo))[0]?.rawValue || "";
-		} catch {}
-	}
-	if (!detect) {
-		try {
-			const { default: jsQR } = await import("https://esm.sh/jsqr@1.4.0");
-			const c = document.createElement("canvas");
-			const ctx = c.getContext("2d", { willReadFrequently: true });
-			detect = async () => {
-				const w = walletScanVideo.videoWidth;
-				const h = walletScanVideo.videoHeight;
-				if (!w || !h) return "";
-				const k = Math.min(1, 1024 / Math.max(w, h)); // an ecash QR is dense: keep the detail
-				c.width = Math.round(w * k);
-				c.height = Math.round(h * k);
-				ctx.drawImage(walletScanVideo, 0, 0, c.width, c.height);
-				return jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: "dontInvert" })?.data || "";
-			};
-		} catch {
-			stopScan();
-			walletShowError("wallet.err_camera");
-			return;
-		}
-	}
-	let ur = null; // the moving QR's decoder, once one is in view
-	const tick = async () => {
-		if (scanStream !== stream) return;
-		let text = "";
-		try {
-			text = await detect();
-		} catch {}
-		if (scanStream !== stream) return;
-		if (/^ur:/i.test(text)) {
-			// one frame of a moving QR: keep reading until the whole token is in
-			try {
-				if (!ur) ur = new (await import(UR_LIB)).URDecoder();
-				ur.receivePart(text.toLowerCase());
-			} catch {}
-			if (scanStream !== stream) return;
-			if (ur && ur.isComplete()) {
-				stopScan();
-				let out = "";
-				try {
-					if (ur.isSuccess()) out = urText(ur.resultUR());
-				} catch {}
-				if (!out) walletShowError("wallet.err_animated");
-				else if (!routeWalletInput(out)) walletShowError("wallet.err_nothing");
-				return;
-			}
-			if (ur) walletScanHint.textContent = t("wallet.scan_reading", { pct: Math.min(99, Math.round(ur.estimatedPercentComplete() * 100)) });
-		} else if (text) {
-			stopScan();
-			if (!routeWalletInput(text)) walletShowError("wallet.err_nothing");
-			return;
-		}
-		scanTimer = setTimeout(tick, 80);
+		if (ur.isSuccess()) out = urText(ur.resultUR());
+	} catch {}
+	return () => {
+		if (!out) walletShowError("wallet.err_animated");
+		else if (!routeWalletInput(out)) walletShowError("wallet.err_nothing");
 	};
-	tick();
 }
 
-function stopScan() {
-	clearTimeout(scanTimer);
-	if (scanStream) for (const tr of scanStream.getTracks()) tr.stop();
-	scanStream = null;
-	walletScanVideo.srcObject = null;
-	walletScanner.hidden = true;
-}
-
-walletScan.addEventListener("click", () => (scanStream ? stopScan() : startScan()));
-walletScanCancel.addEventListener("click", stopScan);
+const scanner = createScanner({
+	box: document.getElementById("walletScanner"),
+	video: document.getElementById("walletScanVideo"),
+	hint: document.getElementById("walletScanHint"),
+	cancel: document.getElementById("walletScanCancel"),
+	read: readScan,
+	fail: () => walletShowError("wallet.err_camera"),
+});
+document.getElementById("walletScan").addEventListener("click", () => {
+	ur = null;
+	walletShowError("");
+	scanner.toggle();
+});

@@ -27,6 +27,8 @@ export default {
 	},
 
 	contacts: {
+		scan: "QR 코드 스캔",
+		scan_none: "그 코드에는 npub이나 연락처 링크가 없어요",
 		find_ph: "이름, npub 또는 링크",
 		added: "추가함",
 		drop_confirm: "이 연락처를 삭제할까요?",

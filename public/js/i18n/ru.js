@@ -22,6 +22,8 @@ export default {
 	},
 
 	contacts: {
+		scan: "сканировать QR-код",
+		scan_none: "в этом коде нет npub или ссылки на контакт",
 		find_ph: "имя, npub или ссылка",
 		added: "добавлены",
 		drop_confirm: "удалить этот контакт?",

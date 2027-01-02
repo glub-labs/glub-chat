@@ -14,6 +14,8 @@ export default {
 	// and "live" mean nothing to somebody who has not already found the commands behind
 	// them, and a menu of six bare verbs is a quiz.
 	contacts: {
+		scan: "scan a QR code",
+		scan_none: "no npub or contact link in that code",
 		find_ph: "name, npub or link",
 		added: "added",
 		drop_confirm: "remove this contact?",

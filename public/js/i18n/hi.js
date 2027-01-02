@@ -22,6 +22,8 @@ export default {
 	},
 
 	contacts: {
+		scan: "QR कोड स्कैन करें",
+		scan_none: "उस कोड में कोई npub या संपर्क लिंक नहीं",
 		find_ph: "नाम, npub या लिंक",
 		added: "जोड़े गए",
 		drop_confirm: "यह संपर्क हटाएँ?",

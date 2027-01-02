@@ -24,6 +24,8 @@ export default {
 	},
 
 	contacts: {
+		scan: "扫描二维码",
+		scan_none: "该二维码中没有 npub 或联系人链接",
 		find_ph: "名字、npub 或链接",
 		added: "已添加",
 		drop_confirm: "移除此联系人？",

@@ -29,6 +29,8 @@ export default {
 	},
 
 	contacts: {
+		scan: "مسح رمز QR",
+		scan_none: "لا يوجد npub أو رابط جهة اتصال في هذا الرمز",
 		find_ph: "اسم أو npub أو رابط",
 		added: "أُضيفوا",
 		drop_confirm: "إزالة جهة الاتصال هذه؟",

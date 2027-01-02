@@ -15485,6 +15485,18 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) .channelsView[hidden] { di
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
 }
+.fieldIcon {
+	display: flex;
+	align-items: center;
+	padding-inline: 8px 4px;
+}
+.fieldIcon svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+}
 .fieldBtn:hover, .fieldBtn:focus-visible { text-shadow: var(--glow); outline: none; }
 #channelsList {
 	flex: 1;
@@ -15719,6 +15731,13 @@ html[data-feed-mode="channels"]:not([data-feed-hash]) #wlPill { display: none !i
 	background: #000;
 	border: 1px solid color-mix(in srgb, var(--geo) 50%, transparent);
 	border-radius: 4px;
+}
+#contactsScanner {
+	flex: none;
+	margin-top: 0; /* the panel spaces its own rows */
+}
+#contactsScanner video {
+	max-height: 50vh; /* somebody's list stays in sight on a low screen */
 }
 .walletScanner .walletTokenActs {
 	justify-content: space-between;

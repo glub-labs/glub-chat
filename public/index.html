@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=219" />
+		<link rel="stylesheet" href="/css/style.css?v=220" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -992,7 +992,17 @@
 					</div>
 					<div class="profileEditFieldWrap fieldWithBtn">
 					<input id="contactsFind" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="name, npub or link" data-i18n-placeholder="contacts.find_ph" />
+					<button id="contactsScan" class="fieldBtn fieldIcon" type="button" data-i18n-aria="contacts.scan" aria-label="scan a QR code">
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M7.500 12h9"/></svg>
+					</button>
 					<button id="contactsFindBtn" class="fieldBtn" type="button" data-i18n="settings.paste_nsec">paste</button>
+					</div>
+					<div id="contactsScanner" class="walletScanner" hidden>
+						<video id="contactsScanVideo" playsinline muted></video>
+						<div class="walletTokenActs">
+							<span id="contactsScanHint" class="walletTokenState" data-i18n="wallet.scan_hint">point the camera at a QR code</span>
+							<button id="contactsScanCancel" class="walletBtn" type="button" data-i18n="wallet.cancel">[CANCEL]</button>
+						</div>
 					</div>
 					<div id="contactsState" class="groupPasteState" role="status" hidden></div>
 					<div id="contactsList" class="usersList contactsList"></div>
@@ -2118,6 +2128,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=377"></script>
+		<script type="module" src="/js/app.js?v=378"></script>
 	</body>
 </html>
