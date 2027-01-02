@@ -180,7 +180,7 @@
 		     v7: the theme palettes moved into this stylesheet. index.html is never cached,
 		     so a client holding a v6 style.css would apply the new data-theme attribute
 		     against a sheet that has no blocks for it and silently lose its theme. -->
-		<link rel="stylesheet" href="/css/style.css?v=206" />
+		<link rel="stylesheet" href="/css/style.css?v=207" />
 		<!-- the tiled desktop layout; the media query keeps phones from waiting on it -->
 		<link rel="stylesheet" href="/css/desktop.css?v=7" media="(min-width: 1100px)" />
 		<!-- THE ACTIVE THEME'S OWN SHEET (css/themes/<name>.css: its palette, widgets and
@@ -192,7 +192,7 @@
 		     GLUB_THEME_CSS_V is the cache-buster for every theme file and theme module:
 		     bump it with style.css's ?v= whenever one of them changes. -->
 		<script>
-			window.GLUB_THEME_CSS_V = "45";
+			window.GLUB_THEME_CSS_V = "46";
 			try {
 				var themeName = document.documentElement.getAttribute("data-theme");
 				if (/^[a-z0-9-]+$/.test(themeName || "")) {
@@ -343,12 +343,12 @@
 						<button class="menuRow" type="button" data-menu="messages">
 							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-4.5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>
 							<span class="menuName" data-i18n="menu.messages">messages</span>
-							<span class="menuHint" data-i18n="menu.messages_hint">encrypted direct messages</span>
+							<span class="menuHint" data-i18n="menu.messages_hint">people, groups and guilds</span>
 						</button>
-						<button class="menuRow" type="button" data-menu="guilds">
-							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M15.5 7.5l3 3"/></svg>
-							<span class="menuName" data-i18n="menu.guilds">guilds</span>
-							<span class="menuHint" data-i18n="menu.guilds_hint">private rooms behind a password</span>
+						<button class="menuRow" type="button" data-menu="contacts">
+							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.4-4 3-5.8 6.5-5.8s6.1 1.8 6.5 5.8M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.2c2 .8 3.2 2.5 3.5 5.3"/></svg>
+							<span class="menuName" data-i18n="menu.contacts">contacts</span>
+							<span class="menuHint" data-i18n="menu.contacts_hint">people you follow or added</span>
 						</button>
 						<button class="menuRow menuGroup" type="button" data-menu="map">
 							<svg class="menuIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>
@@ -858,29 +858,35 @@
 			<div id="guildGate" class="gate">
 				<div class="usersPanel">
 					<div class="usersHeader">
-						<span id="guildTitle" data-i18n="guild.title">guilds</span>
+						<span id="guildTitle" data-i18n="dm.new_title">new chat</span>
 						<strong id="guildClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
 					</div>
 					<!-- One line, not two, and in the hint voice the menu rows use. It still has
 					     to be said - "guild" names nothing a reader can guess - but it is an
 					     explanation, not a headline. -->
-					<!-- Two kinds of private room, one list. People: everybody in it was added by
-					     somebody, and bitchat users can be too (features/groups.js). Password:
-					     anybody who knows the pair. -->
+					<!-- Three ways to start: one person; a group, where everybody in it was added
+					     by somebody and bitchat users can be too (features/groups.js); a guild,
+					     for anybody who knows the name and the password. What you already have
+					     is in the messages list. -->
 					<div class="guildKinds" role="tablist">
-						<button id="guildKindPeople" type="button" role="tab" aria-selected="false" data-i18n="groups.kind_people">invite people</button>
-						<button id="guildKindPass" type="button" role="tab" aria-selected="true" data-i18n="groups.kind_pass">password room</button>
+						<button id="guildKindPerson" type="button" role="tab" aria-selected="true" data-i18n="dm.new_person">person</button>
+						<button id="guildKindPeople" type="button" role="tab" aria-selected="false" data-i18n="dm.new_group">group</button>
+						<button id="guildKindPass" type="button" role="tab" aria-selected="false" data-i18n="dm.new_guild">guild</button>
 					</div>
 					<div id="guildIntro" class="guildIntro" data-i18n="guild.subtitle_1">a name and a password tune you to a private frequency. anyone with the same pair is in the same channel.</div>
 
+					<form id="personForm" class="personForm" autocomplete="off">
+						<div class="profileEditFieldWrap">
+						<input id="personFind" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="name, npub or bitchat link" data-i18n-placeholder="contacts.find_ph" />
+						</div>
+						<div id="personState" class="groupPasteState" hidden></div>
+						<div id="personList" class="usersList contactsList"></div>
+					</form>
 					<form id="groupForm" autocomplete="off" hidden>
 						<div class="profileEditFieldWrap">
 						<input id="groupName" class="profileEditField" type="text" maxlength="40" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="group name" data-i18n-placeholder="groups.name_ph" />
 						</div>
-						<div class="guildActions">
-							<button type="submit" class="idBtn" data-i18n="groups.create">create</button>
-							<button id="groupContacts" type="button" class="idBtn" data-i18n="groups.contacts">bitchat contacts</button>
-						</div>
+						<button type="submit" class="idBtn" data-i18n="groups.create">create</button>
 					</form>
 					<form id="guildForm" autocomplete="off">
 						<!-- The same field and button as settings (the profile editor's text boxes,
@@ -928,12 +934,22 @@
 					<div id="guildWarn" class="guildWarn" data-i18n="guild.warn_nopass" hidden>
 						without a password anyone who guesses the name can read this guild.
 					</div>
-					<div id="guildList" class="guildList usersList"></div>
+					<div id="guildAdded" class="groupPasteState" role="status" hidden></div>
 				</div>
 			</div>
 
-			<!-- one group: who is in it, who could be, and the way out. With no group, just the
-			     people it could be made of. -->
+			<!-- one guild you have: the way in for others, and the way out for you -->
+			<div id="guildInfoGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="guildInfoTitle"></span>
+						<strong id="guildInfoClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+					</div>
+					<div id="guildInfo" class="guildInfo"></div>
+				</div>
+			</div>
+
+			<!-- one group: who is in it, who could be, and the way out -->
 			<div id="groupGate" class="gate">
 				<div class="usersPanel">
 					<div class="usersHeader">
@@ -954,6 +970,29 @@
 						<div id="groupQr" class="walletQr" hidden></div>
 					</div>
 					<button id="groupLeave" type="button" class="guildForget groupLeave" data-i18n="groups.leave" hidden>leave group</button>
+				</div>
+			</div>
+
+			<!-- your people: features/contacts.js -->
+			<div id="contactsGate" class="gate">
+				<div class="usersPanel">
+					<div class="usersHeader">
+						<span id="contactsTitle" data-i18n="menu.contacts">contacts</span>
+						<span class="usersHeaderBtns">
+							<strong id="contactsShare" class="usersExit" role="button" data-i18n="contacts.share">[MY LINK]</strong>
+							<strong id="contactsClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+						</span>
+					</div>
+					<div id="contactsMine" class="contactsMine" hidden>
+						<div class="guildIntro" data-i18n="contacts.share_hint">your bitchat link. whoever opens it can message you and add you to groups.</div>
+						<div id="contactsQr" class="walletQr" hidden></div>
+						<button id="contactsCopy" type="button" class="idBtn" data-i18n="groups.link_copy">copy my link</button>
+					</div>
+					<div class="profileEditFieldWrap">
+					<input id="contactsFind" class="profileEditField" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="name, npub or bitchat link" data-i18n-placeholder="contacts.find_ph" />
+					</div>
+					<div id="contactsState" class="groupPasteState" role="status" hidden></div>
+					<div id="contactsList" class="usersList contactsList"></div>
 				</div>
 			</div>
 
@@ -1258,6 +1297,7 @@
 					     blocking them are the same kind of control - the one on this card you might
 					     regret - so they are the same red outline rather than two reds that drift. -->
 					<button id="profileRemove" class="actionBtn profileAction danger" type="button" data-i18n="added.remove" hidden>unfollow</button>
+					<button id="profileUnbc" class="actionBtn profileAction danger" type="button" data-i18n="contacts.drop" hidden>remove bitchat contact</button>
 					<!-- Last, as the red ones are on the message popup. Also the only door for
 					     somebody who has said nothing: a stream's host, a name in a follow list.
 					     On somebody already blacklisted it is the undo. -->
@@ -1843,7 +1883,10 @@
 				<div class="usersPanel">
 					<div class="usersHeader">
 						<span id="dmListTitle" data-i18n="dm.inbox_title">messages</span>
-						<strong id="dmListClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+						<span class="usersHeaderBtns">
+							<strong id="dmListNew" class="usersExit" role="button" data-i18n="dm.new">[NEW]</strong>
+							<strong id="dmListClose" class="usersExit" data-i18n="users.exit">[EXIT]</strong>
+						</span>
 					</div>
 					<div id="dmList" class="usersList"></div>
 				</div>
@@ -2052,6 +2095,6 @@
 			</div>
 		</div>
 
-		<script type="module" src="/js/app.js?v=352"></script>
+		<script type="module" src="/js/app.js?v=353"></script>
 	</body>
 </html>

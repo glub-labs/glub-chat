@@ -21,15 +21,27 @@ export default {
 		guilds: "гильдии",
 	},
 
+	contacts: {
+		find_ph: "имя, npub или ссылка bitchat",
+		now: "сейчас рядом",
+		rest: "остальные",
+		seen: "#{geo}, {ago}",
+		no_match: "никого с таким именем",
+		empty: "пока никого. подпишитесь на кого-нибудь в профиле или вставьте выше npub или ссылку bitchat.",
+		more: "ещё {count}. найдите через поиск",
+		share: "[МОЯ ССЫЛКА]",
+		share_hint: "ваша ссылка bitchat. кто её откроет, сможет писать вам и добавлять вас в группы.",
+		unreachable: "реле недоступны, список может быть неполным",
+		drop: "удалить контакт bitchat",
+	},
+
 	menu: {
 		title: "меню",
 		rename: "изменить имя",
 		settings: "настройки",
 		settings_hint: "тема, фильтры, ключи",
 		messages: "сообщения",
-		messages_hint: "зашифрованные личные сообщения",
-		guilds: "гильдии",
-		guilds_hint: "закрытые комнаты с паролем",
+		messages_hint: "люди, группы и гильдии",
 		map: "карта",
 		map_hint: "каналы по месту",
 		feed: "лента",
@@ -50,6 +62,9 @@ export default {
 		balance_hidden: "баланс скрыт",
 		balance_show: "показать баланс",
 		balance_hide: "скрыть баланс",
+		contacts: "контакты",
+		contacts_hint: "на кого подписаны и кого добавили",
+		about_now: "сейчас рядом: {count}",
 	},
 
 	settings: {
@@ -456,6 +471,12 @@ export default {
 		status_sent: "отправлено",
 		status_delivered: "доставлено",
 		status_read: "прочитано",
+		new: "[НОВЫЙ]",
+		new_title: "новый чат",
+		new_person: "человек",
+		new_group: "группа",
+		new_guild: "гильдия",
+		info: "инфо",
 	},
 
 	// вас упомянули в канале, который вы сейчас не читаете
@@ -477,12 +498,10 @@ export default {
 	},
 
 	groups: {
-		kind_people: "пригласить людей",
-		kind_pass: "комната с паролем",
+
 		intro: "читать могут только те, кого добавили вы или админ группы. работает с bitchat.",
 		name_ph: "название группы",
 		create: "создать",
-		contacts: "контакты bitchat",
 		members: "людей: {count}",
 		admin: "админ",
 		you: "вы",
@@ -523,8 +542,6 @@ export default {
 		pass_ph: "пароль (необязательно)",
 		enter: "войти",
 		close: "закрыть",
-		none: "гильдий пока нет",
-		forget: "забыть",
 		forget_confirm: "забыть эту гильдию?",
 		forget_confirm_note: "чтобы вернуться, понадобится пароль",
 		forget_confirm_ok: "забыть гильдию",
@@ -532,7 +549,6 @@ export default {
 		pass_copied: "скопировано",
 		pass_copy_failed: "не удалось скопировать",
 		pass_copy_hint: "скопировать пароль",
-		invite: "пригласить",
 		invite_copied: "ссылка скопирована",
 		invite_hint: "скопировать ссылку-приглашение (пароля в ней нет)",
 		pass_none: "(без пароля)",
@@ -551,6 +567,13 @@ export default {
 		delete_failed: "не удалось отозвать это сообщение",
 		delete_confirm: "отозвать это сообщение?",
 		delete_confirm_ok: "отозвать сообщение",
+		pass_label: "пароль",
+		freq_label: "частота",
+		invite_link: "копировать ссылку",
+		invite_note: "в ссылке только название, без пароля. пароль отправьте отдельно.",
+		row: "гильдия с паролем",
+		row_open: "открытая гильдия, без пароля",
+		added: "{name} добавлена. она в сообщениях",
 	},
 
 	origin: {

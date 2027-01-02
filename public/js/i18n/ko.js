@@ -26,15 +26,27 @@ export default {
 		guilds: "길드",
 	},
 
+	contacts: {
+		find_ph: "이름, npub 또는 bitchat 링크",
+		now: "지금 활동 중",
+		rest: "나머지",
+		seen: "#{geo}, {ago}",
+		no_match: "그런 이름이 없습니다",
+		empty: "아직 아무도 없습니다. 프로필에서 팔로우하거나 위에 npub 또는 bitchat 링크를 붙여넣으세요.",
+		more: "{count}명 더 있습니다. 검색해 보세요",
+		share: "[내 링크]",
+		share_hint: "내 bitchat 링크입니다. 이 링크를 연 사람은 나에게 메시지를 보내고 그룹에 추가할 수 있습니다.",
+		unreachable: "릴레이에 연결하지 못해 일부가 빠졌을 수 있습니다",
+		drop: "bitchat 연락처 삭제",
+	},
+
 	menu: {
 		title: "메뉴",
 		rename: "이름 바꾸기",
 		settings: "설정",
 		settings_hint: "테마, 필터, 키",
 		messages: "메시지",
-		messages_hint: "암호화된 개인 메시지",
-		guilds: "길드",
-		guilds_hint: "비밀번호로 잠긴 비공개 방",
+		messages_hint: "사람, 그룹, 길드",
 		map: "지도",
 		map_hint: "위치별 채널",
 		feed: "피드",
@@ -55,6 +67,9 @@ export default {
 		balance_hidden: "잔액 숨김",
 		balance_show: "잔액 보기",
 		balance_hide: "잔액 숨기기",
+		contacts: "연락처",
+		contacts_hint: "팔로우하거나 추가한 사람",
+		about_now: "지금 {count}명 활동 중",
 	},
 
 	settings: {
@@ -457,6 +472,12 @@ export default {
 		status_sent: "보냄",
 		status_delivered: "전달됨",
 		status_read: "읽음",
+		new: "[새 대화]",
+		new_title: "새 대화",
+		new_person: "사람",
+		new_group: "그룹",
+		new_guild: "길드",
+		info: "정보",
 	},
 
 	ping: {
@@ -477,12 +498,10 @@ export default {
 	},
 
 	groups: {
-		kind_people: "사람 초대",
-		kind_pass: "비밀번호 방",
+
 		intro: "나 또는 그룹 관리자가 추가한 사람만 읽을 수 있습니다. bitchat과 호환됩니다.",
 		name_ph: "그룹 이름",
 		create: "만들기",
-		contacts: "bitchat 연락처",
 		members: "{count}명",
 		admin: "관리자",
 		you: "나",
@@ -523,8 +542,6 @@ export default {
 		pass_ph: "비밀번호 (선택)",
 		enter: "입장",
 		close: "닫기",
-		none: "아직 길드가 없습니다",
-		forget: "지우기",
 		forget_confirm: "이 길드를 잊을까요?",
 		forget_confirm_note: "다시 들어오려면 비밀번호가 필요합니다",
 		forget_confirm_ok: "길드 잊기",
@@ -532,7 +549,6 @@ export default {
 		pass_copied: "복사됨",
 		pass_copy_failed: "복사 실패",
 		pass_copy_hint: "비밀번호 복사",
-		invite: "초대",
 		invite_copied: "링크 복사됨",
 		invite_hint: "초대 링크 복사 (비밀번호는 포함되지 않음)",
 		pass_none: "(비밀번호 없음)",
@@ -551,6 +567,13 @@ export default {
 		delete_failed: "그 메시지를 거두지 못했습니다",
 		delete_confirm: "이 메시지를 거둘까요?",
 		delete_confirm_ok: "메시지 거두기",
+		pass_label: "비밀번호",
+		freq_label: "주파수",
+		invite_link: "초대 링크 복사",
+		invite_note: "링크에는 이름만 있고 비밀번호는 없습니다. 비밀번호는 따로 보내세요.",
+		row: "비밀번호 길드",
+		row_open: "비밀번호 없는 공개 길드",
+		added: "{name} 추가됨. 메시지 목록에 있습니다",
 	},
 
 	origin: {

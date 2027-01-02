@@ -64,7 +64,9 @@ import {
 } from "./nostr/geocache.js";
 import { createDmClient, DM_MAX_CONTENT_BYTES, DM_RELAYS, FILE_RELAYS, GROUP_RELAYS, fitsLong } from "./nostr/dm.js";
 import { FRIEND_LINK_RE, isFavoriteNotice, parseFriendLink } from "./nostr/bcProtocol.js";
-import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowsHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
+import { closeContacts, contactsAbout, contactsGate, contactTap, dropBitchat, isBitchatContact, lookUpNames, openContacts, peopleHtml, renderContactsSoon, takeLink, wireContacts } from "./features/contacts.js";
+import { icon } from "./ui/icons.js";
+import { closeGroupGate, groupGate, groupInboxRows, groupInvitesHtml, groupRowTap, groups, openGroupGate, showRoomKind, takeFavorite, useFriendLink, wireGroups } from "./features/groups.js";
 import { outbox, noteOutbox, reactionOutbox } from "./nostr/outbox.js";
 import { formatAmount, bolt11Sats } from "./cashu/token.js";
 import { cachedNotes, createNotesClient, forgetNote, sealNote, isForgotten } from "./nostr/notes.js";
@@ -1089,7 +1091,14 @@ const guildPassInput = document.getElementById("guildPass");
 const guildEnter = document.getElementById("guildEnter");
 const guildAdd = document.getElementById("guildAdd");
 const guildWarn = document.getElementById("guildWarn");
-const guildListEl = document.getElementById("guildList");
+const guildAddedEl = document.getElementById("guildAdded");
+const guildInfoGate = document.getElementById("guildInfoGate");
+const guildInfoTitle = document.getElementById("guildInfoTitle");
+const guildInfoEl = document.getElementById("guildInfo");
+const personFind = document.getElementById("personFind");
+const personState = document.getElementById("personState");
+const personList = document.getElementById("personList");
+const profileUnbc = document.getElementById("profileUnbc");
 const guildClose = document.getElementById("guildClose");
 const usersClose = document.getElementById("usersClose");
 const mapClose = document.getElementById("mapClose");
@@ -8519,8 +8528,6 @@ const groupRoom = (g) => ({ name: g.name, freq: `bc:${g.gid}`, group: g.gid });
 const showingGroup = (gid) => !!focusedGuild && focusedGuild.group === gid;
 
 function focusGroup(g) {
-	closeDm(); // which steps back to the list, so the list goes second
-	closeDmList();
 	focusGuild(groupRoom(g));
 }
 
@@ -8571,7 +8578,8 @@ wireGroups({
 	onGroupsChanged: () => {
 		updateDmPill();
 		if (dmListGate.classList.contains("show")) renderDmList();
-		if (guildGate.classList.contains("show")) renderGuildList();
+		renderPeopleSoon();
+		updateAddedButtons();
 		if (focusedGuild?.group) renderTopbar();
 	},
 	onGroupInvite(i) {
@@ -8585,7 +8593,11 @@ wireGroups({
 		themeEvent("message", { mine: false, dm: true });
 		if (allowDmNotify()) appendSystem(t("groups.new_message", { name: clipText(g.name, 24) }), SYSTEM_TTL_LONG_MS);
 	},
-	onRoomKind: () => syncGuildWarn(),
+	onRoomKind(kind) {
+		syncGuildWarn();
+		guildAddedEl.hidden = true;
+		if (kind === "person") openPersonPage();
+	},
 });
 
 // tune in. Leaves any focused geohash channel first - the two are mutually
@@ -8593,6 +8605,16 @@ wireGroups({
 // (broadcastPresence early-returns without one), so tuning in never leaks that
 // you're here.
 function focusGuild(g) {
+	// opened from the messages list, or from a new chat over it. A thread steps back to
+	// the list, so the list goes second.
+	if (dmGate.classList.contains("show") && (!desk?.on || g.group)) closeDm();
+	closeDmList();
+	closeGuildInfo();
+	closeContacts();
+	if (!g.group) {
+		g.at = Math.floor(Date.now() / 1000);
+		saveGuilds();
+	}
 	dropRoomComposerMode();
 	setFocusedGuild(g);
 	setFocusedGeo(null);
@@ -8659,6 +8681,7 @@ async function joinGuild(rawName, password, { enter = true } = {}) {
 		// re-joining an existing guild with a different password is a DIFFERENT
 		// frequency, so key on that rather than on the name.
 		const existing = joinedGuilds.findIndex((x) => x.freq === g.freq);
+		g.at = Math.floor(Date.now() / 1000);
 		if (existing >= 0) joinedGuilds[existing] = g;
 		else joinedGuilds.unshift(g);
 		joinedGuilds = joinedGuilds.slice(0, 50);
@@ -8667,15 +8690,16 @@ async function joinGuild(rawName, password, { enter = true } = {}) {
 			focusGuild(g);
 			return;
 		}
-		// ADDED, not entered: the panel stays open, so the list has to redraw or the
-		// button would look like it did nothing. The fields clear because the next thing
-		// somebody who pressed "add" does is type another one.
-		renderGuildList();
+		// ADDED, not entered: the panel stays open, so it says so or the button would look
+		// like it did nothing. The fields clear because the next thing somebody who pressed
+		// "add" does is type another one.
+		if (dmListGate.classList.contains("show")) renderDmList();
 		guildNameInput.value = "";
 		guildPassInput.value = "";
 		syncGuildWarn();
 		guildNameInput.focus();
-		appendSystem(t("guild.added", { name: clipText(g.name, 24) }));
+		guildAddedEl.textContent = t("guild.added", { name: clipText(g.name, 24) });
+		guildAddedEl.hidden = false;
 	} catch {
 		appendSystem(t("guild.derive_failed"));
 	} finally {
@@ -8713,7 +8737,8 @@ function forgetGuild(freq) {
 	saveGuilds();
 	revealedGuilds.delete(freq); // no receipt for a row that no longer exists
 	if (focusedGuild && focusedGuild.freq === freq) leaveGuild();
-	renderGuildList();
+	closeGuildInfo();
+	if (dmListGate.classList.contains("show")) renderDmList();
 }
 
 // --- showing a guild password back to you ------------------------------------
@@ -8750,9 +8775,9 @@ function flashGuildCopied(freq, ok, what = "pass") {
 	clearTimeout(guildCopyTimer);
 	guildCopyTimer = setTimeout(() => {
 		guildCopyFlash = null;
-		renderGuildList();
+		renderGuildInfo();
 	}, 1600);
-	renderGuildList();
+	renderGuildInfo();
 }
 
 // Copying is the point; showing is the receipt.
@@ -8806,78 +8831,142 @@ function guildPassLabel(g) {
 	return escapeHtml(revealedGuilds.get(g.freq) === "full" ? g.pass : maskedPass(g.pass));
 }
 
-function renderGuildList() {
-	const rooms = groupRowsHtml();
-	if (!joinedGuilds.length && rooms) {
-		guildListEl.innerHTML = rooms;
-		return;
-	}
-	if (!joinedGuilds.length) {
-		guildListEl.innerHTML = `<div class="notesStatus">${escapeHtml(t("guild.none"))}</div>`;
-		return;
-	}
-	guildListEl.innerHTML = rooms + joinedGuilds
-		.map((g) => {
-			// Three states, genuinely different, and only one of them has anything to
-			// copy: a password, a guild that deliberately has none (which this app
-			// supports and warns about), and one joined before passwords were recorded.
-			// The last two get a word rather than a button that would do nothing.
-			const hasPass = typeof g.pass === "string" && g.pass.length > 0;
-			const copied = revealedGuilds.has(g.freq);
-			// The middle column is the frequency until you copy, then it is the masked
-			// receipt. One column rather than two: these rows are already name +
-			// something + two controls on a phone-width panel, and the frequency is the
-			// less useful of the two to be looking at when you came here to invite
-			// somebody.
-			const mid = copied ? guildPassLabel(g) : escapeHtml(g.freq.slice(0, 8));
-			const midCls = copied ? "guildFreq guildPassShown" : "guildFreq";
-			const flashing = guildCopyFlash && guildCopyFlash.freq === g.freq && guildCopyFlash.what === "pass";
-			const inviting = guildCopyFlash && guildCopyFlash.freq === g.freq && guildCopyFlash.what === "invite";
-			const invite = inviting
-				? `<span class="guildShow guildCopied" data-ok="${guildCopyFlash.ok ? "1" : "0"}">` +
-					`${escapeHtml(t(guildCopyFlash.ok ? "guild.invite_copied" : "guild.pass_copy_failed"))}</span>`
-				: `<button type="button" class="guildShow" data-guild-invite="${escapeHtml(g.freq)}" title="${escapeHtml(t("guild.invite_hint"))}">${escapeHtml(t("guild.invite"))}</button>`;
-			const control = flashing
-				? `<span class="guildShow guildCopied" data-ok="${guildCopyFlash.ok ? "1" : "0"}">` +
-					`${escapeHtml(t(guildCopyFlash.ok ? "guild.pass_copied" : "guild.pass_copy_failed"))}</span>`
-				: hasPass
-					? `<button type="button" class="guildShow" data-guild-show="${escapeHtml(g.freq)}" title="${escapeHtml(t("guild.pass_copy_hint"))}">${escapeHtml(t("guild.pass_copy"))}</button>`
-					: `<span class="guildNoPass">${escapeHtml(t(typeof g.pass === "string" ? "guild.pass_none" : "guild.pass_unknown"))}</span>`;
-			return (
-				`<div class="guildRow" data-guild="${escapeHtml(g.freq)}">` +
-				// clipped here rather than by css ellipsis so long names truncate with
-				// the same "..." the rest of the app uses
-				`<span class="guildName">${escapeHtml(clipText(g.name, 24))}</span>` +
-				`<span class="${midCls}">${mid}</span>` +
-				control +
-				invite +
-				`<button type="button" class="guildForget" data-guild-forget="${escapeHtml(g.freq)}">${escapeHtml(t("guild.forget"))}</button>` +
-				`</div>`
-			);
-		})
-		.join("");
+// --- one guild's page: what you need to let somebody else in, and forgetting it ---
+let guildInfoFreq = "";
+
+function renderGuildInfo() {
+	if (!guildInfoGate.classList.contains("show")) return;
+	const g = joinedGuilds.find((x) => x.freq === guildInfoFreq);
+	if (!g) return closeGuildInfo();
+	guildInfoTitle.textContent = clipText(g.name, 24);
+	// Three states, genuinely different, and only one of them has anything to copy: a
+	// password, a guild that deliberately has none (which this app supports and warns
+	// about), and one joined before passwords were recorded.
+	const hasPass = typeof g.pass === "string" && g.pass.length > 0;
+	const flash = (what) => (guildCopyFlash && guildCopyFlash.freq === g.freq && guildCopyFlash.what === what ? guildCopyFlash : null);
+	const passFlash = flash("pass");
+	const linkFlash = flash("invite");
+	const row = (label, value, side = "") => `<div class="groupRow"><span class="guildInfoKey">${escapeHtml(t(label))}</span><span class="guildInfoVal">${value}</span>${side}</div>`;
+	guildInfoEl.innerHTML =
+		row("guild.pass_label", hasPass ? (revealedGuilds.has(g.freq) ? guildPassLabel(g) : PASS_MASK) : escapeHtml(t(typeof g.pass === "string" ? "guild.pass_none" : "guild.pass_unknown")),
+			!hasPass ? "" : passFlash
+				? `<span class="guildShow guildCopied" data-ok="${passFlash.ok ? "1" : "0"}">${escapeHtml(t(passFlash.ok ? "guild.pass_copied" : "guild.pass_copy_failed"))}</span>`
+				: `<button type="button" class="guildShow" data-guild-show title="${escapeHtml(t("guild.pass_copy_hint"))}">${escapeHtml(t("guild.pass_copy"))}</button>`) +
+		// two guilds can share a name, and this is the only thing that tells them apart
+		row("guild.freq_label", escapeHtml(g.freq.slice(0, 8))) +
+		`<div class="guildActions"><button type="button" class="idBtn" data-guild-enter>${escapeHtml(t("guild.enter"))}</button>` +
+		`<button type="button" class="idBtn" data-guild-invite title="${escapeHtml(t("guild.invite_hint"))}">${escapeHtml(t(linkFlash ? (linkFlash.ok ? "guild.invite_copied" : "guild.pass_copy_failed") : "guild.invite_link"))}</button></div>` +
+		`<div class="guildIntro">${escapeHtml(t("guild.invite_note"))}</div>` +
+		`<button type="button" class="guildForget groupLeave" data-guild-forget>${escapeHtml(t("guild.forget_confirm_ok"))}</button>`;
 }
 
-// `name`: arriving from an invite link - the name is filled in and the cursor waits in
-// the password field, which is the one thing the link deliberately does not carry.
-function openGuildGate({ name = "" } = {}) {
+function openGuildInfo(freq) {
+	guildInfoFreq = freq;
+	revealedGuilds.clear(); // every open starts with the password down
+	guildInfoGate.classList.add("show");
+	renderGuildInfo();
+}
+
+function closeGuildInfo() {
+	guildInfoGate.classList.remove("show");
+	// a revealed password is a moment, not a setting: leaving the page puts it back down,
+	// so the next open cannot show it to whoever is holding the phone
+	revealedGuilds.clear();
+}
+
+// Guilds in the messages list, by when you were last in: what is said in one is only
+// read while you are there, so there is no later moment to go by.
+function guildInboxRows() {
+	return joinedGuilds.map((g) => ({
+		ts: g.at || 0,
+		html:
+			`<div class="dmRow" data-guild="${escapeHtml(g.freq)}">${icon("guild")}<span class="dmRowMain">` +
+			`<span class="dmRowName groupName">${escapeHtml(clipText(g.name, 24))}</span>` +
+			`<span class="dmRowPreview">${escapeHtml(t(g.pass === "" ? "guild.row_open" : "guild.row"))}</span></span>` +
+			`<span class="dmRowSide"><button type="button" class="dmRowInfo" data-guild-info="${escapeHtml(g.freq)}">${escapeHtml(t("dm.info"))}</button>` +
+			`<span class="dmRowTime">${g.at ? escapeHtml(formatAgo(g.at)) : ""}</span></span></div>`,
+	}));
+}
+
+// A new chat. `name`: arriving from an invite link - the name is filled in and the cursor
+// waits in the password field, which is the one thing the link deliberately does not carry.
+function openGuildGate({ name = "", kind } = {}) {
 	closeUsers();
 	guildNameInput.value = name;
 	guildPassInput.value = "";
 	guildWarn.hidden = true;
-	revealedGuilds.clear(); // every open starts with the passwords down
-	renderGuildList();
-	showRoomKind(name ? "pass" : undefined);
 	guildGate.classList.add("show");
-	setTimeout(() => (name ? guildPassInput : guildNameInput).focus(), 0);
+	showRoomKind(name ? "pass" : kind);
+	if (name) setTimeout(() => guildPassInput.focus(), 0);
 }
 
 function closeGuildGate() {
 	guildGate.classList.remove("show");
-	// a revealed password is a moment, not a setting: leaving the panel puts them
-	// back down, so the next open cannot show one to whoever is holding the phone
-	revealedGuilds.clear();
 }
+
+// --- "person": the contacts page's own rows, and a tap is the conversation ---
+function renderPersonPage() {
+	if (!guildGate.classList.contains("show") || personFind.closest("form").hidden) return;
+	personList.innerHTML = peopleHtml(personFind.value, { max: 50 });
+}
+const renderPeopleSoon = () => renderContactsSoon(renderPersonPage);
+
+function openPersonPage() {
+	personFind.value = "";
+	personState.hidden = true;
+	renderPersonPage();
+	loadContacts().finally(() => {
+		renderPersonPage();
+		lookUpNames(renderPersonPage);
+	});
+}
+
+personFind.addEventListener("input", () => {
+	const got = takeLink(personFind.value);
+	if (got && !got.bad) personFind.value = "";
+	personState.hidden = !got;
+	personState.textContent = got?.text || "";
+	personState.dataset.bad = got?.bad ? "1" : "0";
+	renderPersonPage();
+	const key = pkHexFromKey(personFind.value.trim());
+	if (key && profilesActive()) fetchProfile(key).then(renderPeopleSoon, () => {});
+});
+// enter opens the only one left
+personFind.closest("form").addEventListener("submit", (e) => {
+	e.preventDefault();
+	const rows = personList.querySelectorAll("[data-contact]");
+	if (rows.length === 1) openDmConversation(rows[0].dataset.contact);
+});
+personList.addEventListener("click", (e) => {
+	const row = e.target.closest("[data-contact]");
+	if (row) openDmConversation(row.dataset.contact);
+});
+
+// who was heard from in the last few minutes, and where: pubkey -> { geo, ts }
+function seenNow() {
+	const cutoff = (Date.now() - PRESENCE_FRESH_MS) / 1000;
+	const out = new Map();
+	const put = (pk, geo, ts) => ts >= cutoff && !(out.get(pk)?.ts >= ts) && out.set(pk, { geo, ts });
+	for (const e of entries) if (!e.system && !e.guild && !e.coded && e.geo) put(e.pubkey, e.geo, e.ts);
+	for (const [geo, chan] of presence) for (const [pk, p] of chan) put(pk, geo, p.createdAt);
+	return out;
+}
+
+wireContacts({
+	ago: formatAgo,
+	avatar: avatarHtml,
+	cards: profilesActive,
+	follows: () => FOLLOW.followsFrom(contactTags),
+	handle: handleHtml,
+	isBlocked,
+	keyOf: (raw) => pkHexFromKey(String(raw || "").trim()) || "",
+	loadFollows: () => loadContacts().then(() => contactsLoaded, () => contactsLoaded),
+	lookUp: (pk) => (profilesActive() ? fetchProfile(pk) : Promise.resolve()),
+	nameOf: (pk) => profileCache.get(pk)?.name || chatNameFor(pk) || "",
+	openCard: (pk) => (navReset(), openProfileCard(pk)),
+	openDm: openDmConversation,
+	seenNow,
+});
 
 function ensureNotesClient() {
 	if (!notesClient) {
@@ -13902,6 +13991,13 @@ function openDmConversation(pubkey) {
 	paintDmHistory();
 	closeActionPopup();
 	dmListGate.classList.remove("show");
+	// out of the pages that lead here. From the menu, the way back is the menu.
+	closeContacts();
+	closeGuildGate();
+	if (nameGate.classList.contains("show")) {
+		closeNameGate();
+		menuReturn = "messages";
+	}
 	// ...and the users list: "direct message" on a card opened from it would otherwise
 	// open the thread UNDERNEATH it (the users gate stacks above the dm gate), so the
 	// tap looked like it did nothing
@@ -14028,7 +14124,7 @@ function renderDmList() {
 	const requests = convos.filter(isRequest);
 
 	// groups sit among the people, by when somebody last spoke
-	const rows = [...known.map((c) => ({ ts: lastTs(c), html: dmRowHtml(c) })), ...groupInboxRows(formatAgo)].sort((a, b) => b.ts - a.ts);
+	const rows = [...known.map((c) => ({ ts: lastTs(c), html: dmRowHtml(c) })), ...groupInboxRows(formatAgo), ...guildInboxRows()].sort((a, b) => b.ts - a.ts);
 	let html = groupInvitesHtml() + rows.map((r) => r.html).join("");
 	if (requests.length) {
 		// One row for all of them, however many there are. Eleven strangers become a
@@ -14161,6 +14257,7 @@ function dmRowHtml(conv, opts) {
 		: `<button type="button" class="dmRowDelete" data-dm-del="${escapeHtml(conv.pubkey)}">${escapeHtml(t("dm.delete"))}</button>`;
 	return (
 		`<div class="dmRow" data-user="${escapeHtml(conv.pubkey)}">` +
+		(avatarHtml(conv.pubkey) || icon("person")) +
 		`<span class="dmRowMain">` +
 		`<span class="dmRowName">${handleHtml(conv.name, conv.pubkey)}</span>` +
 		`<span class="dmRowPreview">${escapeHtml(preview)}</span>` +
@@ -15343,6 +15440,10 @@ dmList.addEventListener("click", (e) => {
 		return;
 	}
 	if (groupRowTap(e)) return;
+	const info = e.target.closest("[data-guild-info]");
+	if (info) return openGuildInfo(info.dataset.guildInfo);
+	const guild = joinedGuilds.find((g) => g.freq === e.target.closest("[data-guild]")?.dataset.guild);
+	if (guild) return focusGuild(guild);
 	if (e.target.closest("[data-dm-clear]")) {
 		clearRequests();
 		return;
@@ -15453,9 +15554,9 @@ statusEl.addEventListener("click", (e) => {
 		openAssistPopup();
 		return;
 	}
-	// Leaving a guild lands you back at the guild gate, not in the global feed.
+	// Leaving a guild lands you back at your messages, not in the global feed.
 	//
-	// A guild is a room you reached THROUGH that gate, so the way out of it is the
+	// A guild is a room you reached THROUGH that list, so the way out of it is the
 	// way you came in - and it is the only door you can reach the others from.
 	// Dropping into the global feed instead put you somewhere you never asked to be
 	// and made re-entering a second guild a trip back out through the name gate.
@@ -15465,7 +15566,7 @@ statusEl.addEventListener("click", (e) => {
 	if (focusedGuild) {
 		if (focusedGuild.group && e.target.closest(".tapUsers")) return openGroupGate(focusedGuild.group);
 		leaveGuild();
-		openGuildGate();
+		openDmList();
 		return;
 	}
 	if (!focusedGeo) {
@@ -16004,6 +16105,7 @@ async function askMenuStreams() {
 }
 
 wireMainMenu({
+	about: contactsAbout,
 	askStreams: askMenuStreams,
 	handle: () => `\u2066@${clipText(name || "anon", 20)}#${ownSuffix}\u2069`, // isolated: the @ stays in front in arabic
 	hasProfile: profilesActive,
@@ -16015,7 +16117,7 @@ wireMainMenu({
 const MENU_ACTIONS = {
 	settings: { open: openSettings },
 	messages: { open: openDmList, leave: true },
-	guilds: { open: openGuildGate },
+	contacts: { open: openContacts },
 	// openMap closes this panel itself, and has since long before the menu existed.
 	// Marked anyway so the table describes what happens rather than only what it causes -
 	// the second close is a no-op, and a row whose behaviour is only discoverable by
@@ -16113,12 +16215,12 @@ if (!MAP_ONLY) {
 		monitor: { gate: monitor.el, open: monitor.open, close: monitor.close },
 		// everything that is a page. What is left (the message popup, confirmations, the
 		// reaction picker) asks one question and still opens over the whole window.
-		panes: [nameGate, settingsGate, guildGate, groupGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
+		panes: [nameGate, settingsGate, guildGate, guildInfoGate, groupGate, contactsGate, usersGate, notesGate, geotagGate, profileGate, cacheGate, historyGate, walletGate, liveGate, galleryGate, gamesGate, dmListGate, addedGate, pingListGate, dmGate],
 		tasks: [
 			mapTask,
 			feedTask,
 			deskTask("messages", [dmListGate, dmGate], () => (closeDm(), closeDmList()), { badge: totalUnread, low: true }),
-			deskTask("guilds", [guildGate, groupGate], () => (closeGroupGate(), closeGuildGate())),
+			deskTask("contacts", [contactsGate], closeContacts),
 			deskTask("live", [liveGate], closeLive, { low: true }),
 			deskTask("wallet", [walletGate], closeWallet),
 			deskTask("settings", [settingsGate], closeSettings),
@@ -16126,6 +16228,9 @@ if (!MAP_ONLY) {
 		],
 		clear: () => {
 			addedGate.classList.remove("show");
+			closeGroupGate();
+			closeGuildGate();
+			closeGuildInfo();
 			closeGallery();
 			closeGames();
 			if (profileGate.classList.contains("show")) closeProfileCard();
@@ -16223,32 +16328,16 @@ guildForm.addEventListener("submit", (e) => {
 guildAdd.addEventListener("click", () => {
 	joinGuild(guildNameInput.value, guildPassInput.value, { enter: false });
 });
-guildListEl.addEventListener("click", (e) => {
-	if (groupRowTap(e)) return;
-	const forget = e.target.closest("[data-guild-forget]");
-	if (forget) {
-		confirmForgetGuild(forget.dataset.guildForget);
-		return;
-	}
-	// checked before the row, like copy, or it would tune you in as well
-	const inv = e.target.closest("[data-guild-invite]");
-	if (inv) {
-		const g = joinedGuilds.find((x) => x.freq === inv.dataset.guildInvite);
-		if (g) copyGuildInvite(g);
-		return;
-	}
-	// checked before the row, or tapping copy would tune you into the guild as well
-	const copy = e.target.closest("[data-guild-show]");
-	if (copy) {
-		const g = joinedGuilds.find((x) => x.freq === copy.dataset.guildShow);
-		if (g && g.pass) copyGuildPass(g);
-		return;
-	}
-	const row = e.target.closest("[data-guild]");
-	if (!row) return;
-	const g = joinedGuilds.find((x) => x.freq === row.dataset.guild);
-	if (g) focusGuild(g);
+guildInfoEl.addEventListener("click", (e) => {
+	const g = joinedGuilds.find((x) => x.freq === guildInfoFreq);
+	if (!g) return;
+	if (e.target.closest("[data-guild-forget]")) confirmForgetGuild(g.freq);
+	else if (e.target.closest("[data-guild-invite]")) copyGuildInvite(g);
+	else if (e.target.closest("[data-guild-show]")) copyGuildPass(g);
+	else if (e.target.closest("[data-guild-enter]")) focusGuild(g);
 });
+document.getElementById("guildInfoClose").addEventListener("click", closeGuildInfo);
+document.getElementById("dmListNew").addEventListener("click", () => openGuildGate());
 // [EXIT] ends the journey; [BACK] is the one that walks it. The exception is a
 // cache's logs, which are a page OF the listing rather than a place of their own:
 // you opened them from the card, the card is what you were reading, and leaving
@@ -16576,6 +16665,9 @@ profileDm.addEventListener("click", () => {
 });
 profileAdd.addEventListener("click", () => {
 	if (openProfilePubkey) toggleAdded(openProfilePubkey, true);
+});
+profileUnbc.addEventListener("click", () => {
+	if (openProfilePubkey) dropBitchat(openProfilePubkey.toLowerCase());
 });
 profileRemove.addEventListener("click", () => {
 	if (openProfilePubkey) toggleAdded(openProfilePubkey, false);

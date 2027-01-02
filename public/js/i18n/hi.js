@@ -21,15 +21,27 @@ export default {
 		guilds: "गिल्ड",
 	},
 
+	contacts: {
+		find_ph: "नाम, npub या bitchat लिंक",
+		now: "अभी मौजूद",
+		rest: "बाकी सब",
+		seen: "#{geo}, {ago}",
+		no_match: "इस नाम का कोई नहीं",
+		empty: "अभी कोई नहीं. किसी को उनकी प्रोफ़ाइल से फ़ॉलो करें, या ऊपर npub या bitchat लिंक पेस्ट करें.",
+		more: "{count} और. खोजकर ढूँढें",
+		share: "[मेरा लिंक]",
+		share_hint: "आपका bitchat लिंक. जो इसे खोलेगा वह आपको संदेश भेज सकता है और समूहों में जोड़ सकता है.",
+		unreachable: "रिले तक नहीं पहुँच सके, कुछ लोग छूट सकते हैं",
+		drop: "bitchat संपर्क हटाएँ",
+	},
+
 	menu: {
 		title: "मेन्यू",
 		rename: "अपना नाम बदलें",
 		settings: "सेटिंग्स",
 		settings_hint: "थीम, फ़िल्टर, कुंजियाँ",
 		messages: "संदेश",
-		messages_hint: "एन्क्रिप्टेड निजी संदेश",
-		guilds: "गिल्ड",
-		guilds_hint: "पासवर्ड वाले निजी कमरे",
+		messages_hint: "लोग, समूह और गिल्ड",
 		map: "नक्शा",
 		map_hint: "जगह के हिसाब से चैनल",
 		feed: "फ़ीड",
@@ -50,6 +62,9 @@ export default {
 		balance_hidden: "बैलेंस छिपा है",
 		balance_show: "बैलेंस दिखाएँ",
 		balance_hide: "बैलेंस छिपाएँ",
+		contacts: "संपर्क",
+		contacts_hint: "जिन्हें फ़ॉलो किया या जोड़ा",
+		about_now: "अभी {count} मौजूद",
 	},
 
 	settings: {
@@ -451,6 +466,12 @@ export default {
 		status_sent: "भेजा गया",
 		status_delivered: "पहुँचा",
 		status_read: "पढ़ा गया",
+		new: "[नया]",
+		new_title: "नई चैट",
+		new_person: "व्यक्ति",
+		new_group: "समूह",
+		new_guild: "गिल्ड",
+		info: "जानकारी",
 	},
 
 	// किसी ऐसे चैनल में आपका ज़िक्र जिसे आप अभी नहीं पढ़ रहे
@@ -472,12 +493,10 @@ export default {
 	},
 
 	groups: {
-		kind_people: "लोगों को बुलाएँ",
-		kind_pass: "पासवर्ड वाला कमरा",
+
 		intro: "केवल वही लोग पढ़ सकते हैं जिन्हें आप या समूह के एडमिन जोड़ें। bitchat के साथ काम करता है।",
 		name_ph: "समूह का नाम",
 		create: "बनाएँ",
-		contacts: "bitchat संपर्क",
 		members: "{count} लोग",
 		admin: "एडमिन",
 		you: "आप",
@@ -518,8 +537,6 @@ export default {
 		pass_ph: "पासवर्ड (वैकल्पिक)",
 		enter: "प्रवेश",
 		close: "बंद करें",
-		none: "अभी कोई गिल्ड नहीं",
-		forget: "भूल जाएँ",
 		forget_confirm: "इस गिल्ड को भूल जाएँ?",
 		forget_confirm_note: "दोबारा जुड़ने के लिए आपको पासवर्ड चाहिए होगा",
 		forget_confirm_ok: "गिल्ड भूलें",
@@ -527,7 +544,6 @@ export default {
 		pass_copied: "कॉपी हो गया",
 		pass_copy_failed: "कॉपी विफल",
 		pass_copy_hint: "पासवर्ड कॉपी करें",
-		invite: "आमंत्रण",
 		invite_copied: "लिंक कॉपी हुआ",
 		invite_hint: "आमंत्रण लिंक कॉपी करें (पासवर्ड इसमें नहीं है)",
 		pass_none: "(कोई पासवर्ड नहीं)",
@@ -546,6 +562,13 @@ export default {
 		delete_failed: "वह संदेश वापस नहीं लिया जा सका",
 		delete_confirm: "यह संदेश वापस लें?",
 		delete_confirm_ok: "संदेश वापस लें",
+		pass_label: "पासवर्ड",
+		freq_label: "फ़्रीक्वेंसी",
+		invite_link: "आमंत्रण लिंक कॉपी करें",
+		invite_note: "लिंक में सिर्फ़ नाम है, पासवर्ड नहीं. उसे अलग से भेजें.",
+		row: "पासवर्ड गिल्ड",
+		row_open: "खुला गिल्ड, बिना पासवर्ड",
+		added: "{name} जोड़ा गया. यह आपके संदेशों में है",
 	},
 
 	origin: {

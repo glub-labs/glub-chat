@@ -28,15 +28,27 @@ export default {
 		guilds: "النقابات",
 	},
 
+	contacts: {
+		find_ph: "اسم أو npub أو رابط bitchat",
+		now: "متواجدون الآن",
+		rest: "البقية",
+		seen: "#{geo}، {ago}",
+		no_match: "لا أحد بهذا الاسم",
+		empty: "لا أحد هنا بعد. تابع شخصًا من ملفه، أو الصق npub أو رابط bitchat أعلاه.",
+		more: "{count} آخرون. ابحث للعثور عليهم",
+		share: "[رابطي]",
+		share_hint: "رابط bitchat الخاص بك. من يفتحه يمكنه مراسلتك وإضافتك إلى المجموعات.",
+		unreachable: "تعذّر الوصول إلى المرحّلات، قد ينقص بعض الأشخاص",
+		drop: "إزالة جهة اتصال bitchat",
+	},
+
 	menu: {
 		title: "القائمة",
 		rename: "غيّر اسمك",
 		settings: "الإعدادات",
 		settings_hint: "السمة، الفلاتر، المفاتيح",
 		messages: "الرسائل",
-		messages_hint: "رسائل خاصة مشفّرة",
-		guilds: "النقابات",
-		guilds_hint: "غرف خاصة بكلمة مرور",
+		messages_hint: "أشخاص ومجموعات ونقابات",
 		map: "الخريطة",
 		map_hint: "القنوات حسب مكانها",
 		feed: "الخلاصة",
@@ -57,6 +69,9 @@ export default {
 		balance_hidden: "الرصيد مخفي",
 		balance_show: "إظهار الرصيد",
 		balance_hide: "إخفاء الرصيد",
+		contacts: "جهات الاتصال",
+		contacts_hint: "من تتابعهم أو أضفتهم",
+		about_now: "متواجدون الآن: {count}",
 	},
 
 	settings: {
@@ -466,6 +481,12 @@ export default {
 		status_sent: "أُرسلت",
 		status_delivered: "وصلت",
 		status_read: "قُرئت",
+		new: "[جديد]",
+		new_title: "محادثة جديدة",
+		new_person: "شخص",
+		new_group: "مجموعة",
+		new_guild: "نقابة",
+		info: "معلومات",
 	},
 
 	// أن يذكرك أحد في قناة لا تقرأها حاليًا
@@ -494,12 +515,10 @@ export default {
 	},
 
 	groups: {
-		kind_people: "دعوة أشخاص",
-		kind_pass: "غرفة بكلمة سر",
+
 		intro: "لا يقرؤها إلا من تضيفه أنت أو مشرف المجموعة. تعمل مع bitchat.",
 		name_ph: "اسم المجموعة",
 		create: "إنشاء",
-		contacts: "جهات اتصال bitchat",
 		members: "الأعضاء: {count}",
 		admin: "مشرف",
 		you: "أنت",
@@ -540,8 +559,6 @@ export default {
 		pass_ph: "كلمة السر (اختيارية)",
 		enter: "دخول",
 		close: "إغلاق",
-		none: "لا نقابات بعد",
-		forget: "نسيان",
 		forget_confirm: "نسيان هذه النقابة؟",
 		forget_confirm_note: "ستحتاج كلمة المرور للانضمام مرة أخرى",
 		forget_confirm_ok: "نسيان النقابة",
@@ -549,7 +566,6 @@ export default {
 		pass_copied: "تم النسخ",
 		pass_copy_failed: "فشل النسخ",
 		pass_copy_hint: "انسخ كلمة المرور",
-		invite: "دعوة",
 		invite_copied: "تم نسخ الرابط",
 		invite_hint: "انسخ رابط دعوة (كلمة المرور ليست فيه)",
 		pass_none: "(بلا كلمة مرور)",
@@ -568,6 +584,13 @@ export default {
 		delete_failed: "تعذّر سحب تلك الرسالة",
 		delete_confirm: "سحب هذه الرسالة؟",
 		delete_confirm_ok: "سحب الرسالة",
+		pass_label: "كلمة المرور",
+		freq_label: "التردد",
+		invite_link: "نسخ رابط الدعوة",
+		invite_note: "الرابط يحوي الاسم فقط دون كلمة المرور. أرسلها على حدة.",
+		row: "نقابة بكلمة مرور",
+		row_open: "نقابة مفتوحة بلا كلمة مرور",
+		added: "أُضيفت {name}. تجدها في رسائلك",
 	},
 
 	origin: {

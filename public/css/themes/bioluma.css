@@ -949,18 +949,18 @@ html[data-theme="bioluma"] #settingsList > :is(.idSection, .profileEditSection) 
 	padding-top: 13px;
 	padding-bottom: 14px;
 }
-html[data-theme="bioluma"] :is(#settingsList, #guildGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn)) {
+html[data-theme="bioluma"] :is(#settingsList, #guildGate, #contactsGate, #groupGate, #guildInfoGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn)) {
 	--frame: transparent;
 	--fill: var(--lg-well);
 	clip-path: none;
 	border-radius: 10px;
 	overflow: hidden;
 }
-html[data-theme="bioluma"] :is(#settingsList, #guildGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn))::before {
+html[data-theme="bioluma"] :is(#settingsList, #guildGate, #contactsGate, #groupGate, #guildInfoGate, #walletGate, #liveGate) :is(.settingTextWrap, .idFieldWrap, .profileEditFieldWrap, .fmtPreview, .idBtn:not(#revealNsecBtn))::before {
 	inset: 0;
 	clip-path: none;
 }
-html[data-theme="bioluma"] :is(#settingsList, #guildGate, #walletGate, #liveGate) .idBtn {
+html[data-theme="bioluma"] :is(#settingsList, #guildGate, #contactsGate, #groupGate, #guildInfoGate, #walletGate, #liveGate) .idBtn {
 	font-family: var(--lg-type);
 	font-weight: 600;
 	text-shadow: none;
@@ -1037,7 +1037,7 @@ html[data-theme="bioluma"] #settingsTitle {
    edge with a little of the room still showing above it, a grab handle at the top,
    and the way out is to drag it back down (js/themes/bioluma.js; the exit glyph
    in the header still works). They rise on the same spring the menus use. */
-html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) {
+html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate, #contactsGate, #groupGate, #guildInfoGate) {
 	--lg-sheet-top: calc(26px + env(safe-area-inset-top));
 	align-items: stretch;
 	padding: var(--lg-sheet-top) 0 0;
@@ -1046,7 +1046,7 @@ html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #
 	-webkit-backdrop-filter: blur(4px);
 	transition: background-color 0.2s ease;
 }
-html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) > :is(.notesPanel, .usersPanel, .dmPanel) {
+html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate, #contactsGate, #groupGate, #guildInfoGate) > :is(.notesPanel, .usersPanel, .dmPanel) {
 	position: relative;
 	box-sizing: border-box;
 	height: 100%;
@@ -1094,11 +1094,11 @@ html[data-theme="bioluma"] .lgSheetDragging > .lgGrip::before {
 	background: var(--accent);
 }
 /* the header is the grip: nothing scrolls under a drag that starts there */
-html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate) .usersHeader {
+html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate, #contactsGate, #groupGate, #guildInfoGate) .usersHeader {
 	touch-action: none;
 }
 /* the exit as the same squircle close the settings sheet has */
-html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose) {
+html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose, #contactsClose, #groupClose, #guildInfoClose) {
 	font-size: 0;
 	display: inline-flex;
 	align-items: center;
@@ -1110,19 +1110,19 @@ html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClos
 	background: var(--lg-well);
 	transition: transform 0.45s var(--lg-spring);
 }
-html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose)::before {
+html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose, #contactsClose, #groupClose, #guildInfoClose)::before {
 	content: "\2715";
 	font-size: 13px;
 	font-weight: 700;
 	color: var(--fg);
 	line-height: 1;
 }
-html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose):active {
+html[data-theme="bioluma"] :is(#notesClose, #dmListClose, #dmClose, #galleryClose, #walletClose, #guildClose, #liveClose, #usersClose, #contactsClose, #groupClose, #guildInfoClose):active {
 	transform: var(--lg-squish);
 	transition-duration: 0.08s;
 }
 @media (prefers-reduced-motion: no-preference) {
-	html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate).show > :is(.notesPanel, .usersPanel, .dmPanel) {
+	html[data-theme="bioluma"] :is(#notesGate, #dmListGate, #dmGate, #galleryGate, #walletGate, #guildGate, #liveGate, #usersGate, #contactsGate, #groupGate, #guildInfoGate).show > :is(.notesPanel, .usersPanel, .dmPanel) {
 		animation: lg-sheet-in 0.5s cubic-bezier(0.22, 1.2, 0.36, 1) both;
 	}
 }

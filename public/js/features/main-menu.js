@@ -8,9 +8,9 @@ import { formatAmount } from "../cashu/token.js";
 import { t } from "../i18n/index.js";
 
 // The app's own functions this calls. app.js hands them over before anything here runs.
-let askStreams, handle, hasProfile, streamsLive, talking, unread;
+let about, askStreams, handle, hasProfile, streamsLive, talking, unread;
 export function wireMainMenu(app) {
-	({ askStreams, handle, hasProfile, streamsLive, talking, unread } = app);
+	({ about, askStreams, handle, hasProfile, streamsLive, talking, unread } = app);
 }
 
 const gate = document.getElementById("nameGate");
@@ -53,6 +53,8 @@ export function syncMenu() {
 	if (!gate.classList.contains("show")) return;
 	const mail = unread();
 	say("messages", mail ? t("menu.unread", { count: mail }) : "", mail > 0);
+	const near = about();
+	say("contacts", near ? t("menu.about_now", { count: near }) : "");
 	const people = talking();
 	say("map", people ? t("menu.talking", { count: people }) : "");
 	const live = streamsLive();

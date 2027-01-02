@@ -13,6 +13,20 @@ export default {
 	// Every row has a hint, and the hints are the point rather than decoration: "feed"
 	// and "live" mean nothing to somebody who has not already found the commands behind
 	// them, and a menu of six bare verbs is a quiz.
+	contacts: {
+		find_ph: "name, npub or bitchat link",
+		now: "around now",
+		rest: "everybody else",
+		seen: "#{geo}, {ago}",
+		no_match: "nobody by that name",
+		empty: "nobody here yet. follow somebody from their profile, or paste their npub or bitchat link above.",
+		more: "{count} more. search to find them",
+		share: "[MY LINK]",
+		share_hint: "your bitchat link. whoever opens it can message you and add you to groups.",
+		unreachable: "couldn't reach the relays, so some people may be missing",
+		drop: "remove bitchat contact",
+	},
+
 	menu: {
 		title: "menu",
 		// the accessible label on the topbar's inline name editor. It lived under
@@ -22,9 +36,7 @@ export default {
 		settings: "settings",
 		settings_hint: "theme, filters, keys",
 		messages: "messages",
-		messages_hint: "encrypted direct messages",
-		guilds: "guilds",
-		guilds_hint: "private rooms behind a password",
+		messages_hint: "people, groups and guilds",
 		map: "map",
 		map_hint: "channels by where they are",
 		feed: "feed",
@@ -45,6 +57,9 @@ export default {
 		balance_hidden: "balance hidden",
 		balance_show: "show balance",
 		balance_hide: "hide balance",
+		contacts: "contacts",
+		contacts_hint: "people you follow or added",
+		about_now: "{count} around now",
 	},
 
 	settings: {
@@ -447,6 +462,12 @@ export default {
 		status_sent: "sent",
 		status_delivered: "delivered",
 		status_read: "read",
+		new: "[NEW]",
+		new_title: "new chat",
+		new_person: "person",
+		new_group: "group",
+		new_guild: "guild",
+		info: "info",
 	},
 
 	// being @-mentioned in a channel you aren't currently reading
@@ -665,13 +686,11 @@ export default {
 	},
 
 	groups: {
-		kind_people: "invite people",
-		kind_pass: "password room",
+
 		intro: "only people you or the group's admin add can read it. works with bitchat.",
 		name_ph: "group name",
 		create: "create",
-		contacts: "bitchat contacts",
-		members: "{count} people",
+		members: { one: "1 person", other: "{count} people" },
 		admin: "admin",
 		you: "you",
 		remove: "remove",
@@ -715,9 +734,7 @@ export default {
 		enter: "enter",
 		// the other half of the row: same work, minus tuning in
 		add: "add",
-		added: "added {name} — it is in your guild list",
-		none: "no guilds yet",
-		forget: "forget",
+		added: "added {name}. it's in your messages",
 		forget_confirm: "forget this guild?",
 		forget_confirm_note: "you will need the password to rejoin",
 		forget_confirm_ok: "forget guild",
@@ -725,7 +742,6 @@ export default {
 		pass_copied: "copied",
 		pass_copy_failed: "copy failed",
 		pass_copy_hint: "copy the password",
-		invite: "invite",
 		invite_copied: "link copied",
 		invite_hint: "copy an invite link (the password is not in it)",
 		pass_none: "(no password)",
@@ -744,6 +760,12 @@ export default {
 		delete_failed: "couldn't withdraw that message",
 		delete_confirm: "withdraw this message?",
 		delete_confirm_ok: "withdraw message",
+		pass_label: "password",
+		freq_label: "frequency",
+		invite_link: "copy invite link",
+		invite_note: "the link has the name in it, not the password. send that separately.",
+		row: "password guild",
+		row_open: "open guild, no password",
 	},
 
 	origin: {

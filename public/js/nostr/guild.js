@@ -176,6 +176,7 @@ export async function deriveGuild(rawName, password) {
 export function serializeGuild(g) {
 	const out = { name: g.name, freq: g.freq, key: bytesToHex(g.key) };
 	if (typeof g.pass === "string") out.pass = g.pass;
+	if (g.at) out.at = g.at; // when it was last opened, seconds: where it sits in your messages
 	return out;
 }
 
@@ -185,8 +186,10 @@ export function deserializeGuild(o) {
 	const key = hexToBytes(o.key);
 	if (!name || !key || key.length !== 32) return null;
 	if (typeof o.freq !== "string" || !/^[0-9a-f]{32}$/.test(o.freq)) return null;
-	if (typeof o.pass === "string") return { name, freq: o.freq, key, pass: o.pass };
-	return { name, freq: o.freq, key };
+	const g = { name, freq: o.freq, key };
+	if (typeof o.pass === "string") g.pass = o.pass;
+	if (Number.isFinite(o.at)) g.at = o.at;
+	return g;
 }
 
 // { n, m, r, f, l } -> base64(nonce || ciphertext). Everything the reader needs,

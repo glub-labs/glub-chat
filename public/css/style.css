@@ -241,7 +241,6 @@ html {
 	--label-no-users: "no one here yet";
 	--label-dm-empty: "no messages yet";
 	--label-no-convos: "no conversations yet";
-	--label-no-guilds: "no guilds yet";
 	--label-no-pings: "no pings yet";
 }
 
@@ -10712,30 +10711,7 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 }
 
 
-/* The list takes the panel's own scroll now, like .usersList - it is not squeezed into a
-   card that has a control hanging off its bottom edge any more, so it has no reason to
-   cap itself at 30vh and scroll separately from everything else. */
-.guildList {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-/* ITS OWN EMPTY LABEL, because the list wears .usersList now and would otherwise inherit
-   that one's - a guild panel announcing "no one here yet" reads as a bug about the wrong
-   subject. renderGuildList writes its own line the moment it runs, so in practice this
-   only covers the frame before the first render; it is here so that frame cannot say
-   something false. */
-#guildList:empty::before {
-	content: var(--label-no-guilds);
-	color: var(--muted);
-	font-size: calc(13px * var(--font-scale, 1));
-	text-align: center;
-	padding: 8px 0;
-}
-
-/* joined guilds are re-enterable without retyping the password: the derived key
-   is already stored, so a row is a one-tap door back in. */
+/* an invitation to a group, in the messages list */
 .guildRow {
 	display: flex;
 	align-items: baseline;
@@ -10795,7 +10771,131 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	margin: 0;
 }
 
-/* one group, or your contacts */
+/* --- contacts, and the same rows under a new chat --- */
+.personForm {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+.personForm[hidden],
+.contactsMine[hidden] {
+	display: none;
+}
+.contactsMine {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+/* three keys and two signatures: a dense code, so it gets the room to be scanned */
+#contactsQr {
+	width: min(300px, 82vw);
+}
+.contactsList {
+	gap: 0;
+	margin: 0 -8px;
+	padding: 0 8px;
+}
+.contactsList .usersBarrier {
+	flex: none;
+	margin: 8px 0 4px;
+}
+.contactRow {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	margin: 0 -8px;
+	padding: 0 4px 0 8px;
+	border-radius: 4px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.contactRow:hover {
+	background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.contactName {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.contactName .sfx {
+	opacity: 0.6;
+}
+.contactTag {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-align: end;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--muted);
+	font-size: 0.8em;
+}
+.contactDm {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+#personList .contactRow {
+	padding-inline-end: 8px;
+}
+#personList .contactDm {
+	display: none; /* the whole row is the conversation there */
+}
+.contactsNone {
+	padding: 10px 0;
+	color: var(--muted);
+	font-size: calc(13px * var(--font-scale, 1));
+}
+.rowIcon {
+	flex: none;
+	align-self: center;
+	width: 18px;
+	height: 18px;
+}
+.dmRow > .avatar {
+	width: 20px;
+	height: 20px;
+}
+.dmRow > .rowIcon {
+	width: 20px;
+	height: 20px;
+	opacity: 0.75;
+}
+
+/* one guild's page */
+.guildInfo {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.guildInfo .guildIntro {
+	margin: 0;
+}
+.guildInfoKey {
+	flex: none;
+	width: 11ch;
+	color: var(--muted);
+}
+.guildInfoVal {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* one group */
 .groupBody,
 .groupPeople {
 	display: flex;
@@ -10868,20 +10968,6 @@ html.mapOnly.mapTransparent .mapPanel > .mapHint {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-/* a revealed password reads as the value it is rather than as a dim label: full
-   strength, in the foreground colour, and tappable to copy. */
-.guildPassShown {
-	flex: 0 1 auto;
-	color: var(--fg);
-	opacity: 1;
-	cursor: pointer;
-}
-
-.guildPassShown:hover {
-	text-decoration: underline;
-	text-underline-offset: 2px;
 }
 
 /* show/hide. Deliberately NOT the red the forget button carries - revealing a
@@ -13201,6 +13287,7 @@ b {
 }
 
 .dmRowMain {
+	flex: 1 1 auto;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
@@ -13239,7 +13326,8 @@ b {
    Accent rather than red: it is the constructive half of this list, opposite the
    clear underneath the bar. Small, because it repeats on every request row and a
    column of loud buttons is the thing the requests bar exists to prevent. */
-.dmRowAccept {
+.dmRowAccept,
+.dmRowInfo {
 	border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 	border-radius: 2px;
 	padding: 2px 6px;
@@ -13253,7 +13341,8 @@ b {
 	-webkit-tap-highlight-color: transparent;
 }
 
-.dmRowAccept:hover {
+.dmRowAccept:hover,
+.dmRowInfo:hover {
 	border-color: var(--accent);
 	background-color: color-mix(in srgb, var(--accent) 10%, transparent);
 }
@@ -13878,22 +13967,6 @@ b {
 .gateFootClose:hover,
 .gateFootClose:focus-visible {
 	opacity: 0.75;
-}
-
-/* --- the guild gate's list ------------------------------------------------ */
-/* Rows stay square. Two is the ceiling for cuts, and it is a ceiling per
-   ELEMENT, not per screen - a list of eight rows each carrying the motif is the
-   texture the rule exists to prevent. They get the hairline rule instead, which
-   is what separates rows everywhere else in the app. */
-
-#guildGate .guildList {
-	border-top: 1px solid var(--edge);
-	padding-top: 8px;
-}
-
-#guildGate .guildList:empty {
-	border-top: 0;
-	padding-top: 0;
 }
 
 /* --- the narrow end -------------------------------------------------------

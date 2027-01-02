@@ -23,15 +23,27 @@ export default {
 		guilds: "公会",
 	},
 
+	contacts: {
+		find_ph: "名字、npub 或 bitchat 链接",
+		now: "正在活动",
+		rest: "其他人",
+		seen: "#{geo}，{ago}",
+		no_match: "没有叫这个名字的人",
+		empty: "还没有人。从个人资料里关注某人，或在上方粘贴 npub 或 bitchat 链接。",
+		more: "还有 {count} 人，搜索即可找到",
+		share: "[我的链接]",
+		share_hint: "你的 bitchat 链接。打开它的人可以给你发消息，并把你加入群组。",
+		unreachable: "无法连接中继，可能缺少部分联系人",
+		drop: "移除 bitchat 联系人",
+	},
+
 	menu: {
 		title: "菜单",
 		rename: "修改名字",
 		settings: "设置",
 		settings_hint: "主题、过滤、密钥",
 		messages: "私信",
-		messages_hint: "加密的私人消息",
-		guilds: "公会",
-		guilds_hint: "需要密码的私密房间",
+		messages_hint: "联系人、群组和公会",
 		map: "地图",
 		map_hint: "按位置浏览频道",
 		feed: "动态",
@@ -52,6 +64,9 @@ export default {
 		balance_hidden: "余额已隐藏",
 		balance_show: "显示余额",
 		balance_hide: "隐藏余额",
+		contacts: "联系人",
+		contacts_hint: "你关注或添加的人",
+		about_now: "{count} 人正在活动",
 	},
 
 	settings: {
@@ -452,6 +467,12 @@ export default {
 		status_sent: "已发送",
 		status_delivered: "已送达",
 		status_read: "已读",
+		new: "[新建]",
+		new_title: "新聊天",
+		new_person: "个人",
+		new_group: "群组",
+		new_guild: "公会",
+		info: "信息",
 	},
 
 	// 你当前未在阅读的频道里有人 @ 了你
@@ -473,12 +494,10 @@ export default {
 	},
 
 	groups: {
-		kind_people: "邀请成员",
-		kind_pass: "密码房间",
+
 		intro: "只有你或群管理员添加的人才能阅读。可与 bitchat 互通。",
 		name_ph: "群名称",
 		create: "创建",
-		contacts: "bitchat 联系人",
 		members: "{count} 人",
 		admin: "管理员",
 		you: "你",
@@ -519,8 +538,6 @@ export default {
 		pass_ph: "密码（可选）",
 		enter: "进入",
 		close: "关闭",
-		none: "还没有公会",
-		forget: "忘记",
 		forget_confirm: "忘记这个公会？",
 		forget_confirm_note: "重新加入需要密码",
 		forget_confirm_ok: "忘记公会",
@@ -528,7 +545,6 @@ export default {
 		pass_copied: "已复制",
 		pass_copy_failed: "复制失败",
 		pass_copy_hint: "复制密码",
-		invite: "邀请",
 		invite_copied: "链接已复制",
 		invite_hint: "复制邀请链接（不含密码）",
 		pass_none: "(无密码)",
@@ -547,6 +563,13 @@ export default {
 		delete_failed: "无法撤回该消息",
 		delete_confirm: "撤回这条消息？",
 		delete_confirm_ok: "撤回消息",
+		pass_label: "密码",
+		freq_label: "频率",
+		invite_link: "复制邀请链接",
+		invite_note: "链接里只有名称，没有密码。请另外发送密码。",
+		row: "密码公会",
+		row_open: "开放公会，无密码",
+		added: "已添加 {name}，在你的私信里",
 	},
 
 	origin: {
