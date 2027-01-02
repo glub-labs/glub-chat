@@ -8846,6 +8846,8 @@ function renderGuildInfo() {
 	const flash = (what) => (guildCopyFlash && guildCopyFlash.freq === g.freq && guildCopyFlash.what === what ? guildCopyFlash : null);
 	const passFlash = flash("pass");
 	const linkFlash = flash("invite");
+	// opened from inside it, there is nothing to enter
+	const inside = focusedGuild?.freq === g.freq && !dmListGate.classList.contains("show");
 	const row = (label, value, side = "") => `<div class="groupRow"><span class="guildInfoKey">${escapeHtml(t(label))}</span><span class="guildInfoVal">${value}</span>${side}</div>`;
 	guildInfoEl.innerHTML =
 		row("guild.pass_label", hasPass ? (revealedGuilds.has(g.freq) ? guildPassLabel(g) : PASS_MASK) : escapeHtml(t(typeof g.pass === "string" ? "guild.pass_none" : "guild.pass_unknown")),
@@ -8854,7 +8856,7 @@ function renderGuildInfo() {
 				: `<button type="button" class="guildShow" data-guild-show title="${escapeHtml(t("guild.pass_copy_hint"))}">${escapeHtml(t("guild.pass_copy"))}</button>`) +
 		// two guilds can share a name, and this is the only thing that tells them apart
 		row("guild.freq_label", escapeHtml(g.freq.slice(0, 8))) +
-		`<div class="guildActions"><button type="button" class="idBtn" data-guild-enter>${escapeHtml(t("guild.enter"))}</button>` +
+		`<div class="guildActions">${inside ? "" : `<button type="button" class="idBtn" data-guild-enter>${escapeHtml(t("guild.enter"))}</button>`}` +
 		`<button type="button" class="idBtn" data-guild-invite title="${escapeHtml(t("guild.invite_hint"))}">${escapeHtml(t(linkFlash ? (linkFlash.ok ? "guild.invite_copied" : "guild.pass_copy_failed") : "guild.invite_link"))}</button></div>` +
 		`<div class="guildIntro">${escapeHtml(t("guild.invite_note"))}</div>` +
 		`<button type="button" class="guildForget groupLeave" data-guild-forget>${escapeHtml(t("guild.forget_confirm_ok"))}</button>`;
@@ -14334,6 +14336,13 @@ function cancelPendingNameGate() {
 	clearTimeout(brandOpenTimer);
 	brandOpenTimer = null;
 }
+// In a guild or a group the brand is that room's name, so it opens the page about the
+// room. Everywhere else it is the menu.
+function openBrandPage() {
+	if (!focusedGuild) openNameGate();
+	else if (focusedGuild.group) openGroupGate(focusedGuild.group);
+	else openGuildInfo(focusedGuild.freq);
+}
 brandEl.addEventListener("click", (e) => {
 	// THE HANDLE IS AN EDIT TARGET NOW, and it is the only part of the brand that is.
 	// Tapping it opens the inline editor immediately - no 350ms fuse, because there is
@@ -14360,7 +14369,7 @@ brandEl.addEventListener("click", (e) => {
 		return;
 	}
 	clearTimeout(brandOpenTimer);
-	brandOpenTimer = setTimeout(openNameGate, 350);
+	brandOpenTimer = setTimeout(openBrandPage, 350);
 });
 
 // tapping the topbar envelope opens the DM inbox
